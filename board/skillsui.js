@@ -1,6 +1,7 @@
-// The Bots tab's two writing sections: "New bot from a template" and "Skills". Every change is two
+// The Bots tab's writing parts: the Create bot builder and each bot's Skills block. Every change is two
 // steps: the worker plans it (nothing is written) and this file shows exactly what will happen; only
 // the Confirm button applies it. Paths never reach this file; skills are named by ids the worker made.
+import { LIMITS } from './offer.mjs'
 const el = (tag, cls, text) => {
   const n = document.createElement(tag)
   if (cls) n.className = cls
@@ -52,7 +53,7 @@ function confirmFlow({ request, input, host, note, done }) {
             (r) => {
               host.replaceChildren()
               say(note, (r && r.message) || 'That did not work.', !(r && r.ok))
-              if (r && r.ok && done) done()
+              if (r && r.ok && done) done((r && r.message) || '')
             },
             () => {
               host.replaceChildren()
@@ -71,12 +72,13 @@ function confirmFlow({ request, input, host, note, done }) {
     }, () => say(note, 'That could not be planned.', true))
 }
 
-/** A skill row: name, description, and a toggle. */
+/** A skill row: name, one-line description, and a switch. */
 function skillRow({ name, description, label, checked, disabled, onToggle, id }) {
   const li = el('li', 'skill')
   const lab = el('label', 'skill-label')
   const box = el('input', 'skill-check')
   box.type = 'checkbox'
+  box.setAttribute('role', 'switch')
   box.checked = !!checked
   box.disabled = !!disabled
   if (id) box.id = id
@@ -85,18 +87,90 @@ function skillRow({ name, description, label, checked, disabled, onToggle, id })
   text.append(el('span', 'skill-name', name))
   if (description) text.append(el('span', 'skill-desc', description))
   if (label) text.append(el('span', 'skill-src', label))
-  lab.append(box, text)
+  lab.append(text, box)
   li.append(lab)
   return li
 }
 
-export function createSection({ request, skills, draft, reload }) {
-  const sec = el('section', 'bots-block')
-  sec.setAttribute('aria-labelledby', 'create-head')
-  const h = el('h2', 'section-head', 'New bot from a template')
-  h.id = 'create-head'
-  sec.append(h, el('p', 'bots-intro', 'Pick a template, switch its skills on or off, and have a bot propose it. Watchbuoy creates nothing and sends nothing itself: you paste the request it writes into the chat of the bot you choose, that bot runs Orca’s create command, and Orca shows a card that does nothing until you press Create bot. Then come back here to add the skills.'))
+const OFF_NOTE = 'Off · moved to skills-disabled/ (not deleted).'
+const BOT_FIELDS = [
+  ['name', 'Name', 'input', 'Letters, numbers, spaces, dots, dashes.'],
+  ['purpose', 'Purpose', 'text', 'One job, in a sentence.'],
+  ['audience', 'Who it works for', 'input', 'Who it reports to.'],
+  ['never', 'What it must never do', 'text', 'Its limits, in plain words.']
+]
+
+/** One bot's Skills block, inside that bot's own card. Confirm and Cancel appear right here. */
+export function botSkills({ request, bot, library, reload, initialNote = '' }) {
+  const box = el('div', 'bot-skills')
+  const head = el('div', 'bot-skills-head')
+  head.append(el('h4', 'bot-skills-title', 'Skills'))
+  box.append(head)
+  const note = status()
+  const confirmHost = el('div', 'confirm-host')
+  if (!bot) {
+    head.append(el('span', 'bot-skills-meta', 'Read-only'))
+    box.append(el('p', 'template-note', 'Orca did not link a skills folder for this bot.'))
+    return box
+  }
+  head.append(el('span', 'bot-skills-meta', `${bot.on.length} on · ${bot.off.length} off`))
+  if (!bot.writable) {
+    head.lastChild.textContent = 'Read-only'
+    box.append(el('p', 'template-note', bot.reason))
+  }
+  const ul = el('ul', 'skill-list')
+  const done = (m) => reload(bot.name, m)
+  for (const s of bot.on) {
+    ul.append(skillRow({ name: s.name, description: s.description, checked: true, disabled: !bot.writable, onToggle: (_on, sw) => {
+      sw.checked = true
+      confirmFlow({ request, input: { kind: 'skill.remove', bot: bot.folder, skill: s.name }, host: confirmHost, note, done })
+    } }))
+  }
+  for (const s of bot.off) {
+    ul.append(skillRow({ name: s.name, description: OFF_NOTE, checked: false, disabled: !bot.writable, onToggle: (_on, sw) => {
+      sw.checked = false
+      confirmFlow({ request, input: { kind: 'skill.enable', bot: bot.folder, skill: s.name }, host: confirmHost, note, done })
+    } }))
+  }
+  if (!bot.on.length && !bot.off.length) ul.append(el('li', 'lane-empty', 'No skills.'))
+  box.append(ul)
+  if (bot.writable) {
+    const have = new Set([...bot.on, ...bot.off].map((s) => s.name))
+    const opts = []
+    const seen = new Set()
+    for (const l of library) if (!have.has(l.name) && !seen.has(l.name)) (seen.add(l.name), opts.push(l))
+    if (opts.length) {
+      const sel = el('select', 'field-input')
+      sel.setAttribute('aria-label', `Skill to add to ${bot.name}`)
+      const first = el('option', '', 'Add a skill from library…')
+      first.value = ''
+      sel.append(first)
+      for (const l of opts.slice(0, 200)) {
+        const o = el('option', '', `${l.name} (${l.label})`)
+        o.value = l.id
+        sel.append(o)
+      }
+      sel.addEventListener('change', () => {
+        if (sel.value) confirmFlow({ request, input: { kind: 'skill.add', bot: bot.folder, source: sel.value }, host: confirmHost, note, done })
+      })
+      box.append(sel)
+    }
+  }
+  box.append(confirmHost, note)
+  if (initialNote) say(note, initialNote)
+  return box
+}
+
+/**
+ * The Create bot builder: one two-column card set. Left: the mode switch, the form and the skills.
+ * Right: Step 1 (the exact command, runs nothing) and Step 2 (after you press Create bot).
+ * `draft` keeps everything typed between redraws.
+ */
+export function createBuilder({ request, skills, draft, reload }) {
+  const wrap = el('div', 'builder')
   const t = (draft.tpl ??= { sel: '', form: {}, skills: {}, extra: {} })
+  const c = (draft.custom ??= {})
+  const modeNow = () => (draft.mode === 'custom' ? 'custom' : 'template')
   const templates = [
     ...skills.templates.filter((x) => x.source === 'mine').map((x) => ({ ...x, group: 'Your templates' })),
     ...skills.templates.filter((x) => x.source === 'example').map((x) => ({ ...x, group: 'Examples' })),
@@ -104,6 +178,22 @@ export function createSection({ request, skills, draft, reload }) {
   ]
   const current = () => templates.find((x) => x.id === t.sel) || null
 
+  // ---- Left column ----
+  const left = el('section', 'builder-card builder-left')
+  left.setAttribute('aria-label', 'Design the bot')
+  const modes = el('div', 'seg seg-small')
+  modes.setAttribute('role', 'group')
+  modes.setAttribute('aria-label', 'How to start')
+  const modeButtons = {}
+  for (const [id, label] of [['template', 'From template'], ['custom', 'Custom design (4 fields)']]) {
+    const b = button(label, 'seg-btn', () => setMode(id))
+    modeButtons[id] = b
+    modes.append(b)
+  }
+  left.append(modes)
+
+  // Template mode
+  const tplBox = el('div', 'builder-mode')
   const pick = el('select', 'field-input')
   pick.id = 'tpl-pick'
   pick.setAttribute('aria-label', 'Template')
@@ -127,11 +217,10 @@ export function createSection({ request, skills, draft, reload }) {
   const pl = el('label', 'field-label', 'Template')
   pl.htmlFor = 'tpl-pick'
   pickWrap.append(pl, pick)
-
-  const formBox = el('div', 'tpl-form')
+  tplBox.append(pickWrap)
   const inputs = {}
   for (const [id, label, kind] of FIELDS) {
-    const wrap = el('div', 'field')
+    const wrap2 = el('div', 'field')
     const lab = el('label', 'field-label', label)
     lab.htmlFor = `tpl-${id}`
     const input = el(kind === 'text' ? 'textarea' : 'input', 'field-input')
@@ -146,47 +235,77 @@ export function createSection({ request, skills, draft, reload }) {
       preview()
     })
     inputs[id] = input
-    wrap.append(lab, input)
-    formBox.append(wrap)
+    wrap2.append(lab, input)
+    tplBox.append(wrap2)
   }
-
   const skillBox = el('div', 'tpl-skills')
+  tplBox.append(skillBox)
+
+  // Custom mode: the four fields. Nothing is run; the worker only checks them.
+  const customBox = el('form', 'builder-mode design-form')
+  customBox.noValidate = true
+  const cin = {}
+  for (const [id, label, kind, hint] of BOT_FIELDS) {
+    const w2 = el('div', 'field')
+    const fid = `design-${id}`
+    const lab = el('label', 'field-label', label)
+    lab.htmlFor = fid
+    const input = el(kind === 'text' ? 'textarea' : 'input', 'field-input')
+    input.id = fid
+    input.name = id
+    input.maxLength = LIMITS[id]
+    if (kind === 'text') input.rows = 2
+    else input.type = 'text'
+    input.autocomplete = 'off'
+    input.setAttribute('aria-describedby', `${fid}-hint`)
+    input.value = c[id] ?? ''
+    input.addEventListener('input', () => {
+      c[id] = input.value
+      preview()
+    })
+    cin[id] = input
+    const hintEl = el('p', 'field-hint', `${hint} Up to ${LIMITS[id]} characters.`)
+    hintEl.id = `${fid}-hint`
+    w2.append(lab, input, hintEl)
+    customBox.append(w2)
+  }
+  left.append(tplBox, customBox)
+
+  // ---- Right column ----
+  const right = el('div', 'builder-right')
+  const step1 = el('section', 'builder-card')
+  step1.setAttribute('aria-labelledby', 'step1-head')
+  const s1h = el('div', 'step-head')
+  const s1t = el('h3', 'sub-head', 'Step 1 · Command preview')
+  s1t.id = 'step1-head'
+  s1h.append(s1t, el('span', 'step-tag', 'Runs nothing'))
   const out = el('div', 'tpl-preview')
   const note = status()
   const confirmHost = el('div', 'confirm-host')
+  const textBox = el('div', 'offer-out')
 
   const chosen = () => {
-    const c = current()
-    const out = []
-    if (c) for (const s of c.skills) if (s.id && t.skills[s.id] !== false) out.push({ name: s.name, id: s.id })
-    for (const [id, on] of Object.entries(t.extra)) if (on) out.push({ name: skills.library.find((l) => l.id === id)?.name ?? id, id })
-    return out.filter((s, i, a) => a.findIndex((x) => x.name === s.name) === i)
+    if (modeNow() === 'custom') return []
+    const cur = current()
+    const res = []
+    if (cur) for (const s of cur.skills) if (s.id && t.skills[s.id] !== false) res.push({ name: s.name, id: s.id })
+    for (const [id, on] of Object.entries(t.extra)) if (on) res.push({ name: skills.library.find((l) => l.id === id)?.name ?? id, id })
+    return res.filter((s, i, a) => a.findIndex((x) => x.name === s.name) === i)
   }
   const formBody = () => {
-    const c = current()
-    return { name: inputs.name.value, purpose: inputs.purpose.value, watches: inputs.watches.value, does: inputs.does.value, reports: inputs.reports.value, template: c ? c.builtin || '' : '' }
+    const cur = current()
+    return { name: inputs.name.value, purpose: inputs.purpose.value, watches: inputs.watches.value, does: inputs.does.value, reports: inputs.reports.value, template: cur ? cur.builtin || '' : '' }
   }
+  const customBody = () => ({ name: cin.name.value, purpose: cin.purpose.value, audience: cin.audience.value, never: cin.never.value })
 
   function drawSkills() {
     skillBox.replaceChildren()
-    const c = current()
+    const cur = current()
     skillBox.append(el('h3', 'sub-head', 'Skills'))
     const list = el('ul', 'skill-list')
-    if (c && c.skills.length) {
-      for (const s of c.skills) {
-        list.append(
-          skillRow({
-            name: s.name,
-            description: s.description,
-            label: s.label,
-            checked: !!s.id && t.skills[s.id] !== false,
-            disabled: !s.id,
-            onToggle: (on) => {
-              t.skills[s.id] = on
-              preview()
-            }
-          })
-        )
+    if (cur && cur.skills.length) {
+      for (const s of cur.skills) {
+        list.append(skillRow({ name: s.name, description: s.description, label: s.label, checked: !!s.id && t.skills[s.id] !== false, disabled: !s.id, onToggle: (on) => { t.skills[s.id] = on; preview() } }))
       }
     } else list.append(el('li', 'lane-empty', 'This template comes with no skills. Add some below, or add them later.'))
     skillBox.append(list)
@@ -197,7 +316,7 @@ export function createSection({ request, skills, draft, reload }) {
     filter.placeholder = 'Filter by name'
     filter.setAttribute('aria-label', 'Filter skills')
     const ml = el('ul', 'skill-list skill-scroll')
-    const have = new Set(c ? c.skills.map((s) => s.name) : [])
+    const have = new Set(cur ? cur.skills.map((s) => s.name) : [])
     const fill = () => {
       ml.replaceChildren()
       const q = filter.value.trim().toLowerCase()
@@ -218,14 +337,14 @@ export function createSection({ request, skills, draft, reload }) {
   let seq = 0
   function preview() {
     const me = ++seq
+    const custom = modeNow() === 'custom'
     const sk = chosen()
     Promise.resolve()
-      .then(() => request('create.build', formBody()))
+      .then(() => (custom ? request('offer.build', customBody()) : request('create.build', formBody())))
       .then(
         (r) => {
           if (me !== seq) return
           out.replaceChildren()
-          out.append(el('h3', 'sub-head', 'What will be created'))
           if (!r || r.ok !== true) {
             out.append(el('p', 'form-status error', (r && r.message) || 'The form could not be checked.'))
             return
@@ -235,7 +354,8 @@ export function createSection({ request, skills, draft, reload }) {
           cmd.rows = 5
           cmd.value = r.command
           cmd.setAttribute('aria-label', 'The exact create command')
-          out.append(el('p', 'confirm-line', `Skills added after you create it: ${sk.length ? sk.map((s) => s.name).join(', ') : 'none'}.`), cmd)
+          if (!custom) out.append(el('p', 'confirm-line', `Skills added after you create it: ${sk.length ? sk.map((x) => x.name).join(', ') : 'none'}.`))
+          out.append(cmd)
         },
         () => {}
       )
@@ -245,9 +365,9 @@ export function createSection({ request, skills, draft, reload }) {
     t.sel = pick.value
     t.skills = {}
     t.extra = {}
-    const c = current()
+    const cur = current()
     for (const [id] of FIELDS) {
-      t.form[id] = c ? c[id] || '' : ''
+      t.form[id] = cur ? cur[id] || '' : ''
       inputs[id].value = t.form[id]
     }
     drawSkills()
@@ -278,41 +398,59 @@ export function createSection({ request, skills, draft, reload }) {
   })
   handlerWrap.append(hl, handler, el('p', 'field-hint', 'Any of your bots can do this. Orca’s create command only works from inside a bot’s chat.'))
 
-  const textBox = el('div', 'offer-out')
+  const copyBlock = (text, who, lead) => {
+    const ta = el('textarea', 'offer-text')
+    ta.readOnly = true
+    ta.rows = 8
+    ta.value = text
+    ta.setAttribute('aria-label', `Text to give to ${who}`)
+    const cn = status()
+    const copy = button('Copy', 'btn', () => {
+      const clip = typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText
+      Promise.resolve()
+        .then(() => (clip ? navigator.clipboard.writeText(text) : Promise.reject(new Error('unavailable'))))
+        .then(() => say(cn, `Copied. Paste it into ${who}’s chat.`), () => {
+          if (typeof ta.select === 'function') ta.select()
+          say(cn, 'Could not copy. The text is selected; copy it yourself.', true)
+        })
+    })
+    textBox.replaceChildren(el('p', 'confirm-line', lead), ta, copy, cn)
+  }
   function getText() {
     textBox.replaceChildren()
-    Promise.resolve()
+    if (modeNow() === 'custom') {
+      say(note, 'Checking…')
+      return Promise.resolve()
+        .then(() => request('offer.build', customBody()))
+        .then((a) => {
+          if (!a || a.ok !== true || typeof a.message !== 'string') return say(note, (a && typeof a.message === 'string' && a.message) || 'The form could not be checked.', true)
+          say(note, '')
+          copyBlock(a.message, 'a bot', 'Give this to any bot in its chat. Orca then shows an offer card; nothing exists until you accept it.')
+        }, () => say(note, 'The form could not be checked.', true))
+    }
+    return Promise.resolve()
       .then(() => request('handoff.build', { form: formBody(), skillNames: chosen().map((s) => s.name) }))
       .then((r) => {
         if (!r || r.ok !== true || typeof r.text !== 'string') return say(note, (r && r.message) || 'That could not be built.', true)
         say(note, '')
-        const ta = el('textarea', 'offer-text')
-        ta.readOnly = true
-        ta.rows = 8
-        ta.value = r.text
-        ta.setAttribute('aria-label', 'Text to give to ' + r.handler)
-        const cn = status()
-        const copy = button('Copy', 'btn', () => {
-          const clip = typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText
-          Promise.resolve()
-            .then(() => (clip ? navigator.clipboard.writeText(r.text) : Promise.reject(new Error('unavailable'))))
-            .then(() => say(cn, 'Copied. Paste it into ' + r.handler + '’s chat.'), () => {
-              if (typeof ta.select === 'function') ta.select()
-              say(cn, 'Could not copy. The text is selected; copy it yourself.', true)
-            })
-        })
-        textBox.append(el('p', 'confirm-line', 'Paste this into ' + r.handler + '’s chat. Orca then shows a card; nothing exists until you press Create bot.'), ta, copy, cn)
+        copyBlock(r.text, r.handler, `Paste this into ${r.handler}’s chat. Orca then shows a card; nothing exists until you press Create bot.`)
       }, () => say(note, 'That could not be built.', true))
   }
+  customBox.addEventListener('submit', (e) => {
+    if (e && typeof e.preventDefault === 'function') e.preventDefault()
+    getText()
+  })
   const actions = el('div', 'actions')
-  actions.append(
-    button('Get the request text', 'btn btn-primary', getText),
-    button('Save as my template', 'btn', () => confirmFlow({ request, input: { kind: 'template.save', form: formBody(), skillNames: chosen().map((s) => s.name) }, host: confirmHost, note, done: reload }))
-  )
+  const save = button('Save as my template', 'btn', () => confirmFlow({ request, input: { kind: 'template.save', form: formBody(), skillNames: chosen().map((s) => s.name) }, host: confirmHost, note, done: () => reload() }))
+  actions.append(button('Get request text', 'btn btn-primary', getText), save)
+  step1.append(s1h, out, handlerWrap, actions, confirmHost, note, textBox)
 
   // Step two: after the bot exists, copy the chosen skills into it.
-  const step2 = el('div', 'tpl-step2')
-  step2.append(el('h3', 'sub-head', 'After you press Create bot'))
+  const step2 = el('section', 'builder-card tpl-step2')
+  step2.setAttribute('aria-labelledby', 'step2-head')
+  const s2t = el('h3', 'sub-head', 'Step 2 · After you press Create bot')
+  s2t.id = 'step2-head'
+  step2.append(s2t)
   const target = el('select', 'field-input')
   target.id = 'tpl-target'
   target.setAttribute('aria-label', 'Bot to add the skills to')
@@ -323,74 +461,29 @@ export function createSection({ request, skills, draft, reload }) {
     target.append(o)
   }
   if (writable.length) target.value = writable[0].folder
-  const apply = button('Add the chosen skills to this bot', 'btn', () => {
+  const note2 = status()
+  const confirm2 = el('div', 'confirm-host')
+  const apply = button('Add chosen skills', 'btn', () => {
     const sk = chosen()
-    if (!sk.length) return say(note, 'No skills are chosen.', true)
-    confirmFlow({ request, input: { kind: 'template.apply', bot: target.value, sources: sk.map((s) => s.id) }, host: confirmHost, note, done: reload })
+    if (!sk.length) return say(note2, 'No skills are chosen.', true)
+    confirmFlow({ request, input: { kind: 'template.apply', bot: target.value, sources: sk.map((s) => s.id) }, host: confirm2, note: note2, done: () => reload() })
   })
-  step2.append(target, apply, button('Refresh bots', 'btn', reload))
+  const row2 = el('div', 'actions')
+  row2.append(apply, button('Refresh bots', 'btn', () => reload()))
+  step2.append(target, row2, confirm2, note2)
+  right.append(step1, step2)
 
-  sec.append(pickWrap, formBox, skillBox, out, handlerWrap, actions, textBox, step2, confirmHost, note)
-  drawSkills()
-  preview()
-  return sec
-}
-
-export function skillsSection({ request, skills, reload }) {
-  const sec = el('section', 'bots-block')
-  sec.setAttribute('aria-labelledby', 'skills-head')
-  const h = el('h2', 'section-head', 'Skills')
-  h.id = 'skills-head'
-  sec.append(h, el('p', 'bots-intro', 'The skills each bot has. Turning one off moves it aside, never deletes it, so you can turn it back on. Adding copies a skill from your library. You confirm every change first.'))
-  const note = status()
-  const confirmHost = el('div', 'confirm-host')
-  const list = el('ul', 'checkup-list')
-  for (const b of skills.bots) {
-    const li = el('li', 'checkup-bot')
-    const head = el('div', 'checkup-head')
-    head.append(el('h3', 'checkup-name', b.name), el('span', 'count', `${b.on.length} on · ${b.off.length} off`))
-    li.append(head)
-    if (!b.writable) li.append(el('p', 'template-note', b.reason))
-    const ul = el('ul', 'skill-list')
-    for (const s of b.on) {
-      ul.append(skillRow({ name: s.name, description: s.description, checked: true, disabled: !b.writable, onToggle: (_on, box) => {
-        box.checked = true
-        confirmFlow({ request, input: { kind: 'skill.remove', bot: b.folder, skill: s.name }, host: confirmHost, note, done: reload })
-      } }))
-    }
-    for (const s of b.off) {
-      ul.append(skillRow({ name: s.name, description: s.description, label: 'Off', checked: false, disabled: !b.writable, onToggle: (_on, box) => {
-        box.checked = false
-        confirmFlow({ request, input: { kind: 'skill.enable', bot: b.folder, skill: s.name }, host: confirmHost, note, done: reload })
-      } }))
-    }
-    if (!b.on.length && !b.off.length) ul.append(el('li', 'lane-empty', 'No skills.'))
-    li.append(ul)
-    if (b.writable) {
-      const have = new Set([...b.on, ...b.off].map((s) => s.name))
-      const opts = []
-      const seen = new Set()
-      for (const l of skills.library) if (!have.has(l.name) && !seen.has(l.name)) (seen.add(l.name), opts.push(l))
-      if (opts.length) {
-        const sel = el('select', 'field-input')
-        sel.setAttribute('aria-label', `Skill to add to ${b.name}`)
-        const first = el('option', '', 'Add a skill…')
-        first.value = ''
-        sel.append(first)
-        for (const l of opts.slice(0, 200)) {
-          const o = el('option', '', `${l.name} (${l.label})`)
-          o.value = l.id
-          sel.append(o)
-        }
-        sel.addEventListener('change', () => {
-          if (sel.value) confirmFlow({ request, input: { kind: 'skill.add', bot: b.folder, source: sel.value }, host: confirmHost, note, done: reload })
-        })
-        li.append(sel)
-      }
-    }
-    list.append(li)
+  function setMode(id) {
+    draft.mode = id
+    for (const [k, b] of Object.entries(modeButtons)) b.setAttribute('aria-pressed', String(k === id))
+    tplBox.hidden = id !== 'template'
+    customBox.hidden = id !== 'custom'
+    save.hidden = id !== 'template'
+    textBox.replaceChildren()
+    preview()
   }
-  if (!skills.bots.length) list.append(el('li', 'lane-empty', 'No bot homes were found.'))
-  sec.append(list, confirmHost, note)
-  return sec
+  wrap.append(left, right)
+  drawSkills()
+  setMode(modeNow())
+  return wrap
 }

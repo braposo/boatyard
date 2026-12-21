@@ -150,6 +150,19 @@ const host = (calls: string[] = []) => ({
   }
 })
 
+test('readAgents: workspaces with no terminals never count as truncated', async () => {
+  const r = await readAgents(host())
+  assert.equal(r.truncated, false, 'one workspace has zero terminals, nothing is cut off')
+  const many = Array.from({ length: 65 }, (_, i) => ({ id: `m${i}`, name: `m${i}`, path: `/x/m${i}`, status: { terminalCount: 1 } }))
+  const empties = Array.from({ length: 5 }, (_, i) => ({ id: `e${i}`, name: `e${i}`, path: `/x/e${i}`, status: { terminalCount: 0 } }))
+  const big = { call: async (m: string) => (m === 'workspace.list' ? { workspaces: [...many, ...empties], truncated: false } : { agents: [] }) }
+  const cut = await readAgents(big as any)
+  assert.equal(cut.workspaces.length, 60)
+  assert.equal(cut.truncated, true, 'more than 60 workspaces with terminals')
+  const fits = { call: async (m: string) => (m === 'workspace.list' ? { workspaces: [...many.slice(0, 60), ...empties], truncated: false } : { agents: [] }) }
+  assert.equal((await readAgents(fits as any)).truncated, false, 'exactly 60 with terminals plus empty ones fits')
+})
+
 test('readAgents skips workspaces with no terminals and survives one that fails', async () => {
   const calls: string[] = []
   const r = await readAgents(host(calls))
@@ -161,15 +174,17 @@ test('readAgents skips workspaces with no terminals and survives one that fails'
   assert.equal(f.truncated, true)
 })
 
-test('worker list shape: name, agent, model, workspace, status, since; ids stay hidden; done is counted not listed', async () => {
+test('worker list shape: name, agent, model, workspace, status, since; ids stay hidden; done rows are kept apart', async () => {
   const r = await readAgents(host())
   const board = { items: [{ bot: 'Alpha', workers: [{ agent: 'claude', model: 'model-a', workspace: 'feature-a' }, { agent: 'codex', model: 'model-b', workspace: 'feature-a' }, { agent: 'codex', model: 'model-c', workspace: 'feature-a' }] }] }
   const out = buildWorkers({ workspaces: r.workspaces, agentsByWorkspace: r.agentsByWorkspace, board, now: 100000, makeKey: (() => { let n = 0; return () => `k${(n += 1)}` })() })
   assert.equal(out.finished, 1)
+  assert.equal(out.done.length, 1)
+  assert.equal(out.done[0].state, 'done')
   assert.equal(out.rows.length, 3)
   assert.deepEqual(out.rows.map((x: any) => x.state), ['waiting', 'blocked', 'working'], 'agents needing a person first (longest waiting first), then working')
   const working = out.rows.find((x: any) => x.state === 'working')
-  assert.deepEqual(working, { key: 'k1', name: 'Parser fix', bot: 'Alpha', agent: 'claude', model: 'model-a', workspace: 'feature-a', state: 'working', stateLabel: 'Working', since: 99000, canRead: true, canFocus: true })
+  assert.deepEqual(working, { key: 'k1', name: 'Parser fix', nameIsFallback: false, bot: 'Alpha', agent: 'claude', model: 'model-a', workspace: 'feature-a', state: 'working', stateLabel: 'Working', since: 99000, canRead: true, canFocus: true })
   const waiting = out.rows.find((x: any) => x.state === 'waiting')
   assert.equal(waiting.name, 'codex', 'falls back to the agent kind')
   assert.equal(waiting.model, null, 'two possible matches: nothing is guessed')
@@ -192,7 +207,7 @@ async function live(opts: { reads: any[]; results?: Record<string, unknown> }) {
   const h = mockHost({ results: { 'notifications.show': (p: any) => { notes.push(p); return { delivered: true } }, 'statusBar.update': (p: any) => { bar.push(p); return { ok: true } }, ...opts.results } })
   let reads = 0
   const worker = await mountWorker(
-    { default: createActivate({ read: async () => { const b = opts.reads[Math.min(reads, opts.reads.length - 1)]; reads += 1; return b }, now: time.now, agents: (hh: any) => readAgents(hh), timers: { setTimer: time.setTimer, clearTimer: time.clearTimer } }) },
+    { default: createActivate({ run: async () => { throw Object.assign(new Error('cli_missing'), { code: 'cli_missing' }) }, read: async () => { const b = opts.reads[Math.min(reads, opts.reads.length - 1)]; reads += 1; return b }, now: time.now, agents: (hh: any) => readAgents(hh), timers: { setTimer: time.setTimer, clearTimer: time.clearTimer } }) },
     { host: h }
   )
   return { time, notes, bar, worker, h, reads: () => reads }
@@ -281,10 +296,10 @@ test('worker: workers.read lists agents, output is read only on request and focu
   l.time.advance(0); await idle()
   const list: any = await l.worker.request('workers.read')
   assert.equal(list.ok, true)
-  assert.equal(list.workers.length, 3)
-  assert.equal(list.finished, 1)
+  assert.equal(list.running.length, 3)
+  assert.equal(list.finished.length, 1, 'the open done terminal is listed as finished')
   assert.deepEqual(l.h.callsOf('terminal.read'), [], 'nothing is read until you ask')
-  const row = list.workers.find((w: any) => w.state === 'working')
+  const row = list.running.find((w: any) => w.state === 'working')
   const out: any = await l.worker.request('workers.output', { key: row.key })
   assert.deepEqual(out, { ok: true, lines: ['one', 'two'] })
   assert.equal(reads.length, 1)
@@ -310,7 +325,7 @@ test('worker: keys stay the same across reads while an agent is listed', async (
   const a: any = await l.worker.request('workers.read')
   l.time.advance(REFRESH_GAP_MS); await idle()
   const b: any = await l.worker.request('workers.read')
-  assert.deepEqual(a.workers.map((w: any) => w.key), b.workers.map((w: any) => w.key))
+  assert.deepEqual(a.running.map((w: any) => w.key), b.running.map((w: any) => w.key))
   await l.worker.deactivate()
 })
 

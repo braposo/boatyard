@@ -5,7 +5,8 @@
 // (agent status, workspace created or removed), at most once every 5 seconds, to keep the status bar
 // count and the "needs you" alerts current. Alerts and the Workers preview stay on this computer.
 import { pathKey } from './board/normalize.mjs'
-import { readBoard, readItem, runCli } from './board/read.mjs'
+import { readBoard, readItem, readLedger, runCli } from './board/read.mjs'
+import { MAX_FINISHED, computeStats, mergeFinished } from './board/ledger.mjs'
 import { normalizeBots } from './board/normalize.mjs'
 import { createStore } from './board/skillstore.mjs'
 import { randomUUID } from 'node:crypto'
@@ -173,7 +174,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       workersInflight = (async () => {
         let result
         try {
-          const r = await agents(orca.host)
+          const [r, ledger] = await Promise.all([agents(orca.host), readLedger(run)])
           const fresh = new Map()
           const built = buildWorkers({
             workspaces: r.workspaces,
@@ -193,7 +194,22 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
           })
           keys = fresh
           for (const id of [...keyOf.keys()]) if (!fresh.has(keyOf.get(id))) keyOf.delete(id)
-          result = { ok: true, fetchedAt: now(), workers: built.rows, finished: built.finished, truncated: built.truncated || r.truncated, skipped: r.skipped }
+          // Terminal ids stay in this worker: rows leave with an opaque key only.
+          const strip = ({ terminalId, nameIsFallback, ...row }) => row
+          const merged = mergeFinished({ open: built.done, records: ledger.records, now: now() })
+          const finished = merged.slice(0, MAX_FINISHED).map(strip)
+          const running = built.rows.map(strip)
+          result = {
+            ok: true,
+            fetchedAt: now(),
+            running,
+            finished,
+            finishedHidden: Math.max(0, merged.length - finished.length),
+            stats: computeStats({ running, finished: merged.map(strip) }),
+            truncated: built.truncated || r.truncated,
+            skipped: r.skipped,
+            ledger: { bots: ledger.botsKnown, supervised: ledger.supervisedKnown }
+          }
         } catch (e) {
           orca.log(`workers.read failed: ${e && typeof e.code === 'string' ? e.code : 'error'}`)
           result = { ok: false, fetchedAt: now(), message: 'The running agents could not be read.' }

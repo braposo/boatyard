@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { normalizeBotWork, normalizeSupervised } from './ledger.mjs'
 import { MAX_PAGES, MAX_WORKERS, applyWorkerInfo, normalizeDetail, isItemRef, workspacePath, isCursor, isDispatchRef, normalizeBots, normalizePages, normalizeUsage, normalizeWorkList, normalizeWorkerInfo } from './normalize.mjs'
 
 const ENV_KEYS = ['PATH', 'Path', 'SystemRoot', 'USERPROFILE', 'HOME', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP']
@@ -51,6 +52,7 @@ const botListArgs = () => ['bot', 'list', '--json']
 const itemListArgs = (bot, cursor, closed) => ['bot', 'item', 'list', '--bot', bot, ...(closed ? ['--status', 'done,canceled'] : []), '--limit', '100', '--json', ...(cursor === undefined ? [] : ['--cursor', cursor])]
 const workerShowArgs = (ref) => ['orchestration', 'worker-show', '--dispatch', ref, '--json']
 const workListArgs = (bot) => ['bot', 'work', 'list', '--bot', bot, '--json']
+const workerListArgs = () => ['orchestration', 'worker-list', '--json']
 const itemShowArgs = (uid) => ['bot', 'item', 'show', uid, '--json']
 const accountListArgs = () => ['account', 'list', '--json']
 
@@ -190,4 +192,41 @@ export async function readItem(uid, run = runCli, paths = new Map()) {
   )
   applyWorkerInfo([detail], infoByRef)
   return detail
+}
+
+/** Recent workers from both read-only sources: each bot's work list and the supervised worker list.
+ *  A source that cannot be read is reported as unavailable; it never fails the Workers view. */
+export async function readLedger(run = runCli) {
+  const records = []
+  let botsKnown = false
+  let supervisedKnown = false
+  try {
+    const { bots } = normalizeBots(await getJson(run, botListArgs()))
+    const names = bots.map((b) => b.name)
+    let ok = 0
+    let at = 0
+    const lane = async () => {
+      while (at < names.length) {
+        const name = names[at]
+        at += 1
+        try {
+          records.push(...normalizeBotWork(await getJson(run, workListArgs(name)), name))
+          ok += 1
+        } catch {
+          // this bot's work stays out
+        }
+      }
+    }
+    await Promise.all([lane(), lane(), lane()])
+    botsKnown = names.length === 0 || ok === names.length
+  } catch {
+    // no bots read
+  }
+  try {
+    records.push(...normalizeSupervised(await getJson(run, workerListArgs())))
+    supervisedKnown = true
+  } catch {
+    // supervised workers stay out
+  }
+  return { records, botsKnown, supervisedKnown }
 }

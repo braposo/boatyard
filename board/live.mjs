@@ -154,24 +154,22 @@ export function buildWorkers({ workspaces, agentsByWorkspace, board, now, makeKe
     for (const w of Array.isArray(it.workers) ? it.workers : []) known.push({ bot: it.bot, agent: w.agent, model: w.model, workspace: w.workspace })
   }
   const rows = []
-  let finished = 0
+  const done = []
   for (const ws of workspaces) {
     const list = agentsByWorkspace.get(ws.id) ?? []
     for (const a of list) {
       if (!a || typeof a !== 'object') continue
-      if (a.state === 'done') {
-        finished += 1
-        continue
-      }
       if (!Object.hasOwn(STATE_LABEL, a.state)) continue
       const wsName = lastSegment(ws.path) || ws.name
       const kind = typeof a.agent === 'string' ? a.agent : null
       const hits = kind ? known.filter((k) => typeof k.agent === 'string' && k.agent.toLowerCase() === kind.toLowerCase() && k.workspace && k.workspace === wsName) : []
       const hit = hits.length === 1 ? hits[0] : null
       const terminalId = typeof a.terminalId === 'string' && a.terminalId ? a.terminalId : null
-      rows.push({
+      const given = (a.task && typeof a.task.title === 'string' && a.task.title) || (typeof a.title === 'string' && a.title) || null
+      const row = {
         key: terminalId ? makeKey(terminalId) : null,
-        name: (a.task && typeof a.task.title === 'string' && a.task.title) || (typeof a.title === 'string' && a.title) || kind || 'Agent',
+        name: given || kind || 'Agent',
+        nameIsFallback: !given,
         bot: hit ? hit.bot : null,
         agent: kind,
         model: hit && hit.model ? hit.model : null,
@@ -181,12 +179,15 @@ export function buildWorkers({ workspaces, agentsByWorkspace, board, now, makeKe
         since: Number.isFinite(a.stateStartedAt) && a.stateStartedAt > 0 && a.stateStartedAt <= now ? a.stateStartedAt : null,
         canRead: terminalId !== null,
         canFocus: terminalId !== null
-      })
+      }
+      if (a.state === 'done') done.push({ ...row, terminalId })
+      else rows.push(row)
     }
   }
   const order = { blocked: 0, waiting: 0, working: 1 }
   rows.sort((x, y) => order[x.state] - order[y.state] || (x.since ?? now) - (y.since ?? now))
-  return { rows: rows.slice(0, MAX_WORKERS), truncated: rows.length > MAX_WORKERS, finished }
+  done.sort((x, y) => (y.since ?? 0) - (x.since ?? 0))
+  return { rows: rows.slice(0, MAX_WORKERS), done, truncated: rows.length > MAX_WORKERS, finished: done.length }
 }
 
 /** Reads every workspace that has terminals, a few at a time. A workspace Orca refuses is counted, not fatal. */
@@ -194,7 +195,8 @@ export async function readAgents(host) {
   const out = await host.call('workspace.list', { includeStatus: true })
   const all = out && Array.isArray(out.workspaces) ? out.workspaces.filter((w) => w && typeof w.id === 'string') : []
   // A workspace that reports no terminals has no agents to ask about.
-  const asked = all.filter((w) => !w.status || w.status.terminalCount > 0).slice(0, MAX_WORKSPACES)
+  const eligible = all.filter((w) => !w.status || w.status.terminalCount > 0)
+  const asked = eligible.slice(0, MAX_WORKSPACES)
   const agentsByWorkspace = new Map()
   let skipped = 0
   let at = 0
@@ -210,5 +212,5 @@ export async function readAgents(host) {
     }
   }
   await Promise.all(Array.from({ length: Math.min(READ_CONCURRENCY, asked.length) }, lane))
-  return { workspaces: asked, agentsByWorkspace, skipped, truncated: Boolean(out && out.truncated) || all.length > asked.length }
+  return { workspaces: asked, agentsByWorkspace, skipped, truncated: Boolean(out && out.truncated) || eligible.length > MAX_WORKSPACES }
 }

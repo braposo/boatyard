@@ -1,6 +1,7 @@
-// The Workers view: every running agent across workspaces, read-only. A terminal's output is read
+// The Workers view (Calm Ledger): a stats card, the running agents, and the finished ones, read-only. A terminal's output is read
 // only when you press Show output, and the only other action is Focus (Orca moves to that terminal).
 // Nothing is sent to a terminal, and nothing is kept: the output lives in this view's memory.
+import { isGithubPrUrl } from './normalize.mjs'
 const el = (tag, cls, text) => {
   const n = document.createElement(tag)
   if (cls) n.className = cls
@@ -29,15 +30,19 @@ function botTag(name) {
   return tag
 }
 
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
+const URGENT = new Set(['blocked', 'waiting'])
+
 /**
  * One long-lived controller, so open output and focus survive a refresh. `request` is the plugin
- * bridge; `onRefreshed` lets the header show when the list was last read.
+ * bridge; `openExternal` opens a pull request link on a click; `onChange` lets the header show the
+ * summary line after each read.
  */
-export function createWorkersView({ request, timeoutMs = 30000 }) {
+export function createWorkersView({ request, openExternal, onChange, timeoutMs = 30000 }) {
   const root = el('div', 'workers-wrap')
   let state = { phase: 'idle' } // idle | loading | ok | error
   const open = new Map() // row key -> { phase: loading | ok | error, lines?, message?, at? }
-  let notes = new Map() // row key -> a short status line after Focus
+  let notes = new Map() // row key -> a short status line after Focus or a link
   let seq = 0
 
   const call = (name, input) =>
@@ -48,6 +53,13 @@ export function createWorkersView({ request, timeoutMs = 30000 }) {
         .then((v) => (clearTimeout(t), resolve(v)), (e) => (clearTimeout(t), reject(e)))
     })
 
+  const rowsOf = (d) => [...d.running, ...d.finished]
+  const summary = () => {
+    if (state.phase !== 'ok') return null
+    const d = state.data
+    return `Updated ${clock(d.fetchedAt)} · ${d.running.length} running · ${d.stats.finished.total + d.stats.failed.count} finished`
+  }
+
   async function load() {
     const mine = (seq += 1)
     if (state.phase !== 'ok') state = { phase: 'loading' }
@@ -55,17 +67,18 @@ export function createWorkersView({ request, timeoutMs = 30000 }) {
     try {
       const a = await call('workers.read')
       if (mine !== seq) return
-      state = a && a.ok === true && Array.isArray(a.workers) ? { phase: 'ok', data: a } : { phase: 'error', message: (a && a.message) || 'The running agents could not be read.' }
+      state = a && a.ok === true && Array.isArray(a.running) && Array.isArray(a.finished) && a.stats ? { phase: 'ok', data: a } : { phase: 'error', message: (a && a.message) || 'The running agents could not be read.' }
     } catch {
       if (mine !== seq) return
       state = { phase: 'error', message: 'The running agents could not be read.' }
     }
     if (state.phase === 'ok') {
-      const keys = new Set(state.data.workers.map((w) => w.key))
+      const keys = new Set(rowsOf(state.data).map((w) => w.key))
       for (const k of [...open.keys()]) if (!keys.has(k)) open.delete(k)
       for (const k of [...notes.keys()]) if (!keys.has(k)) notes.delete(k)
     }
     draw()
+    if (onChange) onChange()
   }
 
   async function showOutput(w) {
@@ -94,63 +107,158 @@ export function createWorkersView({ request, timeoutMs = 30000 }) {
     draw(`focus:${w.key}`)
   }
 
-  function row(w, now) {
-    const card = el('article', 'wk')
-    card.setAttribute('aria-label', `${w.name}, ${w.stateLabel}${w.workspace ? `, ${w.workspace}` : ''}`)
+  function button(label, cls, act, onClick, aria) {
+    const b = el('button', cls, label)
+    b.type = 'button'
+    if (act) b.dataset.act = act
+    if (aria) b.setAttribute('aria-label', aria)
+    b.addEventListener('click', onClick)
+    return b
+  }
+
+  function prChip(w) {
+    const key = w.key || `pr:${w.pr.url}`
+    const b = button(`PR #${w.pr.number} ↗`, 'chip', `pr:${key}`, () => {
+      if (!isGithubPrUrl(w.pr.url)) return
+      Promise.resolve()
+        .then(() => (openExternal ? openExternal(w.pr.url) : Promise.reject(new Error('unavailable'))))
+        .then((r) => r && r.opened === false && (notes.set(key, 'The link was not opened.'), draw()), () => (notes.set(key, 'The link could not be opened.'), draw()))
+    }, `Open pull request ${w.pr.number} on GitHub`)
+    return b
+  }
+
+  function statePill(w, now) {
+    if (w.terminalOpen === undefined) {
+      if (!URGENT.has(w.state)) return null
+      return el('span', `wk-pill wk-pill-${w.state}`, `${w.stateLabel}${w.since ? ` · ${age(w.since, now)}` : ''}`)
+    }
+    if (w.outcome === 'failed') return el('span', 'wk-pill wk-pill-failed', 'Failed')
+    if (w.outcome === 'stopped') return el('span', 'wk-pill wk-pill-stopped', 'Stopped')
+    return el('span', 'wk-pill wk-pill-done', w.terminalOpen ? 'Done · terminal open' : 'Done')
+  }
+
+  function timeText(w, now) {
+    if (!w.since) return null
+    if (w.terminalOpen === undefined) return URGENT.has(w.state) ? null : `${w.stateLabel} ${age(w.since, now)}`
+    return `${w.terminalOpen || w.sinceKind === 'settled' ? 'Finished' : 'Started'} ${age(w.since, now)} ago`
+  }
+
+  function row(w, now, finished) {
+    const urgent = !finished && URGENT.has(w.state)
+    const card = el('article', `wk${urgent ? ' wk-urgent' : ''}`)
+    const stateText = finished ? (w.outcome === 'failed' ? 'Failed' : w.outcome === 'stopped' ? 'Stopped' : 'Done') : w.stateLabel
+    card.setAttribute('aria-label', `${w.name}, ${stateText}${w.workspace ? `, ${w.workspace}` : ''}`)
+    const main = el('div', 'wk-main')
     const head = el('div', 'wk-head')
-    const dot = el('span', `state-dot state-${w.state}`)
+    const dotState = finished ? (w.outcome === 'completed' ? 'done' : w.outcome) : w.state
+    const dot = el('span', `state-dot state-${dotState}`)
     dot.setAttribute('aria-hidden', 'true')
     head.append(dot, el('span', 'wk-name', w.name))
+    const pill = statePill(w, now)
+    if (pill) head.append(pill)
     if (w.bot) head.append(botTag(w.bot))
-    const meta = el('p', 'meta-line')
-    const parts = [[w.agent, w.model].filter(Boolean).join(' '), w.workspace, w.stateLabel + (w.since ? ` for ${age(w.since, now)}` : '')].filter(Boolean)
-    for (const p of parts) meta.append(el('span', 'wk-part', p))
-    card.append(head, meta)
-    if (!w.canRead && !w.canFocus) return (card.append(el('p', 'wk-note', 'Orca gave no terminal for this agent.')), card)
+    const meta = el('p', 'meta-line wk-meta')
+    const parts = [[w.agent, w.model].filter(Boolean).join(' '), w.workspace, timeText(w, now)].filter(Boolean)
+    parts.forEach((p, i) => {
+      if (i > 0) {
+        const sep = el('span', 'wk-sep', '·')
+        sep.setAttribute('aria-hidden', 'true')
+        meta.append(sep)
+      }
+      meta.append(el('span', i === 1 && w.workspace ? 'wk-part wk-ws' : 'wk-part', p))
+    })
+    main.append(head, meta)
+    card.append(main)
+
     const actions = el('div', 'wk-actions')
-    const o = open.get(w.key)
-    const show = el('button', 'btn', o ? (o.phase === 'loading' ? 'Reading…' : 'Refresh output') : 'Show output')
-    show.type = 'button'
-    show.dataset.act = `out:${w.key}`
-    show.disabled = Boolean(o && o.phase === 'loading')
-    show.setAttribute('aria-label', `${o ? 'Refresh' : 'Show'} output of ${w.name}`)
-    show.addEventListener('click', () => showOutput(w))
-    const foc = el('button', 'btn', 'Focus')
-    foc.type = 'button'
-    foc.dataset.act = `focus:${w.key}`
-    foc.setAttribute('aria-label', `Focus the terminal of ${w.name}`)
-    foc.addEventListener('click', () => focus(w))
-    actions.append(show)
-    if (o) {
-      const hide = el('button', 'btn', 'Hide output')
-      hide.type = 'button'
-      hide.dataset.act = `hide:${w.key}`
-      hide.addEventListener('click', () => {
-        open.delete(w.key)
-        draw(`out:${w.key}`)
-      })
-      actions.append(hide)
-    }
-    actions.append(foc)
-    card.append(actions)
-    const n = notes.get(w.key)
+    if (w.pr) actions.append(prChip(w))
+    const o = w.key ? open.get(w.key) : null
+    if (w.key && (w.canRead || w.canFocus)) {
+      if (w.canRead) {
+        if (o) actions.append(button('Hide output', 'btn', `hide:${w.key}`, () => (open.delete(w.key), draw(`out:${w.key}`)), `Hide output of ${w.name}`))
+        else actions.append(button('Show output', 'btn', `out:${w.key}`, () => showOutput(w), `Show output of ${w.name}`))
+      }
+      if (w.canFocus) actions.append(button('Focus', urgent ? 'btn btn-primary' : 'btn', `focus:${w.key}`, () => focus(w), `Focus the terminal of ${w.name}`))
+    } else if (finished && !w.terminalOpen) actions.append(el('span', 'wk-closed', 'Terminal closed'))
+    else if (!finished) actions.append(el('span', 'wk-closed', 'Orca gave no terminal for this agent.'))
+    if (actions.children.length) card.append(actions)
+
+    const n = w.key ? notes.get(w.key) : null
     if (n) {
       const p = el('p', 'wk-note', n)
       p.setAttribute('role', 'status')
       card.append(p)
     }
+    if (o && o.phase === 'loading') card.append(el('p', 'wk-note', 'Reading…'))
     if (o && o.phase === 'ok') {
       const box = el('div', 'wk-out')
-      box.append(el('p', 'wk-out-head', `Last ${o.lines.length} ${o.lines.length === 1 ? 'line' : 'lines'} · read ${clock(o.at)} · stays on this computer`))
+      const oh = el('div', 'wk-out-bar')
+      oh.append(el('p', 'wk-out-head', `Last ${plural(o.lines.length, 'line', 'lines')} · read ${clock(o.at)} · stays on this computer`), button('Refresh output', 'btn btn-quiet', `out:${w.key}`, () => showOutput(w), `Refresh output of ${w.name}`))
       const pre = el('pre', 'wk-pre', o.lines.length ? o.lines.join('\n') : '(no output)')
       pre.tabIndex = 0
       pre.setAttribute('aria-label', `Output of ${w.name}`)
-      box.append(pre)
+      box.append(oh, pre)
       card.append(box)
     } else if (o && o.phase === 'error') {
-      card.append(el('p', 'wk-note wk-error', o.message))
+      card.append(el('p', 'wk-note wk-error', o.message), button('Refresh output', 'btn btn-quiet', `out:${w.key}`, () => showOutput(w), `Try the output of ${w.name} again`))
     }
     return card
+  }
+
+  function tile(label, value, sub, cls) {
+    const t = el('div', `wk-tile${cls ? ` ${cls}` : ''}`)
+    t.append(el('dt', 'wk-tile-label', label), el('dd', 'wk-tile-value', String(value)), el('dd', 'wk-tile-sub', sub))
+    return t
+  }
+
+  function statsCard(st, d) {
+    const card = el('section', 'wk-stats')
+    card.setAttribute('aria-label', 'Worker stats')
+    const tiles = el('dl', 'wk-tiles')
+    tiles.append(
+      tile('Needs attention', st.attention.total, `${st.attention.blocked} blocked · ${st.attention.waiting} waiting`, st.attention.total > 0 ? 'wk-tile-alert' : ''),
+      tile('Working', st.working.count, plural(st.working.terminals, 'running terminal', 'running terminals')),
+      tile('Finished', st.finished.total, `${st.finished.open} open · ${st.finished.settled} settled`),
+      tile('Failed', st.failed.count, 'in recent bot work')
+    )
+    card.append(tiles)
+    const bd = el('p', 'wk-breakdown')
+    const group = (label, items) => {
+      if (!items.length) return
+      const g = el('span', 'wk-group')
+      g.append(el('span', 'wk-group-label', label))
+      items.forEach((t, i) => {
+        if (i > 0) {
+          const sep = el('span', 'wk-sep', '·')
+          sep.setAttribute('aria-hidden', 'true')
+          g.append(sep)
+        }
+        g.append(el('span', 'wk-group-item', t))
+      })
+      bd.append(g)
+    }
+    group('Agents', st.agents.map(([n, c]) => `${n} ${c}`))
+    group('Models', [...st.models.map(([n, c]) => `${n} ${c}`), ...(st.models.length && st.modelsUnreported ? [`${st.modelsUnreported} not reported`] : [])])
+    group('Scope', [plural(st.workspaces, 'workspace', 'workspaces'), plural(st.prs, 'PR', 'PRs')])
+    if (bd.children.length) card.append(bd)
+    return card
+  }
+
+  function ledger(id, title, note, count, rows, empty, cls) {
+    const sec = el('section', `ledger ${cls}`)
+    sec.setAttribute('aria-labelledby', id)
+    const head = el('div', 'ledger-head')
+    const h = el('h2', 'ledger-title', title)
+    h.id = id
+    head.append(h, el('span', 'count', String(count)), el('p', 'ledger-note', note))
+    sec.append(head)
+    if (rows.length === 0) sec.append(el('p', 'lane-empty ledger-empty', empty))
+    else {
+      const list = el('div', 'wk-list')
+      for (const r of rows) list.append(r)
+      sec.append(list)
+    }
+    return sec
   }
 
   /** Redraws, and puts focus back on the control that had it (named by data-act). */
@@ -158,8 +266,7 @@ export function createWorkersView({ request, timeoutMs = 30000 }) {
     const had = refocus ?? (typeof document !== 'undefined' && document.activeElement && root.contains(document.activeElement) ? document.activeElement.dataset.act : null)
     root.replaceChildren()
     if (state.phase === 'loading' || state.phase === 'idle') {
-      const p = el('p', 'info', 'Reading the running agents…')
-      root.append(p)
+      root.append(el('p', 'info', 'Reading the running agents…'))
       return
     }
     if (state.phase === 'error') {
@@ -173,23 +280,27 @@ export function createWorkersView({ request, timeoutMs = 30000 }) {
       return
     }
     const d = state.data
-    const intro = el('p', 'wk-intro', `${d.workers.length} running ${d.workers.length === 1 ? 'agent' : 'agents'} · read ${clock(d.fetchedAt)} · output shows only when you ask`)
-    intro.setAttribute('role', 'status')
-    root.append(intro)
+    root.append(statsCard(d.stats, d))
     const warn = []
-    if (d.finished > 0) warn.push(`${d.finished} finished ${d.finished === 1 ? 'agent is' : 'agents are'} not shown.`)
     if (d.truncated) warn.push('More agents or workspaces exist than are listed.')
-    if (d.skipped > 0) warn.push(`${d.skipped} ${d.skipped === 1 ? 'workspace was' : 'workspaces were'} not read.`)
-    if (warn.length) root.append(el('p', 'wk-note', warn.join(' ')))
-    if (d.workers.length === 0) root.append(el('p', 'lane-empty', 'No agents are running.'))
-    const list = el('div', 'wk-list')
-    for (const w of d.workers) list.append(row(w, d.fetchedAt))
-    root.append(list)
+    if (d.skipped > 0) warn.push(`${plural(d.skipped, 'workspace was', 'workspaces were')} not read.`)
+    if (d.ledger && !d.ledger.bots) warn.push('Some bot work could not be read.')
+    if (d.ledger && !d.ledger.supervised) warn.push('Supervised workers could not be read.')
+    if (d.finishedHidden > 0) warn.push(`${d.finishedHidden} older finished workers are not shown.`)
+    if (warn.length) {
+      const p = el('p', 'wk-note', warn.join(' '))
+      p.setAttribute('role', 'status')
+      root.append(p)
+    }
+    root.append(
+      ledger('wk-running-head', 'Running workers', 'Output loads only on click and stays local.', d.running.length, d.running.map((w) => row(w, d.fetchedAt, false)), 'No agents are running.', 'ledger-running'),
+      ledger('wk-finished-head', 'Finished workers', 'Open done terminals and recent bot work.', d.finished.length, d.finished.map((w) => row(w, d.fetchedAt, true)), 'Nothing has finished recently.', 'ledger-done')
+    )
     if (had) {
       const target = [...root.querySelectorAll('button')].find((b) => b.dataset.act === had && !b.disabled)
       if (target && typeof target.focus === 'function') target.focus()
     }
   }
 
-  return { node: root, load, hasData: () => state.phase === 'ok' }
+  return { node: root, load, summary, hasData: () => state.phase === 'ok' }
 }

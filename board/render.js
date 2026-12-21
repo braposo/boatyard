@@ -563,7 +563,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   back.hidden = true
   const detailBox = el('div', 'detail-wrap')
   detailBox.hidden = true
-  const workersView = createWorkersView({ request, timeoutMs })
+  const workersView = createWorkersView({ request, openExternal, timeoutMs, onChange: () => { if (view === 'workers' && !detail && state.phase === 'ok' && workersView.summary()) fresh.textContent = workersView.summary() } })
   workersView.node.hidden = true
   root.append(head, back, message, usage, tabs, board, archive, botsBox, workersView.node, detailBox)
 
@@ -680,6 +680,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     fresh.textContent = `Updated ${clock(data.fetchedAt)} · ${data.items.length} open · ${data.bots} ${data.bots === 1 ? 'bot' : 'bots'}`
     if (view === 'workers') {
       workersView.node.hidden = false
+      if (workersView.summary()) fresh.textContent = workersView.summary()
       return
     }
     const warnings = []
@@ -696,7 +697,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       notice.textContent = warnings.join(' ')
       notice.hidden = false
     }
-    if (data.usage.length) {
+    if (data.usage.length && view !== 'bots') {
       usage.replaceChildren(usageSection(data.usage, data.usageTrend))
       usage.hidden = false
     }
