@@ -3,7 +3,7 @@
   "execution": "trusted-worker",
   "id": "watchbuoy",
   "name": "Watchbuoy",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "license": "MIT",
   "description": "Read-only board of every bot's open and recently finished items, an archive of older ones, provider usage, and a Bots tab with a per-bot checkup, a bot design form, templates with skill toggles and a Skills section per bot. Local files only; nothing is written without your confirm.",
   "engines": {

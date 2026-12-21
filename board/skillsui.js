@@ -95,7 +95,7 @@ export function createSection({ request, skills, draft, reload }) {
   sec.setAttribute('aria-labelledby', 'create-head')
   const h = el('h2', 'section-head', 'New bot from a template')
   h.id = 'create-head'
-  sec.append(h, el('p', 'bots-intro', 'Pick a template, switch its skills on or off, and have a bot propose it. Watchbuoy creates nothing itself: the bot you choose runs Orca’s create command, and Orca shows a card that does nothing until you press Create bot. Then come back here to add the skills.'))
+  sec.append(h, el('p', 'bots-intro', 'Pick a template, switch its skills on or off, and have a bot propose it. Watchbuoy creates nothing and sends nothing itself: you paste the request it writes into the chat of the bot you choose, that bot runs Orca’s create command, and Orca shows a card that does nothing until you press Create bot. Then come back here to add the skills.'))
   const t = (draft.tpl ??= { sel: '', form: {}, skills: {}, extra: {} })
   const templates = [
     ...skills.templates.filter((x) => x.source === 'mine').map((x) => ({ ...x, group: 'Your templates' })),
@@ -278,9 +278,35 @@ export function createSection({ request, skills, draft, reload }) {
   })
   handlerWrap.append(hl, handler, el('p', 'field-hint', 'Any of your bots can do this. Orca’s create command only works from inside a bot’s chat.'))
 
+  const textBox = el('div', 'offer-out')
+  function getText() {
+    textBox.replaceChildren()
+    Promise.resolve()
+      .then(() => request('handoff.build', { form: formBody(), skillNames: chosen().map((s) => s.name) }))
+      .then((r) => {
+        if (!r || r.ok !== true || typeof r.text !== 'string') return say(note, (r && r.message) || 'That could not be built.', true)
+        say(note, '')
+        const ta = el('textarea', 'offer-text')
+        ta.readOnly = true
+        ta.rows = 8
+        ta.value = r.text
+        ta.setAttribute('aria-label', 'Text to give to ' + r.handler)
+        const cn = status()
+        const copy = button('Copy', 'btn', () => {
+          const clip = typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText
+          Promise.resolve()
+            .then(() => (clip ? navigator.clipboard.writeText(r.text) : Promise.reject(new Error('unavailable'))))
+            .then(() => say(cn, 'Copied. Paste it into ' + r.handler + '’s chat.'), () => {
+              if (typeof ta.select === 'function') ta.select()
+              say(cn, 'Could not copy. The text is selected; copy it yourself.', true)
+            })
+        })
+        textBox.append(el('p', 'confirm-line', 'Paste this into ' + r.handler + '’s chat. Orca then shows a card; nothing exists until you press Create bot.'), ta, copy, cn)
+      }, () => say(note, 'That could not be built.', true))
+  }
   const actions = el('div', 'actions')
   actions.append(
-    button('Send to the bot', 'btn btn-primary', () => confirmFlow({ request, input: { kind: 'template.send', form: formBody(), skillNames: chosen().map((s) => s.name) }, host: confirmHost, note, done: () => {} })),
+    button('Get the request text', 'btn btn-primary', getText),
     button('Save as my template', 'btn', () => confirmFlow({ request, input: { kind: 'template.save', form: formBody(), skillNames: chosen().map((s) => s.name) }, host: confirmHost, note, done: reload }))
   )
 
@@ -304,7 +330,7 @@ export function createSection({ request, skills, draft, reload }) {
   })
   step2.append(target, apply, button('Refresh bots', 'btn', reload))
 
-  sec.append(pickWrap, formBox, skillBox, out, handlerWrap, actions, step2, confirmHost, note)
+  sec.append(pickWrap, formBox, skillBox, out, handlerWrap, actions, textBox, step2, confirmHost, note)
   drawSkills()
   preview()
   return sec

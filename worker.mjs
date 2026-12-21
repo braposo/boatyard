@@ -1,6 +1,6 @@
 // Watchbuoy worker: read-only handlers, a pure form check (offer.build), and click-only actions: show a workspace,
-// and (each only after an explicit confirm) copy or move a skill inside a bot's skills folders, save a template,
-// or send a create handoff. The only thing stored is which bot you chose to handle create requests.
+// and (each only after an explicit confirm) copy or move a skill inside a bot's skills folders, save a template.
+// or save a template. The only thing stored is which bot you chose to handle create requests.
 // Nothing is logged or polled; each call comes from an open panel or editor.
 import { pathKey } from './board/normalize.mjs'
 import { readBoard, readItem, runCli } from './board/read.mjs'
@@ -45,7 +45,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       const chosen = bots.find((b) => b.id === saved) ?? (bots.length === 1 ? bots[0] : null)
       return { bots, chosen }
     }
-    const store = createStore({ home, examples, run, listBots, getHandler: async () => (await handlerState()).chosen })
+    const store = createStore({ home, examples, listBots, getHandler: async () => (await handlerState()).chosen })
     const pending = new Map() // token -> { exec, at }; one use, memory only, five minutes
 
     orca.panels.handle('board.read', () => {
@@ -130,6 +130,13 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
         return { ok: true, ...all, handler: { chosen: chosen ? chosen.id : null, choices: bots.map((b) => ({ id: b.id, name: b.name })) } }
       } catch (e) {
         return fail('skills.read', e)
+      }
+    })
+    orca.panels.handle('handoff.build', async (input) => {
+      try {
+        return { ok: true, ...(await store.handoff(input)) }
+      } catch (e) {
+        return fail('handoff.build', e)
       }
     })
     orca.panels.handle('handler.set', async (input) => {

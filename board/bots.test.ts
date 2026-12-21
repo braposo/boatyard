@@ -110,6 +110,7 @@ function skillsRequest(calls: any[]) {
     calls.push([n, i])
     if (n === 'skills.read') return skillsAnswer
     if (n === 'create.build') return { ok: true, command: 'orca bot create --offer --name X' }
+    if (n === 'handoff.build') return { ok: true, handler: 'Alpha', text: 'REQUEST TEXT' }
     if (n === 'action.plan') return { ok: true, token: 'tok1', summary: ['Do the thing:', '  + a'] }
     if (n === 'action.apply') return { ok: true, message: 'Done.' }
     return { ok: true }
@@ -117,7 +118,7 @@ function skillsRequest(calls: any[]) {
 }
 const sel = (root: N, id: string) => root.find((n) => n.id === id)!
 
-test('the template picker fills the form, toggles skills, and a send writes nothing until Confirm', async () => {
+test('the template picker fills the form and toggles skills, and the request text is built without writing', async () => {
   const calls: any[] = []
   const root = botsView({ data, now: NOW, request: skillsRequest(calls), openExternal: async () => ({}), onOpen() {}, draft: {} }) as any as N
   await settle()
@@ -139,18 +140,13 @@ test('the template picker fills the form, toggles skills, and a send writes noth
   bundled.checked = true
   bundled.fire('change')
   await settle()
-  btn(root, 'Send to the bot').fire('click')
+  btn(root, 'Get the request text').fire('click')
   await settle()
-  const plan = calls.find((c) => c[0] === 'action.plan')
-  assert.equal(plan[1].kind, 'template.send')
-  assert.deepEqual(plan[1].skillNames, ['bundled'])
-  assert.equal(plan[1].form.template, 'release')
-  assert.ok(root.textContent.includes('Do the thing:'))
-  assert.equal(calls.filter((c) => c[0] === 'action.apply').length, 0, 'nothing is applied before Confirm')
-  btn(root, 'Confirm').fire('click')
-  await settle()
-  assert.deepEqual(calls.filter((c) => c[0] === 'action.apply'), [['action.apply', { token: 'tok1' }]])
-  assert.ok(root.textContent.includes('Done.'))
+  const built = calls.find((c) => c[0] === 'handoff.build')
+  assert.deepEqual(built[1].skillNames, ['bundled'])
+  assert.equal(built[1].form.template, 'release')
+  assert.ok(root.textContent.includes('Paste this into Alpha’s chat'))
+  assert.equal(calls.filter((c) => c[0] === 'action.plan' || c[0] === 'action.apply').length, 0)
 })
 
 test('Cancel changes nothing, and a handler choice is saved through the worker', async () => {

@@ -40,7 +40,7 @@ function fixture() {
   const listed = [{ id: 'id-a', name: 'Alpha' }, { id: 'id-b', name: 'Beta' }, { id: 'id-c', name: 'Nolink' }, { id: 'id-d', name: 'Noskills' }]
   const calls: string[][] = []
   let handler: any = { id: 'id-a', name: 'Alpha' }
-  const store = createStore({ home, examples, listBots: async () => listed, getHandler: async () => handler, run: async (a: string[]) => void calls.push(a) })
+  const store = createStore({ home, examples, listBots: async () => listed, getHandler: async () => handler, })
   const snap = () => ['alpha', 'beta'].flatMap((b) => ['AGENTS.md', 'CLAUDE.md', 'SOUL.md', 'bot.json'].map((f) => readFileSync(join(bots, b, f), 'utf8'))).join('|')
   return { home, examples, bots, alpha, beta, store, calls, snap, setHandler: (h: any) => (handler = h), done: () => rmSync(home, { recursive: true, force: true }) }
 }
@@ -166,26 +166,22 @@ test('template apply adds several skills, skipping those already there', async (
   f.done()
 })
 
-test('the create handoff runs one fixed command to the chosen bot and nothing else', async () => {
+test('the request text carries one exact create command for the chosen bot and sends nothing', async () => {
   const f = fixture()
   const form = { name: 'New Bot', purpose: 'Does an invented job.', template: 'release', watches: '', does: 'Never: publish', reports: '' }
-  const { p, result } = await run(f.store, { kind: 'template.send', form, skillNames: ['bundled', 'user-skill'] })
-  assert.ok(result.includes('Alpha'))
-  assert.equal(f.calls.length, 1)
-  const a = f.calls[0]
-  assert.deepEqual(a.slice(0, 7), ['orchestration', 'send', '--to', 'bot:Alpha', '--type', 'handoff', '--subject'])
-  assert.equal(a[7], 'Create a bot: New Bot')
-  assert.equal(a[8], '--body')
-  assert.equal(a.length, 10)
-  assert.ok(a[9].includes("orca bot create --offer --name 'New Bot' --purpose 'Does an invented job.' --template release --does 'Never: publish'"))
-  assert.ok(a[9].includes('bundled, user-skill'))
-  assert.ok(!a[9].includes('Bernardo'))
-  assert.ok(p.summary.join('\n').includes('Nothing is created'))
+  const r: any = await f.store.handoff({ form, skillNames: ['bundled', 'user-skill', '../bad'] })
+  assert.equal(r.handler, 'Alpha')
+  assert.ok(r.text.includes("orca bot create --offer --name 'New Bot' --purpose 'Does an invented job.' --template release --does 'Never: publish'"))
+  assert.ok(r.text.includes('bundled, user-skill') && !r.text.includes('bad'))
+  assert.deepEqual(f.calls, [], 'no process is run')
   f.setHandler(null)
-  await refused(f.store, { kind: 'template.send', form, skillNames: [] }, 'no_handler')
-  await refused(f.store, { kind: 'template.send', form: { ...form, template: 'not-a-template' }, skillNames: [] }, 'bad_form')
-  await refused(f.store, { kind: 'template.send', form: { ...form, name: "x'; rm -rf" }, skillNames: [] }, 'bad_form')
-  assert.equal(f.calls.length, 1)
+  for (const [form2, code] of [[form, 'no_handler']] as any) {
+    try { await f.store.handoff({ form: form2, skillNames: [] }); assert.fail('refused') } catch (e: any) { assert.equal(e.code, code) }
+  }
+  f.setHandler({ id: 'id-a', name: 'Alpha' })
+  for (const bad of [{ ...form, template: 'not-a-template' }, { ...form, name: "x'; rm -rf" }, null]) {
+    try { await f.store.handoff({ form: bad, skillNames: [] }); assert.fail('refused') } catch (e: any) { assert.equal(e.code, 'bad_form') }
+  }
   f.done()
 })
 
@@ -239,7 +235,7 @@ test('handler bot: defaults to the only bot, otherwise must be chosen, and is re
   const none: any = await worker.request('skills.read')
   assert.equal(none.handler.chosen, null)
   assert.deepEqual(none.handler.choices.map((c: any) => c.name), ['Alpha', 'Beta'])
-  const noSend: any = await worker.request('action.plan', { kind: 'template.send', form: { name: 'X', purpose: 'Y' }, skillNames: [] })
+  const noSend: any = await worker.request('handoff.build', { form: { name: 'X', purpose: 'Y' }, skillNames: [] })
   assert.equal(noSend.ok, false)
   assert.equal(((await worker.request('handler.set', { id: 'id-nope' })) as any).ok, false)
   assert.equal(((await worker.request('handler.set', { id: 'id-b' })) as any).ok, true)

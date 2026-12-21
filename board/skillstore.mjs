@@ -78,7 +78,7 @@ export async function readMeta(dir, fallback) {
 }
 
 // `listBots` is Orca's own `bot list` (id and name); `getHandler` is the bot you chose to receive create requests.
-export function createStore({ home = homedir(), examples = EXAMPLES, run = null, listBots = async () => [], getHandler = async () => null } = {}) {
+export function createStore({ home = homedir(), examples = EXAMPLES, listBots = async () => [], getHandler = async () => null } = {}) {
   const botsRoot = join(home, '.orca', 'bots')
   const templatesRoot = join(home, '.orca', 'watchbuoy', 'templates')
   const userRoots = { 'user-claude': join(home, '.claude', 'skills'), 'user-agents': join(home, '.agents', 'skills') }
@@ -374,26 +374,21 @@ export function createStore({ home = homedir(), examples = EXAMPLES, run = null,
         }
       }
     }
-    if (kind === 'template.send') {
-      const v = buildCreate(input.form, BUILTIN_TEMPLATES.map((t) => t.id))
-      if (!v.ok) throw refuse('bad_form', v.message)
-      const handler = await getHandler()
-      if (!handler) throw refuse('no_handler', 'Choose which bot handles create requests first.')
-      const skills = Array.isArray(input.skillNames) ? input.skillNames.filter(isName).slice(0, 40) : []
-      const body = `Your owner asked Watchbuoy to have a new bot proposed. Run exactly this command in your chat, changing nothing, then tell your owner to press Create bot on the card Orca shows:\n\n${v.command}\n\n${skills.length ? `Do not copy any skill files yourself: after the bot exists, your owner adds these skills in Watchbuoy (Bots tab, Skills): ${skills.join(', ')}.` : 'No skills are to be added.'}`
-      const argv = ['orchestration', 'send', '--to', `bot:${handler.name}`, '--type', 'handoff', '--subject', `Create a bot: ${v.values.name}`, '--body', body]
-      return {
-        summary: [`Send a handoff to ${handler.name} asking it to propose this bot:`, `  ${v.command}`, 'Nothing is created until you press Create bot on the card Orca shows in its chat.'],
-        exec: async () => {
-          if (!run) throw refuse('cli_missing', 'The Orca command line is not available here.')
-          await run(argv)
-          return `Sent to ${handler.name}. Press Create bot on the card it shows, then add the skills here.`
-        }
-      }
-    }
     throw refuse('bad_input', 'That action is not supported.')
   }
 
-  return { bots, readAll, plan, resolveSource, measure, paths: { botsRoot, templatesRoot } }
+  /** The text to give the handler bot. A plugin has no sender terminal, so Orca cannot send it for you:
+   *  you paste it into that bot's chat. Nothing is run or written. */
+  async function handoff(input) {
+    const v = buildCreate(input && input.form, BUILTIN_TEMPLATES.map((t) => t.id))
+    if (!v.ok) throw refuse('bad_form', v.message)
+    const handler = await getHandler()
+    if (!handler) throw refuse('no_handler', 'Choose which bot handles create requests first.')
+    const skills = Array.isArray(input.skillNames) ? input.skillNames.filter(isName).slice(0, 40) : []
+    const text = `Please propose a new bot to me. Run exactly this command in this chat, changing nothing, then tell me to press Create bot on the card Orca shows:\n\n${v.command}\n\n${skills.length ? `Do not copy any skill files yourself: after the bot exists I add these skills in Watchbuoy (Bots tab, Skills): ${skills.join(', ')}.` : 'No skills are to be added.'}`
+    return { handler: handler.name, text }
+  }
+
+  return { bots, readAll, plan, handoff, resolveSource, measure, paths: { botsRoot, templatesRoot } }
 }
 
