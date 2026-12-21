@@ -4,6 +4,7 @@
   "id": "watchbuoy",
   "name": "Watchbuoy",
   "version": "0.2.0",
+  "license": "MIT",
   "description": "Read-only board of the Portfolio Coordinator's open items: a compact sidebar lane switcher and a wide board tab. Local reads only.",
   "engines": { "orca": ">=1.4.291" },
   "pluginApi": 1,

@@ -17,3 +17,7 @@ Local Orca plugin: a read-only board of the Portfolio Coordinator's open items. 
 ## Checks
 
 `orca plugin validate .`, `orca plugin inspect .`, `orca plugin test .` (synthetic data only), `orca plugin check .`.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
