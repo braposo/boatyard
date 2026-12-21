@@ -1,0 +1,42 @@
+:root { color-scheme: light dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--orca-background, #fff);
+  color: var(--orca-foreground, #1a1a1a);
+  font: 13px/1.4 var(--orca-font-sans, system-ui, sans-serif);
+}
+.wb { container-type: inline-size; container-name: wb; min-height: 100%; padding: 10px; display: flex; flex-direction: column; gap: 10px; }
+.banner { margin: 0; padding: 6px 10px; border: 1px dashed var(--orca-border, #ccc); border-radius: var(--orca-radius, 8px); color: var(--orca-muted-foreground, #666); font-size: 12px; }
+.tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 4px; background: var(--orca-muted, #f3f3f3); border-radius: var(--orca-radius, 8px); }
+.tab { min-height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 4px 2px; border: 0; border-radius: calc(var(--orca-radius, 8px) - 2px); background: transparent; color: var(--orca-muted-foreground, #666); font: inherit; font-size: 12px; cursor: pointer; text-align: center; }
+.tab-label { overflow-wrap: anywhere; line-height: 1.15; }
+.tab[aria-selected="true"] { background: var(--orca-card, #fff); color: var(--orca-foreground, #1a1a1a); box-shadow: 0 0 0 1px var(--orca-border, #ddd); font-weight: 600; }
+.tab:focus-visible { outline: 2px solid var(--orca-ring, #3b82f6); outline-offset: 1px; }
+.count { min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--orca-accent, #e8e8e8); color: var(--orca-accent-foreground, #222); font-size: 11px; font-weight: 600; text-align: center; }
+.board { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.lane { display: none; flex-direction: column; gap: 8px; min-width: 0; }
+.lane[data-active="true"] { display: flex; }
+.lane-head { display: none; margin: 0; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--orca-muted-foreground, #666); }
+.card { min-width: 0; padding: 10px; display: flex; flex-direction: column; gap: 8px; background: var(--orca-card, #fff); color: var(--orca-card-foreground, inherit); border: 1px solid var(--orca-border, #ddd); border-radius: var(--orca-radius, 8px); }
+.card-top { display: flex; align-items: center; gap: 6px; }
+.id { font-family: var(--orca-font-mono, ui-monospace, monospace); font-size: 11px; color: var(--orca-muted-foreground, #666); }
+.kind { padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid var(--orca-border, #ccc); }
+.kind-action { background: var(--orca-primary, #222); color: var(--orca-primary-foreground, #fff); border-color: transparent; }
+.kind-review { background: var(--orca-secondary, #eee); color: var(--orca-secondary-foreground, #222); }
+.title { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.meta { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin: 0; font-size: 12px; }
+.meta dt { color: var(--orca-muted-foreground, #666); }
+.meta dd { margin: 0; overflow-wrap: anywhere; }
+.workers { display: flex; flex-wrap: wrap; gap: 4px; }
+.chip { max-width: 100%; padding: 2px 8px; border-radius: 6px; background: var(--orca-muted, #f0f0f0); font-size: 11px; overflow-wrap: anywhere; }
+.chip-none { color: var(--orca-muted-foreground, #666); font-style: italic; }
+.nums { list-style: none; margin: 0; padding: 8px 0 0; display: flex; flex-direction: column; gap: 1px; border-top: 1px solid var(--orca-border, #ddd); font-size: 11px; color: var(--orca-muted-foreground, #666); }
+.nums .unknown { font-style: italic; }
+@container wb (min-width: 760px) {
+  .tabs { display: none; }
+  .board { flex-direction: row; align-items: flex-start; }
+  .lane, .lane[data-active="true"], .lane[data-active="false"] { display: flex; flex: 1 1 0; min-width: 0; padding: 8px; background: var(--orca-muted, #f4f4f4); border-radius: var(--orca-radius, 8px); }
+  .lane-head { display: flex; }
+}
+@media (prefers-reduced-motion: no-preference) { .tab { transition: background-color .12s; } }

@@ -1,0 +1,30 @@
+{
+  "manifestVersion": 2,
+  "execution": "sandboxed-ui",
+  "id": "watchbuoy",
+  "name": "Watchbuoy",
+  "version": "0.1.0",
+  "description": "Synthetic demo of a shared work board: a compact sidebar lane switcher and a wide board tab. Demo data only.",
+  "engines": { "orca": ">=1.4.291" },
+  "contributes": {
+    "panels": [
+      {
+        "id": "board",
+        "title": "Watchbuoy",
+        "icon": "flag",
+        "entry": "panel.html",
+        "ui": "html"
+      }
+    ],
+    "customEditors": [
+      {
+        "id": "wide-board",
+        "title": "Watchbuoy board",
+        "extensions": [".watchbuoy.json"],
+        "entry": "editor.html",
+        "priority": "default",
+        "frame": "isolated"
+      }
+    ]
+  }
+}
