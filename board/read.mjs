@@ -165,7 +165,7 @@ export async function readBoard(run = runCli) {
   const { workersRead, workersTotal } = await enrich(run, items, bots)
   const fin = await readFinished(run, bots)
   const usage = await usageRead
-  return { items, hidden, bots: bots.length, skippedBots: skipped, pageCount, truncated, countsMatch, usage: usage ?? [], usageKnown: usage !== null, workersRead, workersTotal, ...fin }
+  return { items, hidden, bots: bots.length, botNames: bots.map((b) => b.name), skippedBots: skipped, pageCount, truncated, countsMatch, usage: usage ?? [], usageKnown: usage !== null, workersRead, workersTotal, ...fin }
 }
 
 /** One item's detail, read on demand when its card is opened: `bot item show <uid>` plus

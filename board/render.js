@@ -1,3 +1,4 @@
+import { botsView } from './bots.js'
 // Finished items stay in the Done lane for this many days after Orca's completion time (`closedAt`);
 // older ones move to the Archive list. The one place to change it.
 export const DONE_DAYS = 3
@@ -282,10 +283,11 @@ const withTimeout = (p, ms) =>
 export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
   root.classList.add('wb')
   let active = 'planned'
-  let view = 'board' // board | archive
+  let view = 'board' // board | archive | bots
   let busy = false
   let detail = null // { item, phase: loading | ok | error, data?, message?, note? } while one item is open
   let state = { phase: 'loading' } // loading | ok | error
+  const draft = {} // Design a bot form text, kept in memory between redraws
 
   const head = el('header', 'head')
   const info = el('div', 'head-info')
@@ -301,7 +303,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
   views.setAttribute('role', 'group')
   views.setAttribute('aria-label', 'View')
   const viewButtons = {}
-  for (const [id, label] of [['board', 'Board'], ['archive', 'Archive']]) {
+  for (const [id, label] of [['board', 'Board'], ['archive', 'Archive'], ['bots', 'Bots']]) {
     const b = el('button', 'view', label)
     b.type = 'button'
     b.addEventListener('click', () => {
@@ -318,13 +320,14 @@ export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
   const board = el('div', 'board')
   const message = el('div', 'message')
   const archive = el('div', 'archive-wrap')
+  const botsBox = el('div', 'bots-wrap')
   const usage = el('div', 'usage-wrap')
   const back = el('button', 'btn back')
   back.type = 'button'
   back.hidden = true
   const detailBox = el('div', 'detail-wrap')
   detailBox.hidden = true
-  root.append(head, back, message, usage, tabs, board, archive, detailBox)
+  root.append(head, back, message, usage, tabs, board, archive, botsBox, detailBox)
 
   function showMessage(text, tone, retry) {
     message.replaceChildren(el('p', tone, text))
@@ -374,11 +377,11 @@ export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
   if (typeof document.addEventListener === 'function') document.addEventListener('keydown', (e) => e.key === 'Escape' && detail && closeItem())
 
   function drawDetail() {
-    tabs.hidden = board.hidden = archive.hidden = usage.hidden = views.hidden = true
+    tabs.hidden = board.hidden = archive.hidden = botsBox.hidden = usage.hidden = views.hidden = true
     notice.hidden = true
     message.hidden = true
     back.hidden = false
-    back.textContent = `← Back to ${view === 'archive' ? 'Archive' : 'Board'}`
+    back.textContent = `← Back to ${view === 'archive' ? 'Archive' : view === 'bots' ? 'Bots' : 'Board'}`
     detailBox.hidden = false
     const { item, phase } = detail
     if (phase === 'loading') return void detailBox.replaceChildren(el('p', 'info', `Reading item #${item.number}…`))
@@ -416,8 +419,9 @@ export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
     tabs.replaceChildren()
     board.replaceChildren()
     archive.replaceChildren()
+    botsBox.replaceChildren()
     usage.replaceChildren()
-    tabs.hidden = board.hidden = archive.hidden = usage.hidden = true
+    tabs.hidden = board.hidden = archive.hidden = botsBox.hidden = usage.hidden = true
     views.hidden = state.phase !== 'ok'
     for (const id of Object.keys(viewButtons)) viewButtons[id].setAttribute('aria-pressed', String(view === id))
     notice.hidden = true
@@ -452,6 +456,11 @@ export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
     if (data.usage.length) {
       usage.replaceChildren(usageSection(data.usage))
       usage.hidden = false
+    }
+    if (view === 'bots') {
+      botsBox.replaceChildren(botsView({ data, now: data.fetchedAt, request, openExternal, onOpen: openItem, draft }))
+      botsBox.hidden = false
+      return
     }
     if (view === 'archive') {
       archive.replaceChildren(archiveView(older, openItem, data.fetchedAt))

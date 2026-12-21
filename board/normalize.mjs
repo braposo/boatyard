@@ -64,6 +64,10 @@ export function normalizeItem(raw, botName) {
     statusLabel: STATUS[status] ?? 'Unknown status',
     origin: Object.hasOwn(ORIGIN, chatKind) ? ORIGIN[chatKind] : null,
     kind: asked ? 'action' : null,
+    // Real times from Orca only, else null. For the Bots checkup; never shown as a guess.
+    createdAt: time(raw.createdAt),
+    waitingSince: time(raw.wait && typeof raw.wait === 'object' ? raw.wait.at : null) ?? time(raw.lastActivityAt) ?? time(raw.updatedAt),
+    failedAt: links.filter((l) => l && typeof l === 'object' && l.kind === 'dispatch' && l.state === 'failed').map((l) => time(l.settledAt)),
     workers: links.filter((l) => l && typeof l === 'object' && l.kind === 'dispatch').map(worker)
   }
 }

@@ -1,7 +1,8 @@
-// Watchbuoy worker: read-only handlers, plus one click-only action that shows a workspace in Orca.
+// Watchbuoy worker: read-only handlers, a pure form check (offer.build) and one click-only action that shows a workspace in Orca.
 // Nothing is stored, logged or polled; each call comes from an open panel or editor.
 import { pathKey } from './board/normalize.mjs'
 import { readBoard, readItem } from './board/read.mjs'
+import { buildOffer } from './board/offer.mjs'
 
 const MESSAGES = {
   cli_missing: 'The Orca command line was not found on this computer.',
@@ -85,6 +86,10 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
         return { ok: false, code, message: MESSAGES[code] }
       }
     })
+
+    // Design a bot: checks the form and returns the exact `orca bot create --offer` command. It runs
+    // nothing; `bot create --offer` works only from a bot's chat, so you give the text to a bot.
+    orca.panels.handle('offer.build', (input) => buildOffer(input))
 
     // Shows a workspace the last item.read resolved, as clicking it in Orca's sidebar does.
     orca.panels.handle('workspace.open', async (input) => {
