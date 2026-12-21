@@ -38,7 +38,7 @@ body {
 .outcome-done, .outcome-cancelled { background: var(--orca-muted, #f0f0f0); }
 .outcome-cancelled { color: var(--orca-muted-foreground, #666); }
 .title { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
-.title-btn { all: unset; display: block; min-height: 44px; box-sizing: border-box; cursor: pointer; overflow-wrap: anywhere; }
+.title-btn { all: unset; display: block; box-sizing: border-box; cursor: pointer; overflow-wrap: anywhere; }
 .title-btn::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
 .card:has(.title-btn:hover) { background: var(--orca-accent, #f0f0f0); }
 .title-btn:focus-visible::after { outline: 2px solid var(--orca-ring, #3b82f6); outline-offset: 1px; }
