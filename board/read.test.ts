@@ -1,37 +1,124 @@
 import { assert, test } from 'orca/testing'
 import { readBoard } from './read.mjs'
-import { BOT_NAME } from './normalize.mjs'
 
-const env = (items, nextCursor, counts) => JSON.stringify({ ok: true, result: { botId: 'b', botName: BOT_NAME, items, counts, ...(nextCursor ? { nextCursor } : {}) } })
-const it = (n) => ({ uid: `u${n}`, number: n, title: `T${n}`, status: 'planned', chat: { kind: 'chat' }, links: [] })
+// Synthetic only: a fake CLI keyed by the exact argv the plugin builds.
+const bots = { ok: true, result: { bots: [{ id: 'b1', name: 'Alpha' }, { id: 'b2', name: 'Beta' }], unreachable: [] } }
+const itemPage = (bot, id, items, nextCursor, counts) => ({ ok: true, result: { botId: id, botName: bot, items, counts, ...(nextCursor ? { nextCursor } : {}) } })
+const it = (n, links = []) => ({ uid: `u${n}`, number: n, title: `T${n}`, status: 'planned', chat: { kind: 'chat' }, links })
+const dispatch = (ref, agent = 'claude') => ({ kind: 'dispatch', ref, state: 'working', agent })
+const accounts = { ok: true, result: { rateLimits: { claude: { status: 'ok', session: { usedPercent: 40, resetsAt: 5 }, weekly: { usedPercent: 60, resetsAt: 9 } } } } }
+const show = (ref) => ({ ok: true, result: { dispatchId: ref, settings: { configured: { model: 'model-a' } }, workspace: `/x/y/ws-${ref}` } })
 
-test('follows nextCursor until it ends and passes it only from the CLI answer', async () => {
-  const seen = []
-  const pages = [env([it(1)], '1:1', { planned: 3 }), env([it(2)], '2:2', { planned: 3 }), env([it(3)], undefined, { planned: 3 })]
-  const out = await readBoard(async (cursor) => { seen.push(cursor); return pages[seen.length - 1] })
-  assert.deepEqual(seen, [undefined, '1:1', '2:2'])
-  assert.equal(out.items.length, 3)
-  assert.equal(out.pageCount, 3)
+function fake(overrides = {}) {
+  const calls: string[][] = []
+  const run = async (args: string[]) => {
+    calls.push(args)
+    const key = args.join(' ')
+    if (key in overrides) {
+      const v = overrides[key]
+      if (v instanceof Error) throw v
+      return typeof v === 'string' ? v : JSON.stringify(v)
+    }
+    if (key === 'bot list --json') return JSON.stringify(bots)
+    if (key === 'account list --json') return JSON.stringify(accounts)
+    let m = key.match(/^orchestration worker-show --dispatch (\S+) --json$/)
+    if (m) return JSON.stringify(show(m[1]))
+    m = key.match(/^bot item list --bot (\w+) --limit 100 --json$/)
+    if (m && m[1] === 'Alpha') return JSON.stringify(itemPage('Alpha', 'b1', [it(1, [dispatch('ctx_1')])], undefined, { planned: 1, done: 3 }))
+    if (m && m[1] === 'Beta') return JSON.stringify(itemPage('Beta', 'b2', [it(2, [dispatch('ctx_2', 'codex')]), it(3)], undefined, { planned: 2 }))
+    throw new Error('unexpected ' + key)
+  }
+  return { run, calls }
+}
+const code = async (fn) => { try { await fn() } catch (e) { return e.code } return null }
+
+test('reads every bot and fills owner, model, workspace and quota from real answers', async () => {
+  const { run, calls } = fake()
+  const out = await readBoard(run)
+  assert.deepEqual(out.items.map((i) => [i.bot, i.number]), [['Alpha', 1], ['Beta', 2], ['Beta', 3]])
+  assert.equal(out.bots, 2)
   assert.equal(out.countsMatch, true)
-  assert.equal(out.truncated, false)
+  assert.deepEqual(out.items[0].workers[0], { ref: 'ctx_1', state: 'working', agent: 'claude', model: 'model-a', workspace: 'ws-ctx_1' })
+  assert.deepEqual(Object.keys(out.quota), ['claude'])
+  assert.equal(out.quotaKnown, true)
+  assert.equal(out.workersRead, 2)
+  // Only these read-only commands ever run.
+  const kinds = new Set(calls.map((a) => a.slice(0, 3).join(' ')))
+  assert.deepEqual([...kinds].sort(), ['account list --json', 'bot item list', 'bot list --json', 'orchestration worker-show --dispatch'])
+})
+
+test('follows nextCursor per bot and passes it only from the CLI answer', async () => {
+  const seen: any[] = []
+  const pages = [itemPage('Alpha', 'b1', [it(1)], '1:1', { planned: 2 }), itemPage('Alpha', 'b1', [it(2)], undefined, { planned: 2 })]
+  const run = async (args: string[]) => {
+    if (args.join(' ') === 'bot list --json') return JSON.stringify({ ok: true, result: { bots: [{ id: 'b1', name: 'Alpha' }] } })
+    if (args[0] === 'account') return JSON.stringify(accounts)
+    seen.push(args.includes('--cursor') ? args[args.indexOf('--cursor') + 1] : undefined)
+    return JSON.stringify(pages[seen.length - 1])
+  }
+  const out = await readBoard(run)
+  assert.deepEqual(seen, [undefined, '1:1'])
+  assert.equal(out.items.length, 2)
+  assert.equal(out.pageCount, 2)
 })
 
 test('a hostile or repeated cursor is refused', async () => {
-  const code = async (fn) => { try { await fn() } catch (e) { return e.code } return null }
-  assert.equal(await code(() => readBoard(async () => env([it(1)], '--evil x', { planned: 1 }))), 'bad_output')
-  assert.equal(await code(() => readBoard(async () => env([it(1)], '1:1', { planned: 1 }))), 'bad_output')
+  const mk = (cursor) => async (args: string[]) => {
+    if (args.join(' ') === 'bot list --json') return JSON.stringify({ ok: true, result: { bots: [{ id: 'b1', name: 'Alpha' }] } })
+    return JSON.stringify(itemPage('Alpha', 'b1', [it(1)], cursor, { planned: 1 }))
+  }
+  assert.equal(await code(() => readBoard(mk('--evil x'))), 'bad_output')
+  assert.equal(await code(() => readBoard(mk('1:1'))), 'bad_output')
 })
 
 test('stops at the page cap and says so', async () => {
   let n = 0
-  const out = await readBoard(async () => { n += 1; return env([it(n)], `${n}:${n}`, { planned: 999 }) })
+  const run = async (args: string[]) => {
+    if (args.join(' ') === 'bot list --json') return JSON.stringify({ ok: true, result: { bots: [{ id: 'b1', name: 'Alpha' }] } })
+    if (args[0] === 'account') return JSON.stringify(accounts)
+    n += 1
+    return JSON.stringify(itemPage('Alpha', 'b1', [it(n)], `${n}:${n}`, { planned: 999 }))
+  }
+  const out = await readBoard(run)
   assert.equal(out.truncated, true)
   assert.equal(out.items.length, 10)
   assert.equal(out.countsMatch, null)
 })
 
-test('runner failures keep their code; non-JSON becomes bad_output', async () => {
-  const code = async (fn) => { try { await fn() } catch (e) { return e.code } return null }
-  assert.equal(await code(() => readBoard(async () => { throw Object.assign(new Error('x'), { code: 'cli_missing' }) })), 'cli_missing')
-  assert.equal(await code(() => readBoard(async () => 'not json')), 'bad_output')
+test('an unsafe bot name is never passed as an argument', async () => {
+  const { run, calls } = fake({ 'bot list --json': { ok: true, result: { bots: [{ id: 'b1', name: '--evil' }, { id: 'b2', name: 'Beta' }] } } })
+  const out = await readBoard(run)
+  assert.equal(out.skippedBots, 1)
+  assert.ok(calls.every((a) => !a.includes('--evil')))
+})
+
+test('worker and account failures only leave their values unknown', async () => {
+  const boom = Object.assign(new Error('x'), { code: 'cli_failed' })
+  const { run } = fake({ 'orchestration worker-show --dispatch ctx_1 --json': boom, 'account list --json': boom })
+  const out = await readBoard(run)
+  assert.equal(out.items[0].workers[0].model, 'unknown')
+  assert.equal(out.items[0].workers[0].workspace, 'unknown')
+  assert.equal(out.items[1].workers[0].model, 'model-a')
+  assert.equal(out.quotaKnown, false)
+  assert.deepEqual(out.quota, {})
+  assert.equal(out.workersRead, 1)
+  assert.equal(out.workersTotal, 2)
+})
+
+test('item list failures keep their code; non-JSON becomes bad_output', async () => {
+  const boom = Object.assign(new Error('x'), { code: 'cli_missing' })
+  assert.equal(await code(() => readBoard(fake({ 'bot list --json': boom }).run)), 'cli_missing')
+  assert.equal(await code(() => readBoard(fake({ 'bot list --json': 'not json' }).run)), 'bad_output')
+  assert.equal(await code(() => readBoard(fake({ 'bot item list --bot Beta --limit 100 --json': 'not json' }).run)), 'bad_output')
+})
+
+test('a workspace given only as an internal id falls back to the bot work list name', async () => {
+  const idOnly = { ok: true, result: { dispatchId: 'ctx_1', settings: { configured: { model: 'model-a' } }, workspace: 'a1b2c3:d4e5-f6' } }
+  const work = { ok: true, result: { items: [{ dispatchId: 'ctx_1', workspace: 'ws-named' }, { dispatchId: 'ctx_9', workspace: 'not-listed' }], workspaces: [{ id: 'w1', name: 'ws-named' }] } }
+  const { run, calls } = fake({ 'orchestration worker-show --dispatch ctx_1 --json': idOnly, 'bot work list --bot Alpha --json': work })
+  const out = await readBoard(run)
+  assert.equal(out.items[0].workers[0].workspace, 'ws-named')
+  assert.equal(out.items[1].workers[0].workspace, 'ws-ctx_2')
+  // The work list is read only for a bot that still lacks a workspace.
+  assert.deepEqual(calls.filter((a) => a[1] === 'work').map((a) => a[4]), ['Alpha'])
 })

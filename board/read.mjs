@@ -1,13 +1,12 @@
-// The only place that touches the CLI. Fixed argv, no user-controlled arguments, no shell,
-// no network, no writes, no persistence. The sole variable argument is the pagination cursor,
-// which comes from the CLI's own previous answer and must match a strict pattern.
+// The only place that touches the CLI. Read-only commands with fixed arguments, no shell, no
+// network, no writes, no persistence. The only variable arguments come from the CLI's own
+// answers and must match a strict pattern: a bot name, a pagination cursor, a dispatch id.
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { BOT_NAME, MAX_PAGES, isCursor, normalizePages } from './normalize.mjs'
+import { MAX_PAGES, MAX_WORKERS, applyWorkerInfo, isCursor, isDispatchRef, normalizeBots, normalizePages, normalizeQuota, normalizeWorkList, normalizeWorkerInfo } from './normalize.mjs'
 
-const BASE_ARGS = ['bot', 'item', 'list', '--bot', BOT_NAME, '--limit', '100', '--json']
 const ENV_KEYS = ['PATH', 'Path', 'SystemRoot', 'USERPROFILE', 'HOME', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP']
 
 function cleanEnv() {
@@ -27,8 +26,7 @@ function launcherPath() {
 }
 
 /** Real runner: resolves with stdout text, rejects with a coded Error that carries no CLI output. */
-export function runCli(cursor) {
-  const args = cursor === undefined ? BASE_ARGS : [...BASE_ARGS, '--cursor', cursor]
+export function runCli(args) {
   const file = launcherPath()
   if (!file) return Promise.reject(Object.assign(new Error('cli_missing'), { code: 'cli_missing', detail: 'no launcher' }))
   return new Promise((resolve, reject) => {
@@ -47,8 +45,26 @@ export function runCli(cursor) {
   })
 }
 
-/** Reads every open page. `run(cursor?)` is injectable so tests never start the CLI. */
-export async function readBoard(run = runCli) {
+// Every command the plugin can run. All are read-only; each has fixed arguments apart from the
+// one validated value named above.
+const botListArgs = () => ['bot', 'list', '--json']
+const itemListArgs = (bot, cursor) => ['bot', 'item', 'list', '--bot', bot, '--limit', '100', '--json', ...(cursor === undefined ? [] : ['--cursor', cursor])]
+const workerShowArgs = (ref) => ['orchestration', 'worker-show', '--dispatch', ref, '--json']
+const workListArgs = (bot) => ['bot', 'work', 'list', '--bot', bot, '--json']
+const accountListArgs = () => ['account', 'list', '--json']
+
+const badOutput = () => Object.assign(new Error('bad_output'), { code: 'bad_output' })
+
+async function getJson(run, args) {
+  try {
+    return JSON.parse(await run(args))
+  } catch (e) {
+    if (e && typeof e.code === 'string' && !(e instanceof SyntaxError)) throw e
+    throw badOutput()
+  }
+}
+
+async function readBotItems(run, bot) {
   const pages = []
   let cursor
   let truncated = false
@@ -57,18 +73,68 @@ export async function readBoard(run = runCli) {
       truncated = true
       break
     }
-    let page
-    try {
-      page = JSON.parse(await run(cursor))
-    } catch (e) {
-      if (e && typeof e.code === 'string' && !(e instanceof SyntaxError)) throw e
-      throw Object.assign(new Error('bad_output'), { code: 'bad_output' })
-    }
+    const page = await getJson(run, itemListArgs(bot.name, cursor))
     pages.push(page)
     const next = page && page.result ? page.result.nextCursor : undefined
     if (next === undefined || next === null) break
-    if (!isCursor(next) || next === cursor) throw Object.assign(new Error('bad_output'), { code: 'bad_output' })
+    if (!isCursor(next) || next === cursor) throw badOutput()
     cursor = next
   }
-  return normalizePages(pages, { truncated })
+  return normalizePages(pages, bot, { truncated })
+}
+
+/** Model and workspace per worker, and provider quota. A failure here only leaves those values
+ *  'unknown'; it never fails the board. Small fixed concurrency, no retries. */
+async function enrich(run, items, bots) {
+  const refs = [...new Set(items.flatMap((i) => i.workers.map((w) => w.ref)).filter(isDispatchRef))].slice(0, MAX_WORKERS)
+  const infoByRef = new Map()
+  let next = 0
+  const lane = async () => {
+    while (next < refs.length) {
+      const ref = refs[next]
+      next += 1
+      try {
+        infoByRef.set(ref, normalizeWorkerInfo(await getJson(run, workerShowArgs(ref)), ref))
+      } catch {
+        // stays unknown
+      }
+    }
+  }
+  const quotaRead = getJson(run, accountListArgs()).then(normalizeQuota, () => null)
+  await Promise.all([lane(), lane(), lane(), lane()])
+  applyWorkerInfo(items, infoByRef)
+  // Fallback for a workspace worker-show gave only as an internal id: the bot's own work list.
+  for (const bot of bots) {
+    const lacking = items.filter((i) => i.bot === bot.name && i.workers.some((w) => w.workspace === 'unknown' && infoByRef.has(w.ref)))
+    if (lacking.length === 0) continue
+    let names
+    try {
+      names = normalizeWorkList(await getJson(run, workListArgs(bot.name)))
+    } catch {
+      continue
+    }
+    for (const it of lacking) for (const w of it.workers) if (w.workspace === 'unknown' && names.has(w.ref)) w.workspace = names.get(w.ref)
+  }
+  return { quota: await quotaRead, workersRead: infoByRef.size, workersTotal: refs.length }
+}
+
+/** Reads every open item of every bot. `run(args)` is injectable so tests never start the CLI. */
+export async function readBoard(run = runCli) {
+  const { bots, skipped } = normalizeBots(await getJson(run, botListArgs()))
+  const items = []
+  const seen = new Set()
+  let pageCount = 0
+  let truncated = false
+  const matches = []
+  for (const bot of bots) {
+    const r = await readBotItems(run, bot)
+    for (const it of r.items) if (!seen.has(it.id)) (seen.add(it.id), items.push(it))
+    pageCount += r.pageCount
+    truncated ||= r.truncated
+    matches.push(r.countsMatch)
+  }
+  // false if any bot disagrees with its CLI summary; true only when every bot agrees.
+  const countsMatch = matches.includes(false) ? false : matches.length > 0 && matches.every((m) => m === true) ? true : null
+  const { quota, workersRead, workersTotal } = await enrich(run, items, bots)
+  return { items, bots: bots.length, skippedBots: skipped, pageCount, truncated, countsMatch, quota: quota ?? {}, quotaKnown: quota !== null, workersRead, workersTotal }
 }

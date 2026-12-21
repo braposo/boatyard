@@ -5,7 +5,9 @@ const LANES = [
   { id: 'needs_you', label: 'Needs you' },
   { id: 'unknown', label: 'Unknown status' }
 ]
-const KIND = { action: 'Action', review: 'Review', unknown: 'Type unknown' }
+// Action = Orca holds a question for you on a Needs you item. Orca has no real signal for
+// "review", so it is never shown; everything else is honestly unknown.
+const KIND = { action: 'Action', unknown: 'Type unknown' }
 
 const el = (tag, cls, text) => {
   const n = document.createElement(tag)
@@ -15,16 +17,36 @@ const el = (tag, cls, text) => {
 }
 
 const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+const when = (ms) => new Date(ms).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })
+const win = (label, w) => (w ? `${label} ${Math.round(w.usedPercent)}%${w.resetsAt ? ` (resets ${when(w.resetsAt)})` : ''}` : null)
 
-function card(item) {
+/** Real provider quota for each agent the card's workers ran on; unknown when Orca gives none. */
+function quotaLines(item, quota) {
+  const agents = [...new Set(item.workers.map((w) => w.agent))]
+  if (agents.length === 0) return ['Quota: unknown']
+  return agents.map((a) => {
+    const q = quota[a]
+    const parts = q ? [win('session', q.session), win('week', q.weekly)].filter(Boolean) : []
+    return parts.length ? `Quota ${a}: ${parts.join(' · ')}` : `Quota ${a}: unknown`
+  })
+}
+
+/** The workspaces the card's workers ran in; unknown when Orca names none. */
+function workspaceText(item) {
+  const names = [...new Set(item.workers.map((w) => w.workspace).filter((n) => n !== 'unknown'))]
+  return names.length ? names.join(', ') : 'unknown'
+}
+
+function card(item, quota) {
   const c = el('article', 'card')
   c.setAttribute('aria-label', `Item ${item.number}, ${item.statusLabel}`)
   const top = el('div', 'card-top')
   top.append(el('span', 'id', `#${item.number}`), el('span', `kind kind-${item.kind}`, KIND[item.kind] ?? KIND.unknown))
+  if (item.kind === 'action') top.lastChild.title = 'Orca holds a question for you on this item'
   const title = el('h3', 'title', item.title)
   title.title = item.title
   const meta = el('dl', 'meta')
-  for (const [k, v] of [['Status', item.statusLabel], ['Origin', item.origin]]) {
+  for (const [k, v] of [['Bot', item.bot], ['Status', item.statusLabel], ['Origin', item.origin], ['Workspace', workspaceText(item)]]) {
     meta.append(el('dt', null, k), el('dd', v === 'unknown' ? 'unknown' : null, v))
   }
   const workers = el('div', 'workers')
@@ -34,7 +56,9 @@ function card(item) {
     for (const w of item.workers) workers.append(el('span', 'chip', `${w.agent} · model ${w.model} · ${w.state}`))
   }
   const nums = el('ul', 'nums')
-  for (const t of ['Quota: unknown', 'Tokens: unknown', 'Cost: unknown']) nums.append(el('li', 'unknown', t))
+  for (const t of quotaLines(item, quota)) nums.append(el('li', t.endsWith('unknown') ? 'unknown' : null, t))
+  // Orca records no tokens or cost per worker or item.
+  for (const t of ['Tokens: unknown', 'Cost: unknown']) nums.append(el('li', 'unknown', t))
   c.append(top, title, meta, workers, nums)
   return c
 }
@@ -47,7 +71,7 @@ export function mount(root, request) {
   let state = { phase: 'loading' } // loading | ok | error
 
   const head = el('header', 'head')
-  const scope = el('p', 'scope', 'Portfolio Coordinator · This computer · read-only')
+  const scope = el('p', 'scope', 'All bots · This computer · read-only')
   const bar = el('div', 'bar')
   const fresh = el('p', 'fresh')
   fresh.setAttribute('role', 'status')
@@ -91,15 +115,18 @@ export function mount(root, request) {
       return showMessage(state.message, 'error', true)
     }
     const data = state.data
-    fresh.textContent = `Updated ${clock(data.fetchedAt)} · ${data.items.length} open`
+    fresh.textContent = `Updated ${clock(data.fetchedAt)} · ${data.items.length} open · ${data.bots} ${data.bots === 1 ? 'bot' : 'bots'}`
     const warnings = []
     if (data.truncated) warnings.push(`Showing the first ${data.items.length} open items; more exist.`)
+    if (data.skippedBots > 0) warnings.push(`${data.skippedBots} bot(s) were not read.`)
+    if (!data.quotaKnown) warnings.push('Quota could not be read, so it shows unknown.')
+    if (data.workersRead < data.workersTotal) warnings.push('Some workers could not be read, so their model and workspace show unknown.')
     if (data.countsMatch === false) warnings.push('The item count does not match the command line summary.')
     if (warnings.length) {
       notice.textContent = warnings.join(' ')
       notice.hidden = false
     }
-    if (data.items.length === 0) return showMessage('No open items for the Portfolio Coordinator.', 'empty')
+    if (data.items.length === 0) return showMessage('No open items for any bot.', 'empty')
 
     const lanes = LANES.filter((l) => l.id !== 'unknown' || data.items.some((i) => i.status === 'unknown'))
     if (!lanes.some((l) => l.id === active)) active = lanes[0].id
@@ -136,7 +163,7 @@ export function mount(root, request) {
       h.append(el('span', null, lane.label), el('span', 'count', String(items.length)))
       sec.append(h)
       if (items.length === 0) sec.append(el('p', 'lane-empty', `Nothing ${lane.label.toLowerCase()}.`))
-      for (const it of items) sec.append(card(it))
+      for (const it of items) sec.append(card(it, data.quota))
       sections[lane.id] = sec
       board.append(sec)
     }

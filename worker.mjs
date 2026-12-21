@@ -7,7 +7,7 @@ const MESSAGES = {
   cli_failed: 'The Orca command line could not read the board.',
   timeout: 'Reading the board timed out.',
   bad_output: 'The board answer was not in the expected shape.',
-  wrong_bot: 'The board answer was for a different bot, so it was discarded.'
+  wrong_bot: 'A board answer was for a different bot than asked, so it was discarded.'
 }
 const MIN_GAP_MS = 2000
 
@@ -15,7 +15,7 @@ export function createActivate({ read = readBoard, now = () => Date.now() } = {}
   return function activate(orca) {
     let inflight = null
     let last = null // { at, result } held in memory only, to absorb repeated clicks
-    const scope = { bot: 'Portfolio Coordinator', where: 'This computer' }
+    const scope = { bot: 'All bots', where: 'This computer' }
 
     orca.panels.handle('board.read', () => {
       if (inflight) return inflight

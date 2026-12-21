@@ -1,7 +1,7 @@
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { createActivate } from '../worker.mjs'
 
-const board = { items: [], pageCount: 1, truncated: false, countsMatch: true }
+const board = { items: [], bots: 2, skippedBots: 0, pageCount: 1, truncated: false, countsMatch: true, quota: {}, quotaKnown: true, workersRead: 0, workersTotal: 0 }
 
 test('answers board.read with scope and freshness, and stores nothing', async () => {
   const host = mockHost({})
@@ -10,7 +10,7 @@ test('answers board.read with scope and freshness, and stores nothing', async ()
   const out: any = await worker.request('board.read')
   assert.equal(out.ok, true)
   assert.equal(out.fetchedAt, 1000)
-  assert.deepEqual(out.scope, { bot: 'Portfolio Coordinator', where: 'This computer' })
+  assert.deepEqual(out.scope, { bot: 'All bots', where: 'This computer' })
   assert.deepEqual(host.data().storage, {})
   assert.deepEqual(worker.refusals, [])
   await worker.deactivate()
