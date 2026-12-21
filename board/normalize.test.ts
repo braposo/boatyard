@@ -185,18 +185,35 @@ test('work list names count only when the CLI also lists the workspace', () => {
 
 test('normalizeDetail keeps only real fields, bounded, newest first, github.com pull requests only', async () => {
   const { normalizeDetail, MAX_EVENTS } = await import('./normalize.mjs')
-  const events = Array.from({ length: 15 }, (_, i) => ({ id: `e${i}`, kind: 'commented', actor: { kind: 'user' }, data: { text: 'c'.repeat(900) }, at: 1000 + i }))
+  const events = Array.from({ length: MAX_EVENTS + 5 }, (_, i) => ({ id: `e${i}`, kind: 'commented', actor: { kind: 'user' }, data: { text: 'c'.repeat(2000) }, at: 1000 + i }))
   const page = { ok: true, result: { item: { uid: 'u1', number: 4, owner: { name: 'Alpha' }, title: 'T', description: null, doneMeans: 'D', status: 'done', closedAt: 5000, links: [{ kind: 'pr', ref: 'a/b#1', pr: { url: 'https://github.com/a/b/pull/1', number: 1, state: 'merged' } }, { kind: 'pr', ref: 'x', pr: { url: 'http://github.com/a/b/pull/2' } }, { kind: 'pr', ref: 'y', pr: { url: 'https://github.com.evil.test/a/b/pull/3' } }, { kind: 'automation', ref: 'z', name: 'secret' }] }, events: [...events, { id: 'x', kind: 'wait_ended', at: 9999, data: { name: 'private' } }] } }
   const d = normalizeDetail(page, 'u1')
   assert.equal(d.statusLabel, 'Done')
   assert.equal(d.description, null)
   assert.deepEqual(d.prs.map((p) => p.url), ['https://github.com/a/b/pull/1'])
   assert.equal(d.events.length, MAX_EVENTS)
-  assert.equal(d.eventsTotal, 15)
-  assert.equal(d.events[0].id, 'e14')
-  assert.ok(d.events[0].text.length <= 601)
+  assert.equal(d.eventsTotal, MAX_EVENTS + 5)
+  assert.equal(d.events[0].id, `e${MAX_EVENTS + 4}`)
+  assert.equal(d.events[0].actorName, 'You')
+  assert.ok(d.events[0].text.length <= 1501)
   assert.ok(!JSON.stringify(d).includes('private') && !JSON.stringify(d).includes('secret'))
   let code = null
   try { normalizeDetail(page, 'other') } catch (e) { code = e.code }
   assert.equal(code, 'wrong_item')
+})
+
+test('normalizeDetail names bots from the item, reads the wait note and question, keeps only https links', async () => {
+  const { normalizeDetail } = await import('./normalize.mjs')
+  const base = { uid: 'u1', number: 4, owner: { botId: 'b1', name: 'Alpha' }, assignee: { botId: 'b2', name: 'Beta' }, title: 'T', links: [{ kind: 'url', ref: 'https://docs.example.com/x', name: 'Doc' }, { kind: 'url', ref: 'http://insecure.example/x' }, { kind: 'file', ref: 'C:\\secret\\file.txt' }, { kind: 'automation', ref: 'z', name: 'secret' }] }
+  const events = [{ id: 'a', kind: 'commented', actor: { kind: 'bot', botId: 'b2' }, data: { text: 'x' }, at: 3 }, { id: 'b', kind: 'commented', actor: { kind: 'bot', botId: 'other' }, data: { text: 'y' }, at: 2 }, { id: 'c', kind: 'linked', actor: { kind: 'bot', botId: 'b1' }, data: { links: ['a', 'b'] }, at: 1 }]
+  const w = normalizeDetail({ ok: true, result: { item: { ...base, status: 'waiting', wait: { text: 'Waiting on CI', at: 9 } }, events } }, 'u1')
+  assert.deepEqual(w.events.map((e) => e.actorName), ['Beta', null, 'Alpha'])
+  assert.deepEqual(w.waitNote, { text: 'Waiting on CI', at: 9 })
+  assert.equal(w.question, null)
+  assert.deepEqual(w.urls.map((u) => u.host), ['docs.example.com'])
+  assert.equal(w.events[2].count, 2)
+  assert.ok(!JSON.stringify(w).includes('secret') && !JSON.stringify(w).includes('insecure'))
+  const q = normalizeDetail({ ok: true, result: { item: { ...base, status: 'needs_you', question: { text: 'Merge now?', options: [{ label: 'Yes', detail: 'ship it' }, 'Wait'] }, wait: { text: 'ignored', at: 1 } }, events: [] } }, 'u1')
+  assert.deepEqual(q.question, { text: 'Merge now?', options: [{ label: 'Yes', detail: 'ship it' }, { label: 'Wait', detail: null }] })
+  assert.equal(q.waitNote, null)
 })

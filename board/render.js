@@ -202,74 +202,256 @@ function archiveView(items, onOpen, now) {
   return sec
 }
 
-const eventLabel = (e) => (e.kind === 'comment' ? 'commented' : e.kind === 'status' ? (e.from && e.to ? `${e.from} → ${e.to}` : e.to ? `status ${e.to}` : 'status changed') : e.kind === 'created' ? 'created the item' : 'edited')
+// ---- Item detail ----
+const GITHUB_URL = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+(\/[^\s]*)?$/
 const GITHUB_PR = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/[0-9]+$/
+// 1 label and 2 target of [label](target); 3 item number in it; 4 a bare link; 5 repo and 6 number
+// of owner/repo#12; 7 a bare "item 28", "item #28" or "item:28".
+const TOKEN = /\[([^\]\n]{1,100})\]\((item:(\d{1,7})|https?:\/\/[^\s)]{1,300})\)|(https?:\/\/[^\s<>"'`]{1,300})|\b([A-Za-z0-9_.-]{1,60}\/[A-Za-z0-9_.-]{1,60})#(\d{1,7})\b|\b[Ii]tem(?::\s?| #?)(\d{1,7})\b/g
+const CLAMP_CHARS = 280
+const CLAMP_LINES = 3
+
+/** "just now", "5 min ago", "3 h ago", "2 d ago", else the date. */
+function ago(ms, now = Date.now()) {
+  const s = Math.max(0, (now - ms) / 1000)
+  if (s < 60) return 'just now'
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`
+  if (s < 7 * 86400) return `${Math.floor(s / 86400)} d ago`
+  return finishedAt(ms)
+}
+
+/** Text as parts, with real links where they are safe: a github.com link or owner/repo#12 opens
+ *  in the browser (on a click, through the host), and an item reference opens that item here when
+ *  the board lists it. Everything else stays plain text. */
+function linkify(str, ctx) {
+  const parts = []
+  let last = 0
+  const plain = (t) => t && parts.push(el('span', null, t))
+  const action = (label, aria, run) => {
+    const b = el('button', 'inline-link', label)
+    b.type = 'button'
+    b.setAttribute('aria-label', aria)
+    b.addEventListener('click', run)
+    parts.push(b)
+  }
+  const item = (n, shown) => {
+    const it = ctx.findItem(n)
+    if (!it) return plain(shown)
+    action(shown, `Open item ${n}: ${it.title}`, () => ctx.openItem(it))
+  }
+  const web = (url, shown) => (GITHUB_URL.test(url) ? action(shown, `Open ${shown} on GitHub`, () => ctx.open(url)) : plain(shown))
+  for (const m of str.matchAll(TOKEN)) {
+    plain(str.slice(last, m.index))
+    last = m.index + m[0].length
+    if (m[1] !== undefined) {
+      if (m[3] !== undefined) item(Number(m[3]), m[1])
+      else web(m[2], m[1])
+    } else if (m[4] !== undefined) {
+      const url = m[4].replace(/[.,;:!?)\]]+$/, '')
+      last -= m[4].length - url.length
+      const bare = url.replace(/^https:\/\//, '')
+      web(url, bare.length > 48 ? `${bare.slice(0, 45)}…` : bare)
+    } else if (m[5] !== undefined) web(`https://github.com/${m[5]}/pull/${m[6]}`, `${m[5]}#${m[6]}`)
+    else item(Number(m[7]), m[0])
+  }
+  plain(str.slice(last))
+  return parts
+}
+
+/** Reading text with links, held to a few lines with Show more when it is long. */
+function prose(str, ctx, { lines = CLAMP_LINES, cls = '' } = {}) {
+  const box = el('div', 'prose-box')
+  const p = el('p', `prose ${cls}`.trim())
+  p.append(...linkify(str, ctx))
+  box.append(p)
+  if (str.length > CLAMP_CHARS || str.split('\n').length > lines) {
+    let open = false
+    const base = p.className
+    p.className = `${base} clamp`
+    const b = el('button', 'link-btn', 'Show more')
+    b.type = 'button'
+    b.setAttribute('aria-expanded', 'false')
+    b.addEventListener('click', () => {
+      open = !open
+      p.className = open ? base : `${base} clamp`
+      b.textContent = open ? 'Show less' : 'Show more'
+      b.setAttribute('aria-expanded', String(open))
+    })
+    box.append(b)
+  }
+  return box
+}
+
+const pill = (t) => el('span', 'pill', t)
+
+/** A comment: who, when, and the text. The owner's entries are set apart from the bot's. */
+function commentEntry(e, ctx, bot) {
+  const owner = e.actor === 'owner'
+  const li = el('li', `event event-comment${owner ? ' event-owner' : ''}`)
+  const head = el('div', 'entry-head')
+  const name = e.actorName || (e.actor === 'bot' ? 'Another bot' : 'Someone')
+  head.append(owner ? el('span', 'avatar', 'Y') : botDot(e.actorName || bot), el('strong', 'entry-name', name), el('span', 'entry-role', owner ? 'owner' : 'bot'), el('time', 'entry-at', clock(e.at)))
+  li.append(head, prose(e.text, ctx))
+  return li
+}
+
+function botDot(name) {
+  const d = el('span', 'bot-dot')
+  let h = 0
+  for (const ch of String(name || '')) h = (h * 31 + ch.charCodeAt(0)) % 360
+  d.style.setProperty('--bot-hue', String(h))
+  d.setAttribute('aria-hidden', 'true')
+  return d
+}
+
+/** A status change or other event as one compact line (and its note, if any). */
+function lineEntry(e, ctx) {
+  const li = el('li', 'event event-line')
+  const line = el('p', 'line')
+  const who = e.actorName ? `${e.actorName}` : null
+  if (e.kind === 'status') {
+    if (e.from && e.to && e.from !== e.to) line.append(el('span', 'line-label', 'Status'), pill(e.from), el('span', 'arrow', '→'), pill(e.to))
+    else line.append(el('span', 'line-label', 'Status'), pill(e.to || e.from || 'changed'))
+    if (e.from && e.from === e.to) line.append(el('span', 'line-quiet', 'updated'))
+  } else if (e.kind === 'created') line.append(el('span', 'line-label', 'Created'))
+  else if (e.kind === 'linked') line.append(el('span', 'line-label', e.count ? `Linked ${e.count} ${e.count === 1 ? 'link' : 'links'}` : 'Linked'))
+  else line.append(el('span', 'line-label', 'Edited'))
+  if (who) line.append(el('span', 'line-quiet', `by ${who}`))
+  line.append(el('time', 'entry-at', clock(e.at)))
+  li.append(line)
+  if (e.text) li.append(prose(e.text, ctx, { cls: 'prose-quiet' }))
+  return li
+}
+
+/** The activity, newest first, one group per day. */
+function timeline(events, ctx, bot, now) {
+  const wrap = el('div', 'days')
+  let key = null
+  let list = null
+  for (const e of events) {
+    const k = dayKey(e.at)
+    if (k !== key) {
+      key = k
+      const day = el('section', 'day')
+      list = el('ol', 'timeline')
+      day.append(el('h4', 'day-head', dayLabel(e.at, now)), list)
+      wrap.append(day)
+    }
+    list.append(e.kind === 'comment' ? commentEntry(e, ctx, bot) : lineEntry(e, ctx))
+  }
+  return wrap
+}
+
+const chip = (text, aria, run) => {
+  const b = el('button', 'chip')
+  b.type = 'button'
+  b.setAttribute('aria-label', aria)
+  b.append(el('span', 'chip-text', text), el('span', 'chip-icon', '↗'))
+  b.addEventListener('click', run)
+  return b
+}
 
 /** One item's real fields, as read on demand. A field Orca did not give is not shown. */
-function detailView(d, { openExternal, onNote, onShow }) {
+function detailView(d, { openExternal, onNote, onShow, findItem, openItem }) {
+  const now = Date.now()
+  const open = (url) =>
+    Promise.resolve()
+      .then(() => (openExternal ? openExternal(url) : Promise.reject(new Error('unavailable'))))
+      .then((r) => onNote(r && r.opened === false ? 'The link was not opened.' : ''), () => onNote('The link could not be opened.'))
+  const ctx = { open, openItem, findItem: (n) => (n === d.number ? null : findItem(n)) }
   const sec = el('article', 'detail')
+
+  // Summary: number, status, bot, the title, the times, and where it stands.
   const head = el('header', 'detail-head')
   const top = el('div', 'card-top')
   top.append(el('span', 'id', `#${d.number}`))
   if (d.statusLabel) top.append(el('span', `badge${d.statusLabel === 'Done' || d.statusLabel === 'Cancelled' ? ' badge-quiet' : ''}`, d.statusLabel))
-  head.append(top, el('h2', 'detail-title', d.title), metaLine([botTag(d.bot), d.createdAt ? text('origin', `Created ${finishedAt(d.createdAt)}`) : null, d.closedAt ? text('origin', `Finished ${finishedAt(d.closedAt)}`) : null]))
+  if (d.bot) top.append(botTag(d.bot))
+  const last = d.lastActivityAt || (d.events[0] && d.events[0].at) || null
+  const times = el('p', 'meta-line')
+  if (d.createdAt) times.append(text('origin', `Created ${finishedAt(d.createdAt)}`))
+  if (d.closedAt) times.append(text('origin', `Finished ${finishedAt(d.closedAt)}`))
+  else if (last) {
+    const t = text('origin', `Last activity ${ago(last, now)}`)
+    t.title = finishedAt(last)
+    times.append(t)
+  }
+  head.append(top, el('h2', 'detail-title', d.title), times)
+  const stand = d.question
+    ? ['Question for you', d.question.text || 'Orca holds a question for you.', null]
+    : d.waitNote
+      ? ['Waiting', d.waitNote.text, d.waitNote.at]
+      : null
+  if (stand) {
+    const box = el('div', 'standing')
+    const line = el('p', 'standing-text')
+    line.append(...linkify(stand[1], ctx))
+    box.append(el('span', 'standing-label', stand[0]), line)
+    if (stand[2]) box.append(el('span', 'standing-at', ago(stand[2], now)))
+    head.append(box)
+  }
   sec.append(head)
 
-  // Actions together: pull requests, then Show workspace.
-  const prs = d.prs.filter((p) => GITHUB_PR.test(p.url))
-  const actions = el('div', 'actions')
-  for (const p of prs) {
-    const b = el('button', 'btn pr', `Open ${p.ref || `pull request${p.number ? ` #${p.number}` : ''}`} on GitHub`)
-    b.type = 'button'
-    if (p.state) b.title = `Pull request ${p.state}`
-    b.addEventListener('click', () => {
-      Promise.resolve()
-        .then(() => (openExternal ? openExternal(p.url) : Promise.reject(new Error('unavailable'))))
-        .then((r) => onNote(r && r.opened === false ? 'The link was not opened.' : ''), () => onNote('The link could not be opened.'))
-    })
-    actions.append(b)
-  }
-  for (const w of d.workers) {
-    if (w.canOpen === true && onShow) {
-      const b = el('button', 'btn pr', 'Show workspace')
-      b.type = 'button'
-      b.setAttribute('aria-label', `Show workspace${w.workspace ? ` ${w.workspace}` : ''}`)
-      if (w.workspace) b.title = w.workspace
-      b.addEventListener('click', () => onShow(w.ref))
-      actions.append(b)
-    }
-  }
-  if (actions.children.length) sec.append(actions)
-
-  const block = (heading, node, cls = '') => {
+  const grid = el('div', 'detail-grid')
+  const facts = el('div', 'facts')
+  const main = el('div', 'main')
+  const block = (parent, heading, node, cls = '') => {
     const s = el('section', `detail-block${cls}`)
     s.append(el('h3', 'section-head', heading), node)
-    sec.append(s)
+    parent.append(s)
   }
-  if (d.doneMeans) block('Done means', el('p', 'detail-text', d.doneMeans), ' callout')
-  if (d.description) block('Description', el('p', 'detail-text', d.description))
+  if (d.doneMeans) block(facts, 'Done means', prose(d.doneMeans, ctx, { cls: 'prose-tight' }), ' callout')
+  if (d.question && d.question.options.length) {
+    const list = el('ol', 'options')
+    d.question.options.forEach((o) => {
+      const li = el('li', 'option')
+      li.append(el('span', 'option-label', o.label))
+      if (o.detail) li.append(el('span', 'option-detail', o.detail))
+      list.append(li)
+    })
+    block(facts, 'Options', list)
+  }
   if (d.workers.length) {
     const list = el('ul', 'detail-list')
     for (const w of d.workers) {
-      const li = el('li', 'detail-row')
+      const li = el('li', 'worker-card')
       li.append(workerLine(w))
       if (w.title) li.append(el('span', 'detail-sub', w.title))
+      if (w.canOpen === true && onShow) {
+        const b = el('button', 'btn', 'Show workspace')
+        b.type = 'button'
+        b.setAttribute('aria-label', `Show workspace${w.workspace ? ` ${w.workspace}` : ''}`)
+        if (w.workspace) b.title = w.workspace
+        b.addEventListener('click', () => onShow(w.ref))
+        li.append(b)
+      }
       list.append(li)
     }
-    block('Workers', list)
+    block(facts, 'Workers', list)
   }
+  const prs = d.prs.filter((p) => GITHUB_PR.test(p.url))
+  if (prs.length || d.urls.length) {
+    const chips = el('div', 'chips')
+    for (const p of prs) {
+      const ref = p.ref || `pull request${p.number ? ` #${p.number}` : ''}`
+      chips.append(chip(`PR ${ref}${p.state ? ` · ${p.state}` : ''}`, `Open ${ref} on GitHub`, () => open(p.url)))
+    }
+    for (const u of d.urls) chips.append(chip(u.label ? `${u.label} · ${u.host}` : u.host, `Open link ${u.host}`, () => open(u.url)))
+    block(facts, 'Links', chips)
+  }
+  if (d.description) block(facts, 'Description', prose(d.description, ctx))
   if (d.events.length) {
-    const list = el('ol', 'timeline')
-    for (const e of d.events) {
-      const li = el('li', 'event')
-      const headLine = el('p', 'event-head')
-      headLine.append(...[e.actor ? el('strong', 'event-actor', e.actor) : null, el('span', null, eventLabel(e)), el('span', 'event-at', finishedAt(e.at))].filter(Boolean))
-      li.append(headLine)
-      if (e.text) li.append(el('p', 'detail-text', e.text))
-      list.append(li)
-    }
-    block(d.eventsTotal > d.events.length ? `Recent activity (newest ${d.events.length} of ${d.eventsTotal})` : 'Recent activity', list)
+    const hint = d.eventsTotal > d.events.length ? `newest ${d.events.length} of ${d.eventsTotal}` : String(d.eventsTotal)
+    const s = el('section', 'detail-block')
+    const h = el('h3', 'section-head')
+    h.append(el('span', null, 'Activity'), el('span', 'count', hint))
+    s.append(h, timeline(d.events, ctx, d.bot, now))
+    main.append(s)
   }
+  grid.append(facts)
+  if (main.children.length) grid.append(main)
+  sec.append(grid)
   return sec
 }
 
@@ -347,8 +529,8 @@ export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
   }
 
   let detailSeq = 0
-  function openItem(it, trigger) {
-    detail = { item: it, phase: 'loading', trigger }
+  function openItem(it, trigger, prev = null) {
+    detail = { item: it, phase: 'loading', trigger, prev }
     const seq = (detailSeq += 1)
     if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, 0)
     draw()
@@ -367,6 +549,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
   }
   function closeItem() {
     if (!detail) return
+    if (detail.prev) return void openItem(detail.prev.item, detail.prev.trigger, detail.prev.prev)
     const trigger = detail.trigger
     detail = null
     detailSeq += 1
@@ -381,7 +564,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
     notice.hidden = true
     message.hidden = true
     back.hidden = false
-    back.textContent = `← Back to ${view === 'archive' ? 'Archive' : view === 'bots' ? 'Bots' : 'Board'}`
+    back.textContent = detail.prev ? `← Back to #${detail.prev.item.number}` : `← Back to ${view === 'archive' ? 'Archive' : view === 'bots' ? 'Bots' : 'Board'}`
     detailBox.hidden = false
     const { item, phase } = detail
     if (phase === 'loading') return void detailBox.replaceChildren(el('p', 'info', `Reading item #${item.number}…`))
@@ -390,7 +573,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
       box.append(el('p', 'error', detail.message))
       const retry = el('button', 'refresh', 'Try again')
       retry.type = 'button'
-      retry.addEventListener('click', () => openItem(item, detail.trigger))
+      retry.addEventListener('click', () => openItem(item, detail.trigger, detail.prev))
       box.append(retry)
       return void detailBox.replaceChildren(box)
     }
@@ -403,7 +586,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
       note.hidden = !t
       detail.note = t
     }
-    detailBox.replaceChildren(note, detailView(detail.data, { openExternal, onShow: (ref) => Promise.resolve().then(() => request('workspace.open', { uid: detail.item.id, ref })).then((a) => setNote(a && a.ok === true ? '' : (a && a.message) || 'The workspace could not be shown.'), () => setNote('The workspace could not be shown.')), onNote: (t) => { note.textContent = t; note.hidden = !t; detail.note = t } }))
+    detailBox.replaceChildren(note, detailView(detail.data, { openExternal, onShow: (ref) => Promise.resolve().then(() => request('workspace.open', { uid: detail.item.id, ref })).then((a) => setNote(a && a.ok === true ? '' : (a && a.message) || 'The workspace could not be shown.'), () => setNote('The workspace could not be shown.')), onNote: setNote, findItem: (n) => [...state.data.items, ...state.data.finished].find((i) => i.number === n) || null, openItem: (it) => openItem(it, detail.trigger, detail) }))
     if (typeof back.focus === 'function') back.focus()
   }
 

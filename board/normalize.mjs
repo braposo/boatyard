@@ -230,9 +230,10 @@ export function normalizeUsage(page) {
 }
 
 // ---- One item's detail (`orca bot item show <uid> --json`), read only when a card is opened ----
-export const MAX_EVENTS = 10
-const TEXT_MAX = 600
+export const MAX_EVENTS = 40
+const TEXT_MAX = 1500
 const PR_URL_RE = /^https:\/\/github\.com\/[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}\/pull\/[0-9]{1,8}$/
+const LINK_URL_RE = /^https:\/\/[A-Za-z0-9][A-Za-z0-9.-]{0,120}(:[0-9]{1,5})?(\/[^\s<>"'`\\]{0,300})?$/
 const ACTOR_RE = /^[a-z]{1,12}$/
 const PR_STATE = new Set(['open', 'merged', 'closed', 'draft'])
 export const isGithubPrUrl = (v) => typeof v === 'string' && PR_URL_RE.test(v)
@@ -246,25 +247,39 @@ const long = (v, max = TEXT_MAX) => {
 const label = (s) => (Object.hasOwn(STATUS, s) ? STATUS[s] : Object.hasOwn(CLOSED, s) ? CLOSED[s] : null)
 const time = (v) => (Number.isFinite(v) && v > 0 ? v : null)
 
-function detailEvent(e) {
+/** Who wrote an entry, as a name a person can read. The owner is the person using Orca ("You").
+ *  A bot is named when the item itself names it (its owner or assignee); any other bot stays
+ *  unnamed rather than guessed. */
+function actorOf(e, names) {
+  const kind = str(e.actor && e.actor.kind, ACTOR_RE)
+  if (kind === 'owner' || kind === 'user') return { actor: 'owner', actorName: 'You' }
+  if (kind === 'bot') {
+    const id = e.actor && typeof e.actor.botId === 'string' ? e.actor.botId : null
+    return { actor: 'bot', actorName: (id && names.get(id)) || null }
+  }
+  return { actor: kind, actorName: null }
+}
+
+function detailEvent(e, names) {
   if (!e || typeof e !== 'object') return null
   const at = time(e.at)
   const id = str(e.id, ID_RE)
   if (at === null || !id) return null
   const d = e.data && typeof e.data === 'object' ? e.data : {}
-  const actor = str(e.actor && e.actor.kind, ACTOR_RE)
-  const base = { id, at, actor }
+  const base = { id, at, ...actorOf(e, names) }
   switch (e.kind) {
     case 'commented': {
       const text = long(d.text)
       return text ? { ...base, kind: 'comment', text } : null
     }
     case 'status':
-      return { ...base, kind: 'status', from: label(d.from), to: label(d.to), text: long(d.note, 300) }
+      return { ...base, kind: 'status', from: label(d.from), to: label(d.to), text: long(d.note, 400) }
     case 'made':
       return { ...base, kind: 'created' }
     case 'edited':
       return { ...base, kind: 'edited' }
+    case 'linked':
+      return { ...base, kind: 'linked', count: Array.isArray(d.links) ? Math.min(d.links.length, 99) : null }
     default:
       return null
   }
@@ -280,6 +295,33 @@ function prFrom(raw) {
   }
 }
 
+/** A plain https link someone attached to the item (not a pull request, a worker or an automation). */
+function urlFrom(l) {
+  const url = [l.url, l.ref].find((v) => typeof v === 'string' && LINK_URL_RE.test(v))
+  if (!url || isGithubPrUrl(url)) return null
+  let host
+  try {
+    host = new URL(url).hostname
+  } catch {
+    return null
+  }
+  return { url, host, label: long(l.name, 80) || long(l.title, 80) }
+}
+
+/** The question Orca holds for the owner. Its exact shape is not documented, so read the usual
+ *  names and keep only text and short option labels. Null when there is none. */
+function questionFrom(raw) {
+  const q = Array.isArray(raw) ? raw[0] : raw && typeof raw === 'object' && Array.isArray(raw.questions) ? raw.questions[0] : raw
+  if (!q || typeof q !== 'object') return null
+  const text = long(q.text ?? q.question ?? q.ask ?? q.prompt, 300)
+  const options = []
+  for (const o of Array.isArray(q.options) ? q.options : []) {
+    const name = typeof o === 'string' ? long(o, 120) : o && typeof o === 'object' ? long(o.label ?? o.text ?? o.title, 120) : null
+    if (name && options.length < 6) options.push({ label: name, detail: o && typeof o === 'object' ? long(o.detail ?? o.hint ?? o.description, 200) : null })
+  }
+  return { text, options }
+}
+
 /** The `item show` envelope -> what the detail view shows: only fields Orca really gives, text
  *  bounded, a bounded number of recent events newest first, only github.com pull request links.
  *  Throws a coded error if the answer is not for the item asked about. */
@@ -292,15 +334,27 @@ export function normalizeDetail(page, uid) {
   const links = Array.isArray(raw.links) ? raw.links.filter((l) => l && typeof l === 'object') : []
   const workers = []
   const prs = []
+  const urls = []
   const addPr = (p) => p && !prs.some((x) => x.url === p.url) && prs.push(p)
   for (const l of links) {
     if (l.kind === 'dispatch') {
       if (workers.length < 20) workers.push({ ...worker(l), title: long(l.title, 120), startedAt: time(l.startedAt) })
       addPr(prFrom(l.pr))
     } else if (l.kind === 'pr') addPr(prFrom(l.pr))
+    else if (l.kind !== 'automation') {
+      const u = urlFrom(l)
+      if (u && urls.length < 10 && !urls.some((x) => x.url === u.url)) urls.push(u)
+    }
   }
-  const all = (Array.isArray(page.result.events) ? page.result.events : []).map(detailEvent).filter(Boolean)
+  const names = new Map()
+  for (const who of [raw.owner, raw.assignee]) {
+    const name = who && typeof who === 'object' ? str(who.name, BOT_NAME_RE) : null
+    if (name && typeof who.botId === 'string') names.set(who.botId, name)
+  }
+  const status = Object.hasOwn(STATUS, raw.status) ? raw.status : null
+  const all = (Array.isArray(page.result.events) ? page.result.events : []).map((e) => detailEvent(e, names)).filter(Boolean)
   all.sort((a, b) => b.at - a.at)
+  const wait = raw.wait && typeof raw.wait === 'object' ? long(raw.wait.text, 300) : null
   return {
     id: uid,
     number,
@@ -311,8 +365,13 @@ export function normalizeDetail(page, uid) {
     description: long(raw.description, 2000),
     createdAt: time(raw.createdAt),
     closedAt: time(raw.closedAt),
+    lastActivityAt: time(raw.lastActivityAt),
+    // What the item is waiting on, where Orca records it: the Waiting note, or the open question.
+    waitNote: status === 'waiting' && wait ? { text: wait, at: time(raw.wait.at) } : null,
+    question: status === 'needs_you' ? questionFrom(raw.question) : null,
     workers,
     prs: prs.slice(0, 10),
+    urls,
     events: all.slice(0, MAX_EVENTS),
     eventsTotal: all.length
   }

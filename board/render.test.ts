@@ -39,7 +39,7 @@ const DAY = 86400000
 const ago = (days: number) => Date.now() - days * DAY
 const closed = (n: number, status: string, closedAt: number) => ({ uid: `u${n}`, number: n, title: `Synthetic title ${n}`, status, closedAt, chat: { id: 'c', kind: 'home' }, links: [] })
 // The exact shape of `orca bot item show <uid> --json`, with invented values.
-const showAnswer = (uid: string) => ({ ok: true, result: { item: { uid, number: 1, owner: { botId: 'b1', name: 'Alpha' }, assignee: { kind: 'bot', botId: 'b1', name: 'Alpha' }, title: 'Synthetic title 1', description: 'Synthetic description', doneMeans: 'Synthetic done means', status: 'in_progress', chat: { id: 'c', kind: 'home', title: 'Home' }, madeBy: null, question: null, closeNote: null, wait: null, links: [{ kind: 'dispatch', ref: 'ctx_1', latest: null, title: 'Synthetic worker task', state: 'working', agent: 'claude', host: null, startedAt: 1797800000000, settledAt: null, report: null, reason: null, pr: null }, { kind: 'pr', ref: 'org/repo#2', pr: { shown: true, ref: 'org/repo#2', number: 2, url: 'https://github.com/org/repo/pull/2', state: 'open', checks: 'pending', review: null, title: 'x', checkedAt: 1 } }, { kind: 'pr', ref: 'o/r#3', pr: { shown: true, ref: 'o/r#3', number: 3, url: 'https://evil.example/pull/3', state: 'open' } }], version: 3, lastEventId: 'e3', snoozedUntil: null, lastActivityAt: 1797800300000, createdAt: 1797800000000, updatedAt: 1797800300000, closedAt: null }, events: [{ id: 'e1', kind: 'made', actor: { kind: 'bot', botId: 'b1' }, data: { title: 'x', status: 'planned', doneMeans: 'y' }, at: 1797800000000 }, { id: 'e2', kind: 'commented', actor: { kind: 'bot', botId: 'b1' }, data: { text: 'Synthetic comment' }, at: 1797800200000 }, { id: 'e3', kind: 'status', actor: { kind: 'bot', botId: 'b1' }, data: { from: 'planned', to: 'in_progress', note: 'Synthetic note' }, at: 1797800300000 }] } })
+const showAnswer = (uid: string) => ({ ok: true, result: { item: { uid, number: 1, owner: { botId: 'b1', name: 'Alpha' }, assignee: { kind: 'bot', botId: 'b1', name: 'Alpha' }, title: 'Synthetic title 1', description: 'Synthetic description', doneMeans: 'Synthetic done means', status: 'in_progress', chat: { id: 'c', kind: 'home', title: 'Home' }, madeBy: null, question: null, closeNote: null, wait: null, links: [{ kind: 'dispatch', ref: 'ctx_1', latest: null, title: 'Synthetic worker task', state: 'working', agent: 'claude', host: null, startedAt: 1797800000000, settledAt: null, report: null, reason: null, pr: null }, { kind: 'pr', ref: 'org/repo#2', pr: { shown: true, ref: 'org/repo#2', number: 2, url: 'https://github.com/org/repo/pull/2', state: 'open', checks: 'pending', review: null, title: 'x', checkedAt: 1 } }, { kind: 'pr', ref: 'o/r#3', pr: { shown: true, ref: 'o/r#3', number: 3, url: 'https://evil.example/pull/3', state: 'open' } }], version: 3, lastEventId: 'e3', snoozedUntil: null, lastActivityAt: 1797800300000, createdAt: 1797800000000, updatedAt: 1797800300000, closedAt: null }, events: [{ id: 'e1', kind: 'made', actor: { kind: 'bot', botId: 'b1' }, data: { title: 'x', status: 'planned', doneMeans: 'y' }, at: 1797800000000 }, { id: 'e2', kind: 'commented', actor: { kind: 'bot', botId: 'b1' }, data: { text: 'Synthetic comment' }, at: 1797800200000 }, { id: 'e4', kind: 'commented', actor: { kind: 'owner', device: 'd' }, data: { text: 'Owner words' }, at: 1797800250000 }, { id: 'e3', kind: 'status', actor: { kind: 'bot', botId: 'b1' }, data: { from: 'planned', to: 'in_progress', note: 'Synthetic note' }, at: 1797800300000 }] } })
 const cli = async (args: string[]) => {
   const k = args.join(' ')
   if (k === 'bot list --json') return JSON.stringify(bots)
@@ -140,12 +140,13 @@ test('clicking a card reads that item on demand and shows its real fields, then 
   await settle()
   assert.deepEqual(asked, ['u1'])
   const text = root.textContent
-  for (const t of ['#1', 'Synthetic title 1', 'Alpha', 'In progress', 'Synthetic done means', 'Synthetic description', 'claude', 'model-a', 'working', 'Synthetic worker task', 'ws-one', 'Synthetic comment', 'Planned → In progress', 'Synthetic note', 'Back to Board']) assert.ok(text.includes(t), t)
+  for (const t of ['#1', 'Synthetic title 1', 'Alpha', 'In progress', 'Synthetic done means', 'Synthetic description', 'claude', 'model-a', 'working', 'Synthetic worker task', 'ws-one', 'Synthetic comment', 'Planned', 'In progress', 'Synthetic note', 'Back to Board', 'You', 'owner']) assert.ok(text.includes(t), t)
   assert.ok(text.indexOf('Synthetic note') < text.indexOf('Synthetic comment')) // newest first
   // Only the github.com pull request link is offered; it opens through the host on a click.
   assert.ok(!text.includes('evil.example'))
-  const pr = buttonWith(root, 'Open org/repo#2 on GitHub')
-  assert.equal(buttonWith(root, 'Open o/r#3'), null)
+  const byLabel = (l: string) => root.find((n) => n.tag === 'button' && n.attrs['aria-label'] === l)
+  const pr = byLabel('Open org/repo#2 on GitHub')!
+  assert.equal(byLabel('Open o/r#3 on GitHub'), null)
   pr.click()
   await settle()
   assert.deepEqual(opened, ['https://github.com/org/repo/pull/2'])
@@ -228,5 +229,47 @@ test('cards put the title first and one meta line after it, with no repeated sta
   // Usage meters are real meters with a value.
   const meters = all(root, (n) => n.attrs.role === 'meter')
   assert.ok(meters.length >= 4 && meters.every((m) => m.attrs['aria-valuenow'] !== undefined))
+  await worker.deactivate()
+})
+
+test('the detail names who wrote what, sets owner entries apart, groups by day and links item and GitHub references', async () => {
+  const day = 86400000
+  const t0 = 1797800000000
+  const show = (uid: string) => ({ ok: true, result: { item: { uid, number: Number(uid.slice(1)), owner: { botId: 'b1', name: 'Alpha' }, title: `Synthetic title ${uid.slice(1)}`, description: null, doneMeans: null, status: 'waiting', question: null, wait: { text: 'Synthetic wait note', at: t0 }, links: [{ kind: 'url', ref: 'https://docs.example.com/page', name: 'Synthetic doc' }, { kind: 'url', ref: 'javascript:alert(1)' }], lastActivityAt: t0 + day, createdAt: t0 },
+    events: [
+      { id: 'a', kind: 'commented', actor: { kind: 'bot', botId: 'b1' }, data: { text: `See [Two](item:2), item 3 and org/repo#9 and https://github.com/org/repo/pull/4. Elsewhere https://example.com/x. ${'long '.repeat(80)}` }, at: t0 + day },
+      { id: 'b', kind: 'commented', actor: { kind: 'owner', device: 'd' }, data: { text: 'Owner words' }, at: t0 },
+      { id: 'c', kind: 'status', actor: { kind: 'bot', botId: 'zz' }, data: { from: 'planned', to: 'waiting' }, at: t0 - 1000 }
+    ] } })
+  const readOne = (uid: string) => readItem(uid, async (a: string[]) => (a[0] === 'bot' && a[1] === 'item' && a[2] === 'show' ? JSON.stringify(show(a[3])) : cli(a)))
+  const worker = await mountWorker({ default: createActivate({ read: () => readBoard(cli), readOne }) }, { host: mockHost({}) })
+  const root = new Node_('div')
+  const opened: string[] = []
+  mount(root as any, (name: string, input?: any) => worker.request(name, input), { openExternal: async (url: string) => (opened.push(url), { opened: true }) })
+  await settle()
+  buttonWith(root, 'Synthetic title 1').click()
+  await settle()
+  const text = root.textContent
+  for (const t of ['Waiting', 'Synthetic wait note', 'Alpha', 'bot', 'You', 'owner', 'Show more', 'Synthetic doc', 'docs.example.com']) assert.ok(text.includes(t), t)
+  assert.ok(!text.includes('javascript:') && !text.includes('Someone'))
+  // Two day groups, newest first; the status change is one compact line by an unnamed other bot.
+  assert.equal(all(root, (n) => n.className === 'day').length, 2)
+  assert.ok(text.indexOf('Owner words') > text.indexOf('See'))
+  assert.ok(all(root, (n) => n.className === 'event event-line').length === 1)
+  assert.ok(all(root, (n) => n.className.includes('event-owner')).length === 1)
+  // Item references open that item here (only items the board lists); GitHub references open in the browser.
+  const byLabel = (l: string) => root.find((n) => n.className === 'detail')?.find((n) => n.tag === 'button' && n.attrs['aria-label'] === l) ?? null
+  assert.ok(byLabel('Open item 2: Synthetic title 2') && byLabel('Open item 3: Synthetic title 3'))
+  byLabel('Open org/repo#9 on GitHub')!.click()
+  byLabel('Open github.com/org/repo/pull/4 on GitHub')!.click()
+  await settle()
+  assert.deepEqual(opened, ['https://github.com/org/repo/pull/9', 'https://github.com/org/repo/pull/4'])
+  assert.equal(byLabel('Open example.com/x on GitHub'), null) // other hosts stay plain text
+  byLabel('Open item 2: Synthetic title 2')!.click()
+  await settle()
+  assert.ok(root.textContent.includes('Synthetic title 2') && root.textContent.includes('Back to #1'))
+  buttonWith(root, '← Back to #1').click()
+  await settle()
+  assert.ok(root.textContent.includes('Synthetic wait note'))
   await worker.deactivate()
 })
