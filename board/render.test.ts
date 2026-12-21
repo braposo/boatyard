@@ -1,6 +1,6 @@
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { createActivate } from '../worker.mjs'
-import { readBoard } from './read.mjs'
+import { readBoard, readItem } from './read.mjs'
 import { DONE_DAYS, mount } from './render.js'
 
 // A minimal DOM, just enough for render.js. Synthetic data only.
@@ -38,11 +38,14 @@ const accounts = { ok: true, result: { rateLimits: {
 const DAY = 86400000
 const ago = (days: number) => Date.now() - days * DAY
 const closed = (n: number, status: string, closedAt: number) => ({ uid: `u${n}`, number: n, title: `Synthetic title ${n}`, status, closedAt, chat: { id: 'c', kind: 'home' }, links: [] })
+// The exact shape of `orca bot item show <uid> --json`, with invented values.
+const showAnswer = (uid: string) => ({ ok: true, result: { item: { uid, number: 1, owner: { botId: 'b1', name: 'Alpha' }, assignee: { kind: 'bot', botId: 'b1', name: 'Alpha' }, title: 'Synthetic title 1', description: 'Synthetic description', doneMeans: 'Synthetic done means', status: 'in_progress', chat: { id: 'c', kind: 'home', title: 'Home' }, madeBy: null, question: null, closeNote: null, wait: null, links: [{ kind: 'dispatch', ref: 'ctx_1', latest: null, title: 'Synthetic worker task', state: 'working', agent: 'claude', host: null, startedAt: 1797800000000, settledAt: null, report: null, reason: null, pr: null }, { kind: 'pr', ref: 'org/repo#2', pr: { shown: true, ref: 'org/repo#2', number: 2, url: 'https://github.com/org/repo/pull/2', state: 'open', checks: 'pending', review: null, title: 'x', checkedAt: 1 } }, { kind: 'pr', ref: 'o/r#3', pr: { shown: true, ref: 'o/r#3', number: 3, url: 'https://evil.example/pull/3', state: 'open' } }], version: 3, lastEventId: 'e3', snoozedUntil: null, lastActivityAt: 1797800300000, createdAt: 1797800000000, updatedAt: 1797800300000, closedAt: null }, events: [{ id: 'e1', kind: 'made', actor: { kind: 'bot', botId: 'b1' }, data: { title: 'x', status: 'planned', doneMeans: 'y' }, at: 1797800000000 }, { id: 'e2', kind: 'commented', actor: { kind: 'bot', botId: 'b1' }, data: { text: 'Synthetic comment' }, at: 1797800200000 }, { id: 'e3', kind: 'status', actor: { kind: 'bot', botId: 'b1' }, data: { from: 'planned', to: 'in_progress', note: 'Synthetic note' }, at: 1797800300000 }] } })
 const cli = async (args: string[]) => {
   const k = args.join(' ')
   if (k === 'bot list --json') return JSON.stringify(bots)
   if (k === 'account list --json') return JSON.stringify(accounts)
   if (k.startsWith('orchestration worker-show')) return JSON.stringify({ ok: true, result: { dispatchId: args[3], settings: { configured: { model: 'model-a' } }, workspace: '/a/b/ws-one' } })
+  if (k.startsWith('bot item show ')) return JSON.stringify(showAnswer(args[3]))
   const alpha = k.includes('--bot Alpha')
   if (k.includes('--status done,canceled')) {
     return JSON.stringify(alpha
@@ -86,7 +89,7 @@ test('Archive lists finished items older than the cutoff, newest first, with out
   switchOf(root, 'Archive').click()
   const rows = root.find((n) => n.className === 'archive')!
   const list = rows.find((n) => n.className === 'archive-list')!.children
-  assert.deepEqual(list.map((r) => r.children[0].textContent), ['#7', '#8'])
+  assert.deepEqual(list.map((r) => r.children[0].children[0].textContent), ['#7', '#8'])
   assert.ok(list[0].textContent.includes('Synthetic title 7') && list[0].textContent.includes('Alpha') && list[0].textContent.includes('Done'))
   assert.ok(rows.textContent.includes('2'))
   assert.ok(!root.textContent.includes('Synthetic title 5'))
@@ -116,4 +119,46 @@ test('a rejected request and an answer that breaks rendering both end in an erro
   await settle()
   assert.ok(b.textContent.includes('could not be shown'))
   assert.equal(refreshOf(b).disabled, false)
+})
+
+const buttonWith = (root: Node_, text: string) => root.find((n) => n.tag === 'button' && n.textContent.startsWith(text))!
+
+test('clicking a card reads that item on demand and shows its real fields, then Back returns', async () => {
+  const asked: string[] = []
+  const worker = await mountWorker({ default: createActivate({ read: () => readBoard(cli), readOne: (uid: string) => (asked.push(uid), readItem(uid, cli)) }) }, { host: mockHost({}) })
+  const root = new Node_('div')
+  const opened: string[] = []
+  mount(root as any, (name: string, input?: any) => worker.request(name, input), { openExternal: async (url: string) => (opened.push(url), { opened: true }) })
+  await settle()
+  assert.deepEqual(asked, []) // nothing is read per item up front
+  buttonWith(root, 'Synthetic title 1').click()
+  await settle()
+  assert.deepEqual(asked, ['u1'])
+  const text = root.textContent
+  for (const t of ['#1', 'Synthetic title 1', 'Alpha', 'In progress', 'Synthetic done means', 'Synthetic description', 'claude', 'model model-a', 'working', 'Synthetic worker task', 'ws-one', 'Synthetic comment', 'Planned → In progress', 'Synthetic note', 'Back to Board']) assert.ok(text.includes(t), t)
+  assert.ok(text.indexOf('Synthetic note') < text.indexOf('Synthetic comment')) // newest first
+  // Only the github.com pull request link is offered; it opens through the host on a click.
+  assert.ok(!text.includes('evil.example'))
+  const pr = buttonWith(root, 'Open org/repo#2 on GitHub')
+  assert.equal(buttonWith(root, 'Open o/r#3'), null)
+  pr.click()
+  await settle()
+  assert.deepEqual(opened, ['https://github.com/org/repo/pull/2'])
+  buttonWith(root, '← Back').click()
+  assert.ok(root.textContent.includes('Synthetic title 2'))
+  assert.ok(!root.textContent.includes('Synthetic done means'))
+  await worker.deactivate()
+})
+
+test('an item the board did not list is refused and a failed read shows an error with Try again', async () => {
+  const worker = await mountWorker({ default: createActivate({ read: () => readBoard(cli), readOne: async () => { throw Object.assign(new Error('x'), { code: 'cli_failed' }) } }) }, { host: mockHost({}) })
+  assert.equal(((await worker.request('item.read', { uid: 'nope' })) as any).code, 'not_listed')
+  const root = new Node_('div')
+  mount(root as any, (name: string, input?: any) => worker.request(name, input))
+  await settle()
+  buttonWith(root, 'Synthetic title 1').click()
+  await settle()
+  assert.ok(root.textContent.includes('could not read that'))
+  assert.ok(buttonWith(root, 'Try again'))
+  await worker.deactivate()
 })

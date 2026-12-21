@@ -25,6 +25,7 @@ const CURSOR_RE = /^[A-Za-z0-9:._-]{1,64}$/
 const PROVIDER_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/
 
 export const isCursor = (v) => typeof v === 'string' && CURSOR_RE.test(v)
+export const isItemRef = (v) => typeof v === 'string' && ID_RE.test(v) && !v.startsWith('-')
 export const isDispatchRef = (v) => typeof v === 'string' && DISPATCH_RE.test(v)
 
 const str = (v, re) => (typeof v === 'string' && re.test(v) ? v : null)
@@ -222,4 +223,93 @@ export function normalizeUsage(page) {
     if (provider && (session || weekly)) out.push({ provider, session, weekly })
   }
   return out
+}
+
+// ---- One item's detail (`orca bot item show <uid> --json`), read only when a card is opened ----
+export const MAX_EVENTS = 10
+const TEXT_MAX = 600
+const PR_URL_RE = /^https:\/\/github\.com\/[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}\/pull\/[0-9]{1,8}$/
+const ACTOR_RE = /^[a-z]{1,12}$/
+const PR_STATE = new Set(['open', 'merged', 'closed', 'draft'])
+export const isGithubPrUrl = (v) => typeof v === 'string' && PR_URL_RE.test(v)
+
+const long = (v, max = TEXT_MAX) => {
+  if (typeof v !== 'string') return null
+  const t = v.trim()
+  if (!t) return null
+  return t.length > max ? `${t.slice(0, max).trimEnd()}…` : t
+}
+const label = (s) => (Object.hasOwn(STATUS, s) ? STATUS[s] : Object.hasOwn(CLOSED, s) ? CLOSED[s] : null)
+const time = (v) => (Number.isFinite(v) && v > 0 ? v : null)
+
+function detailEvent(e) {
+  if (!e || typeof e !== 'object') return null
+  const at = time(e.at)
+  const id = str(e.id, ID_RE)
+  if (at === null || !id) return null
+  const d = e.data && typeof e.data === 'object' ? e.data : {}
+  const actor = str(e.actor && e.actor.kind, ACTOR_RE)
+  const base = { id, at, actor }
+  switch (e.kind) {
+    case 'commented': {
+      const text = long(d.text)
+      return text ? { ...base, kind: 'comment', text } : null
+    }
+    case 'status':
+      return { ...base, kind: 'status', from: label(d.from), to: label(d.to), text: long(d.note, 300) }
+    case 'made':
+      return { ...base, kind: 'created' }
+    case 'edited':
+      return { ...base, kind: 'edited' }
+    default:
+      return null
+  }
+}
+
+function prFrom(raw) {
+  if (!raw || typeof raw !== 'object' || !isGithubPrUrl(raw.url)) return null
+  return {
+    url: raw.url,
+    number: Number.isSafeInteger(raw.number) && raw.number > 0 ? raw.number : null,
+    ref: str(raw.ref, /^[A-Za-z0-9_.\/#-]{1,120}$/),
+    state: PR_STATE.has(raw.state) ? raw.state : null
+  }
+}
+
+/** The `item show` envelope -> what the detail view shows: only fields Orca really gives, text
+ *  bounded, a bounded number of recent events newest first, only github.com pull request links.
+ *  Throws a coded error if the answer is not for the item asked about. */
+export function normalizeDetail(page, uid) {
+  if (!page || page.ok !== true || !page.result || typeof page.result !== 'object') throw fail('bad_output')
+  const raw = page.result.item
+  if (!raw || typeof raw !== 'object' || raw.uid !== uid) throw fail('wrong_item')
+  const number = Number.isSafeInteger(raw.number) && raw.number > 0 ? raw.number : null
+  if (number === null || typeof raw.title !== 'string') throw fail('bad_output')
+  const links = Array.isArray(raw.links) ? raw.links.filter((l) => l && typeof l === 'object') : []
+  const workers = []
+  const prs = []
+  const addPr = (p) => p && !prs.some((x) => x.url === p.url) && prs.push(p)
+  for (const l of links) {
+    if (l.kind === 'dispatch') {
+      if (workers.length < 20) workers.push({ ...worker(l), title: long(l.title, 120), startedAt: time(l.startedAt) })
+      addPr(prFrom(l.pr))
+    } else if (l.kind === 'pr') addPr(prFrom(l.pr))
+  }
+  const all = (Array.isArray(page.result.events) ? page.result.events : []).map(detailEvent).filter(Boolean)
+  all.sort((a, b) => b.at - a.at)
+  return {
+    id: uid,
+    number,
+    bot: str(raw.owner && raw.owner.name, BOT_NAME_RE),
+    title: raw.title,
+    statusLabel: label(raw.status),
+    doneMeans: long(raw.doneMeans, 1200),
+    description: long(raw.description, 2000),
+    createdAt: time(raw.createdAt),
+    closedAt: time(raw.closedAt),
+    workers,
+    prs: prs.slice(0, 10),
+    events: all.slice(0, MAX_EVENTS),
+    eventsTotal: all.length
+  }
 }

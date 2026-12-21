@@ -182,3 +182,21 @@ test('work list names count only when the CLI also lists the workspace', () => {
   assert.deepEqual([...out], [['ctx_1', 'ws-a']])
   assert.equal(normalizeWorkList(null).size, 0)
 })
+
+test('normalizeDetail keeps only real fields, bounded, newest first, github.com pull requests only', async () => {
+  const { normalizeDetail, MAX_EVENTS } = await import('./normalize.mjs')
+  const events = Array.from({ length: 15 }, (_, i) => ({ id: `e${i}`, kind: 'commented', actor: { kind: 'user' }, data: { text: 'c'.repeat(900) }, at: 1000 + i }))
+  const page = { ok: true, result: { item: { uid: 'u1', number: 4, owner: { name: 'Alpha' }, title: 'T', description: null, doneMeans: 'D', status: 'done', closedAt: 5000, links: [{ kind: 'pr', ref: 'a/b#1', pr: { url: 'https://github.com/a/b/pull/1', number: 1, state: 'merged' } }, { kind: 'pr', ref: 'x', pr: { url: 'http://github.com/a/b/pull/2' } }, { kind: 'pr', ref: 'y', pr: { url: 'https://github.com.evil.test/a/b/pull/3' } }, { kind: 'automation', ref: 'z', name: 'secret' }] }, events: [...events, { id: 'x', kind: 'wait_ended', at: 9999, data: { name: 'private' } }] } }
+  const d = normalizeDetail(page, 'u1')
+  assert.equal(d.statusLabel, 'Done')
+  assert.equal(d.description, null)
+  assert.deepEqual(d.prs.map((p) => p.url), ['https://github.com/a/b/pull/1'])
+  assert.equal(d.events.length, MAX_EVENTS)
+  assert.equal(d.eventsTotal, 15)
+  assert.equal(d.events[0].id, 'e14')
+  assert.ok(d.events[0].text.length <= 601)
+  assert.ok(!JSON.stringify(d).includes('private') && !JSON.stringify(d).includes('secret'))
+  let code = null
+  try { normalizeDetail(page, 'other') } catch (e) { code = e.code }
+  assert.equal(code, 'wrong_item')
+})

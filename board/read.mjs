@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { MAX_PAGES, MAX_WORKERS, applyWorkerInfo, isCursor, isDispatchRef, normalizeBots, normalizePages, normalizeUsage, normalizeWorkList, normalizeWorkerInfo } from './normalize.mjs'
+import { MAX_PAGES, MAX_WORKERS, applyWorkerInfo, normalizeDetail, isItemRef, isCursor, isDispatchRef, normalizeBots, normalizePages, normalizeUsage, normalizeWorkList, normalizeWorkerInfo } from './normalize.mjs'
 
 const ENV_KEYS = ['PATH', 'Path', 'SystemRoot', 'USERPROFILE', 'HOME', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP']
 
@@ -51,6 +51,7 @@ const botListArgs = () => ['bot', 'list', '--json']
 const itemListArgs = (bot, cursor, closed) => ['bot', 'item', 'list', '--bot', bot, ...(closed ? ['--status', 'done,canceled'] : []), '--limit', '100', '--json', ...(cursor === undefined ? [] : ['--cursor', cursor])]
 const workerShowArgs = (ref) => ['orchestration', 'worker-show', '--dispatch', ref, '--json']
 const workListArgs = (bot) => ['bot', 'work', 'list', '--bot', bot, '--json']
+const itemShowArgs = (uid) => ['bot', 'item', 'show', uid, '--json']
 const accountListArgs = () => ['account', 'list', '--json']
 
 const badOutput = () => Object.assign(new Error('bad_output'), { code: 'bad_output' })
@@ -165,4 +166,25 @@ export async function readBoard(run = runCli) {
   const fin = await readFinished(run, bots)
   const usage = await usageRead
   return { items, hidden, bots: bots.length, skippedBots: skipped, pageCount, truncated, countsMatch, usage: usage ?? [], usageKnown: usage !== null, workersRead, workersTotal, ...fin }
+}
+
+/** One item's detail, read on demand when its card is opened: `bot item show <uid>` plus
+ *  `worker-show` for each linked worker (at most 10). A worker that cannot be read only loses its
+ *  model and workspace. `uid` must match a strict pattern; the answer must be for that item. */
+export async function readItem(uid, run = runCli) {
+  if (!isItemRef(uid)) throw badOutput()
+  const detail = normalizeDetail(await getJson(run, itemShowArgs(uid)), uid)
+  const refs = [...new Set(detail.workers.map((w) => w.ref).filter(isDispatchRef))].slice(0, 10)
+  const infoByRef = new Map()
+  await Promise.all(
+    refs.map(async (ref) => {
+      try {
+        infoByRef.set(ref, normalizeWorkerInfo(await getJson(run, workerShowArgs(ref)), ref))
+      } catch {
+        // stays unknown
+      }
+    })
+  )
+  applyWorkerInfo([detail], infoByRef)
+  return detail
 }

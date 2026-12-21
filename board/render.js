@@ -33,7 +33,20 @@ function meta(rows) {
 
 const names = (item, field) => [...new Set(item.workers.map((w) => w[field]).filter(Boolean))].join(', ')
 
-function card(item) {
+/** The title is the card's one control: a real button whose hit area covers the whole card. */
+function openTitle(item, onOpen) {
+  const h = el('h3', 'title')
+  const b = el('button', 'title-btn', item.title)
+  b.type = 'button'
+  b.title = item.title
+  b.dataset.uid = item.id
+  b.setAttribute('aria-label', `Open item ${item.number}: ${item.title}`)
+  b.addEventListener('click', () => onOpen(item, b))
+  h.append(b)
+  return h
+}
+
+function card(item, onOpen) {
   const c = el('article', 'card')
   c.setAttribute('aria-label', `Item ${item.number}, ${item.statusLabel}`)
   const top = el('div', 'card-top')
@@ -42,8 +55,7 @@ function card(item) {
     top.append(el('span', 'kind kind-action', 'Action'))
     top.lastChild.title = 'Orca holds a question for you on this item'
   }
-  const title = el('h3', 'title', item.title)
-  title.title = item.title
+  const title = openTitle(item, onOpen)
   c.append(top, title, meta([['Bot', item.bot], ['Status', item.statusLabel], ['Origin', item.origin], ['Workspace', names(item, 'workspace')]]))
   const chips = item.workers
     .map((w) => [w.agent, w.model && `model ${w.model}`, w.state].filter(Boolean).join(' · '))
@@ -56,13 +68,12 @@ function card(item) {
   return c
 }
 
-function doneCard(item) {
+function doneCard(item, onOpen) {
   const c = el('article', 'card')
   c.setAttribute('aria-label', `Item ${item.number}, ${item.outcome}`)
   const top = el('div', 'card-top')
   top.append(el('span', 'id', `#${item.number}`), el('span', `kind outcome-${item.outcome.toLowerCase()}`, item.outcome))
-  const title = el('h3', 'title', item.title)
-  title.title = item.title
+  const title = openTitle(item, onOpen)
   c.append(top, title, meta([['Bot', item.bot], ['Finished', finishedAt(item.closedAt)]]))
   return c
 }
@@ -88,7 +99,7 @@ function usageSection(usage) {
 }
 
 /** Compact list of finished items older than the Done window, newest first, shown a page at a time. */
-function archiveView(items) {
+function archiveView(items, onOpen) {
   const sec = el('section', 'archive')
   sec.setAttribute('aria-labelledby', 'archive-head')
   const h = el('h2', 'section-head')
@@ -105,10 +116,16 @@ function archiveView(items) {
   let shown = 0
   const showMore = () => {
     for (const it of items.slice(shown, shown + ARCHIVE_PAGE)) {
-      const li = el('li', 'archive-row')
+      const li = el('li', 'archive-item')
+      const row = el('button', 'archive-row')
+      row.type = 'button'
+      row.dataset.uid = it.id
+      row.setAttribute('aria-label', `Open item ${it.number}: ${it.title}`)
+      row.addEventListener('click', () => onOpen(it, row))
       const title = el('span', 'archive-title', it.title)
       title.title = it.title
-      li.append(el('span', 'id', `#${it.number}`), title, el('span', 'archive-bot', it.bot), el('span', `kind outcome-${it.outcome.toLowerCase()}`, it.outcome), el('span', 'archive-date', finishedOn(it.closedAt)))
+      row.append(el('span', 'id', `#${it.number}`), title, el('span', 'archive-bot', it.bot), el('span', `kind outcome-${it.outcome.toLowerCase()}`, it.outcome), el('span', 'archive-date', finishedOn(it.closedAt)))
+      li.append(row)
       list.append(li)
     }
     shown = Math.min(items.length, shown + ARCHIVE_PAGE)
@@ -121,6 +138,65 @@ function archiveView(items) {
   return sec
 }
 
+const eventLabel = (e) => (e.kind === 'comment' ? 'Comment' : e.kind === 'status' ? (e.from && e.to ? `${e.from} → ${e.to}` : e.to ? `Status: ${e.to}` : 'Status changed') : e.kind === 'created' ? 'Created' : 'Edited')
+const GITHUB_PR = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/[0-9]+$/
+
+/** One item's real fields, as read on demand. A field Orca did not give is not shown. */
+function detailView(d, { openExternal, onNote }) {
+  const sec = el('article', 'detail')
+  const top = el('div', 'card-top')
+  top.append(el('span', 'id', `#${d.number}`))
+  if (d.statusLabel) top.append(el('span', `kind${d.statusLabel === 'Done' || d.statusLabel === 'Cancelled' ? ` outcome-${d.statusLabel.toLowerCase()}` : ''}`, d.statusLabel))
+  sec.append(top, el('h2', 'detail-title', d.title), meta([['Bot', d.bot], ['Created', d.createdAt && finishedAt(d.createdAt)], ['Finished', d.closedAt && finishedAt(d.closedAt)]]))
+  const block = (heading, node) => {
+    const s = el('section', 'detail-block')
+    s.append(el('h3', 'section-head', heading), node)
+    sec.append(s)
+  }
+  if (d.doneMeans) block('Done means', el('p', 'detail-text', d.doneMeans))
+  if (d.description) block('Description', el('p', 'detail-text', d.description))
+  if (d.workers.length) {
+    const list = el('ul', 'detail-list')
+    for (const w of d.workers) {
+      const li = el('li', 'detail-row')
+      li.append(el('span', 'chip', [w.agent, w.model && `model ${w.model}`, w.state].filter(Boolean).join(' · ') || 'Worker'))
+      if (w.title) li.append(el('span', 'detail-sub', w.title))
+      if (w.workspace) li.append(el('span', 'detail-sub', `Workspace ${w.workspace}`))
+      list.append(li)
+    }
+    block('Workers', list)
+  }
+  const prs = d.prs.filter((p) => GITHUB_PR.test(p.url))
+  if (prs.length) {
+    const list = el('ul', 'detail-list')
+    for (const p of prs) {
+      const li = el('li', 'detail-row')
+      const b = el('button', 'refresh pr', `Open ${p.ref || `pull request${p.number ? ` #${p.number}` : ''}`} on GitHub`)
+      b.type = 'button'
+      b.addEventListener('click', () => {
+        Promise.resolve()
+          .then(() => (openExternal ? openExternal(p.url) : Promise.reject(new Error('unavailable'))))
+          .then((r) => onNote(r && r.opened === false ? 'The link was not opened.' : ''), () => onNote('The link could not be opened.'))
+      })
+      li.append(b)
+      if (p.state) li.append(el('span', 'detail-sub', p.state))
+      list.append(li)
+    }
+    block('Pull requests', list)
+  }
+  if (d.events.length) {
+    const list = el('ol', 'detail-list')
+    for (const e of d.events) {
+      const li = el('li', 'detail-row event')
+      li.append(el('span', 'event-head', `${eventLabel(e)}${e.actor ? ` · ${e.actor}` : ''} · ${finishedAt(e.at)}`))
+      if (e.text) li.append(el('p', 'detail-text', e.text))
+      list.append(li)
+    }
+    block(d.eventsTotal > d.events.length ? `Recent activity (newest ${d.events.length} of ${d.eventsTotal})` : 'Recent activity', list)
+  }
+  return sec
+}
+
 const withTimeout = (p, ms) =>
   new Promise((resolve, reject) => {
     const t = setTimeout(() => reject(Object.assign(new Error('timeout'), { timedOut: true })), ms)
@@ -128,11 +204,12 @@ const withTimeout = (p, ms) =>
   })
 
 /** `request()` resolves with the worker's `board.read` answer; nothing else supplies data. */
-export function mount(root, request, { timeoutMs = 30000 } = {}) {
+export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
   root.classList.add('wb')
   let active = 'planned'
   let view = 'board' // board | archive
   let busy = false
+  let detail = null // { item, phase: loading | ok | error, data?, message?, note? } while one item is open
   let state = { phase: 'loading' } // loading | ok | error
 
   const head = el('header', 'head')
@@ -167,7 +244,12 @@ export function mount(root, request, { timeoutMs = 30000 } = {}) {
   const message = el('div', 'message')
   const archive = el('div', 'archive-wrap')
   const usage = el('div', 'usage-wrap')
-  root.append(head, message, tabs, board, archive, usage)
+  const back = el('button', 'refresh back')
+  back.type = 'button'
+  back.hidden = true
+  const detailBox = el('div', 'detail-wrap')
+  detailBox.hidden = true
+  root.append(head, back, message, usage, tabs, board, archive, detailBox)
 
   function showMessage(text, tone, retry) {
     message.replaceChildren(el('p', tone, text))
@@ -180,8 +262,71 @@ export function mount(root, request, { timeoutMs = 30000 } = {}) {
     message.hidden = false
   }
 
+  let detailSeq = 0
+  function openItem(it, trigger) {
+    detail = { item: it, phase: 'loading', trigger }
+    const seq = (detailSeq += 1)
+    if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, 0)
+    draw()
+    withTimeout(Promise.resolve().then(() => request('item.read', { uid: it.id })), timeoutMs).then(
+      (a) => {
+        if (!detail || seq !== detailSeq) return
+        detail = a && a.ok === true && a.item && a.item.id === it.id ? { ...detail, phase: 'ok', data: a.item } : { ...detail, phase: 'error', message: (a && typeof a.message === 'string' && a.message) || 'The item could not be read.' }
+        draw()
+      },
+      (e) => {
+        if (!detail || seq !== detailSeq) return
+        detail = { ...detail, phase: 'error', message: e && e.timedOut ? 'Reading the item took too long. Try again.' : 'The item could not be read.' }
+        draw()
+      }
+    )
+  }
+  function closeItem() {
+    if (!detail) return
+    const trigger = detail.trigger
+    detail = null
+    detailSeq += 1
+    draw()
+    if (trigger && typeof trigger.focus === 'function') trigger.focus()
+  }
+  back.addEventListener('click', closeItem)
+  if (typeof document.addEventListener === 'function') document.addEventListener('keydown', (e) => e.key === 'Escape' && detail && closeItem())
+
+  function drawDetail() {
+    tabs.hidden = board.hidden = archive.hidden = usage.hidden = views.hidden = true
+    notice.hidden = true
+    message.hidden = true
+    back.hidden = false
+    back.textContent = `← Back to ${view === 'archive' ? 'Archive' : 'Board'}`
+    detailBox.hidden = false
+    const { item, phase } = detail
+    if (phase === 'loading') return void detailBox.replaceChildren(el('p', 'info', `Reading item #${item.number}…`))
+    if (phase === 'error') {
+      const box = el('div', 'message')
+      box.append(el('p', 'error', detail.message))
+      const retry = el('button', 'refresh', 'Try again')
+      retry.type = 'button'
+      retry.addEventListener('click', () => openItem(item, detail.trigger))
+      box.append(retry)
+      return void detailBox.replaceChildren(box)
+    }
+    const note = el('p', 'notice')
+    note.setAttribute('role', 'status')
+    note.hidden = !detail.note
+    note.textContent = detail.note || ''
+    detailBox.replaceChildren(note, detailView(detail.data, { openExternal, onNote: (t) => { note.textContent = t; note.hidden = !t; detail.note = t } }))
+    if (typeof back.focus === 'function') back.focus()
+  }
+
   function draw() {
     refresh.disabled = busy
+    back.hidden = true
+    detailBox.hidden = true
+    if (detail && state.phase === 'ok') {
+      drawDetail()
+      return
+    }
+    detail = null
     tabs.replaceChildren()
     board.replaceChildren()
     archive.replaceChildren()
@@ -223,7 +368,7 @@ export function mount(root, request, { timeoutMs = 30000 } = {}) {
       usage.hidden = false
     }
     if (view === 'archive') {
-      archive.replaceChildren(archiveView(older))
+      archive.replaceChildren(archiveView(older, openItem))
       archive.hidden = false
       return
     }
@@ -262,7 +407,7 @@ export function mount(root, request, { timeoutMs = 30000 } = {}) {
       h.append(el('span', null, lane.label), el('span', 'count', String(items.length)))
       sec.append(h)
       if (items.length === 0) sec.append(el('p', 'lane-empty', lane.empty))
-      for (const it of items) sec.append(lane.id === 'done' ? doneCard(it) : card(it))
+      for (const it of items) sec.append(lane.id === 'done' ? doneCard(it, openItem) : card(it, openItem))
       sections[lane.id] = sec
       board.append(sec)
     }
@@ -284,7 +429,7 @@ export function mount(root, request, { timeoutMs = 30000 } = {}) {
     if (state.phase !== 'ok') state = { phase: 'loading' }
     draw()
     try {
-      const answer = await withTimeout(Promise.resolve().then(request), timeoutMs)
+      const answer = await withTimeout(Promise.resolve().then(() => request('board.read')), timeoutMs)
       state =
         answer && answer.ok === true && Array.isArray(answer.items)
           ? { phase: 'ok', data: answer }

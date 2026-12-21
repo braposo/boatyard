@@ -5,13 +5,14 @@ Local Orca plugin: a read-only board of every bot's items. A narrow sidebar pane
 - **Lanes:** Planned, In progress, Waiting, Needs you, Done.
 - **Done:** items finished (done or cancelled) in the last 3 days, by Orca's own completion time (`closedAt`), newest first. The cutoff is the `DONE_DAYS` constant in `board/render.js`.
 - **Archive:** a compact list of older finished items (number, title, bot, outcome, date), newest first, 50 rows at a time.
-- **Usage:** one row per provider Orca reports, with session and weekly percent used and reset time. Not tied to any item.
+- **Usage:** one row per provider Orca reports, with session and weekly percent used and reset time. Not tied to any item. Shown above the board so it is never buried under a long lane.
+- **Item detail:** click a card or an archive row (Enter or Space on the focused title or row) to open that item inside Watchbuoy; **Back** or Escape returns. It shows title, number, bot, status, done means, description, the newest 10 comments and status changes, linked workers (agent, model, state, workspace) and pull request links. A pull request link opens in your browser through Orca's own `shell.openExternal` on a click, `github.com` pull request URLs only. Orca has no API to open an item itself, and Watchbuoy has no capability to show a workspace, so neither is offered.
 
 A field Orca does not provide is not shown (no placeholders).
 
 ## Data
 
-Read-only Orca CLI commands with fixed arguments, nothing else (no transcripts, chats, comments, descriptions, files or network):
+Read-only Orca CLI commands with fixed arguments, nothing else (no transcripts, chats, files or network). Descriptions and comments are read only for the single item you open:
 
 | Shown | Source |
 | --- | --- |
@@ -19,6 +20,7 @@ Read-only Orca CLI commands with fixed arguments, nothing else (no transcripts, 
 | Done lane and Archive | the same list with `--status done,canceled`, paged the same way; number, title, outcome and `closedAt` only. An item without `closedAt` is never dated by guess: it is left out and counted in a notice |
 | Owner bot | the bot whose list the item came from |
 | Action | an explicit question held on a Needs you item (only its presence is read). Orca has no field for "review", so nothing is shown as Review |
+| Item detail (on click only) | `orca bot item show <uid> --json` for the one opened item, then `worker-show` for its linked workers. Text is bounded; automation links, reports, images and question options are not kept |
 | Worker model, workspace | `orca orchestration worker-show --dispatch <id> --json` for each linked worker of an open item (workspace reduced to its last path segment). If that gives only an internal id, the bot's `orca bot work list --bot <name> --json` name is used |
 | Usage | `orca account list --json`: session and weekly percent used and reset time of each provider reported as ok |
 
