@@ -63,8 +63,14 @@ function card(item, quota) {
   return c
 }
 
+const withTimeout = (p, ms) =>
+  new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(Object.assign(new Error('timeout'), { timedOut: true })), ms)
+    p.then((v) => (clearTimeout(t), resolve(v)), (e) => (clearTimeout(t), reject(e)))
+  })
+
 /** `request()` resolves with the worker's `board.read` answer; nothing else supplies data. */
-export function mount(root, request) {
+export function mount(root, request, { timeoutMs = 30000 } = {}) {
   root.classList.add('wb')
   let active = 'planned'
   let busy = false
@@ -185,16 +191,26 @@ export function mount(root, request) {
     if (state.phase !== 'ok') state = { phase: 'loading' }
     draw()
     try {
-      const answer = await request()
+      const answer = await withTimeout(Promise.resolve().then(request), timeoutMs)
       state =
         answer && answer.ok === true && Array.isArray(answer.items)
           ? { phase: 'ok', data: answer }
           : { phase: 'error', at: Date.now(), message: (answer && typeof answer.message === 'string' && answer.message) || 'The board could not be read.' }
-    } catch {
-      state = { phase: 'error', at: Date.now(), message: 'Watchbuoy could not reach its reader. It may need approval before it can run.' }
+    } catch (e) {
+      state = {
+        phase: 'error',
+        at: Date.now(),
+        message: e && e.timedOut ? 'Reading the board took too long. Try again.' : 'Watchbuoy could not reach its reader. It may need approval before it can run.'
+      }
     }
     busy = false
-    draw()
+    try {
+      draw()
+    } catch {
+      // A render failure must never leave the screen on Reading with Refresh disabled.
+      state = { phase: 'error', at: Date.now(), message: 'The board could not be shown. Try again.' }
+      draw()
+    }
   }
 
   refresh.addEventListener('click', load)
