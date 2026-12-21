@@ -6,7 +6,8 @@ const bots = { ok: true, result: { bots: [{ id: 'b1', name: 'Alpha' }, { id: 'b2
 const itemPage = (bot, id, items, nextCursor, counts) => ({ ok: true, result: { botId: id, botName: bot, items, counts, ...(nextCursor ? { nextCursor } : {}) } })
 const it = (n, links = []) => ({ uid: `u${n}`, number: n, title: `T${n}`, status: 'planned', chat: { kind: 'chat' }, links })
 const dispatch = (ref, agent = 'claude') => ({ kind: 'dispatch', ref, state: 'working', agent })
-const accounts = { ok: true, result: { rateLimits: { claude: { status: 'ok', session: { usedPercent: 40, resetsAt: 5 }, weekly: { usedPercent: 60, resetsAt: 9 } } } } }
+const accounts = { ok: true, result: { rateLimits: { claude: { provider: 'claude', status: 'ok', session: { usedPercent: 40, resetsAt: 5 }, weekly: { usedPercent: 60, resetsAt: 9 } } } } }
+const closed = (n, status, closedAt) => ({ uid: `f${n}`, number: n, title: `F${n}`, status, closedAt, links: [] })
 const show = (ref) => ({ ok: true, result: { dispatchId: ref, settings: { configured: { model: 'model-a' } }, workspace: `/x/y/ws-${ref}` } })
 
 function fake(overrides = {}) {
@@ -23,6 +24,8 @@ function fake(overrides = {}) {
     if (key === 'account list --json') return JSON.stringify(accounts)
     let m = key.match(/^orchestration worker-show --dispatch (\S+) --json$/)
     if (m) return JSON.stringify(show(m[1]))
+    if (key === 'bot item list --bot Alpha --status done,canceled --limit 100 --json') return JSON.stringify(itemPage('Alpha', 'b1', [closed(10, 'done', 100), closed(11, 'canceled', 300)], undefined, { planned: 1, done: 3, canceled: 1 }))
+    if (key === 'bot item list --bot Beta --status done,canceled --limit 100 --json') return JSON.stringify(itemPage('Beta', 'b2', [closed(12, 'done', 200)], undefined, { planned: 2, done: 1 }))
     m = key.match(/^bot item list --bot (\w+) --limit 100 --json$/)
     if (m && m[1] === 'Alpha') return JSON.stringify(itemPage('Alpha', 'b1', [it(1, [dispatch('ctx_1')])], undefined, { planned: 1, done: 3 }))
     if (m && m[1] === 'Beta') return JSON.stringify(itemPage('Beta', 'b2', [it(2, [dispatch('ctx_2', 'codex')]), it(3)], undefined, { planned: 2 }))
@@ -39,12 +42,17 @@ test('reads every bot and fills owner, model, workspace and quota from real answ
   assert.equal(out.bots, 2)
   assert.equal(out.countsMatch, true)
   assert.deepEqual(out.items[0].workers[0], { ref: 'ctx_1', state: 'working', agent: 'claude', model: 'model-a', workspace: 'ws-ctx_1' })
-  assert.deepEqual(Object.keys(out.quota), ['claude'])
-  assert.equal(out.quotaKnown, true)
+  assert.deepEqual(out.usage.map((u) => u.provider), ['claude'])
+  assert.equal(out.usageKnown, true)
+  // Finished items of every bot, newest completion first; cancelled is marked.
+  assert.deepEqual(out.finished.map((f) => [f.bot, f.number, f.outcome, f.closedAt]), [['Alpha', 11, 'Cancelled', 300], ['Beta', 12, 'Done', 200], ['Alpha', 10, 'Done', 100]])
+  assert.equal(out.finishedKnown, true)
   assert.equal(out.workersRead, 2)
   // Only these read-only commands ever run.
   const kinds = new Set(calls.map((a) => a.slice(0, 3).join(' ')))
   assert.deepEqual([...kinds].sort(), ['account list --json', 'bot item list', 'bot list --json', 'orchestration worker-show --dispatch'])
+  // Only list, show and read commands: nothing that writes.
+  assert.ok(calls.every((a) => !['add', 'set', 'comment', 'done', 'cancel', 'link', 'reassign'].includes(a[2])))
 })
 
 test('follows nextCursor per bot and passes it only from the CLI answer', async () => {
@@ -53,6 +61,7 @@ test('follows nextCursor per bot and passes it only from the CLI answer', async 
   const run = async (args: string[]) => {
     if (args.join(' ') === 'bot list --json') return JSON.stringify({ ok: true, result: { bots: [{ id: 'b1', name: 'Alpha' }] } })
     if (args[0] === 'account') return JSON.stringify(accounts)
+    if (args.includes('--status')) return JSON.stringify(itemPage('Alpha', 'b1', [], undefined, { planned: 2 }))
     seen.push(args.includes('--cursor') ? args[args.indexOf('--cursor') + 1] : undefined)
     return JSON.stringify(pages[seen.length - 1])
   }
@@ -76,6 +85,7 @@ test('stops at the page cap and says so', async () => {
   const run = async (args: string[]) => {
     if (args.join(' ') === 'bot list --json') return JSON.stringify({ ok: true, result: { bots: [{ id: 'b1', name: 'Alpha' }] } })
     if (args[0] === 'account') return JSON.stringify(accounts)
+    if (args.includes('--status')) return JSON.stringify(itemPage('Alpha', 'b1', [], undefined, { planned: 999 }))
     n += 1
     return JSON.stringify(itemPage('Alpha', 'b1', [it(n)], `${n}:${n}`, { planned: 999 }))
   }
@@ -92,15 +102,15 @@ test('an unsafe bot name is never passed as an argument', async () => {
   assert.ok(calls.every((a) => !a.includes('--evil')))
 })
 
-test('worker and account failures only leave their values unknown', async () => {
+test('worker and account failures only leave their values out', async () => {
   const boom = Object.assign(new Error('x'), { code: 'cli_failed' })
   const { run } = fake({ 'orchestration worker-show --dispatch ctx_1 --json': boom, 'account list --json': boom })
   const out = await readBoard(run)
-  assert.equal(out.items[0].workers[0].model, 'unknown')
-  assert.equal(out.items[0].workers[0].workspace, 'unknown')
+  assert.equal(out.items[0].workers[0].model, null)
+  assert.equal(out.items[0].workers[0].workspace, null)
   assert.equal(out.items[1].workers[0].model, 'model-a')
-  assert.equal(out.quotaKnown, false)
-  assert.deepEqual(out.quota, {})
+  assert.equal(out.usageKnown, false)
+  assert.deepEqual(out.usage, [])
   assert.equal(out.workersRead, 1)
   assert.equal(out.workersTotal, 2)
 })
@@ -121,4 +131,27 @@ test('a workspace given only as an internal id falls back to the bot work list n
   assert.equal(out.items[1].workers[0].workspace, 'ws-ctx_2')
   // The work list is read only for a bot that still lacks a workspace.
   assert.deepEqual(calls.filter((a) => a[1] === 'work').map((a) => a[4]), ['Alpha'])
+})
+
+test('a failed finished read leaves Done and Archive unavailable without failing the board', async () => {
+  const boom = Object.assign(new Error('x'), { code: 'cli_failed' })
+  const out = await readBoard(fake({ 'bot item list --bot Beta --status done,canceled --limit 100 --json': boom }).run)
+  assert.equal(out.items.length, 3)
+  assert.equal(out.finishedKnown, false)
+  assert.deepEqual(out.finished, [])
+})
+
+test('finished items page through nextCursor and stop at the page cap', async () => {
+  let n = 0
+  const run = async (args: string[]) => {
+    if (args.join(' ') === 'bot list --json') return JSON.stringify({ ok: true, result: { bots: [{ id: 'b1', name: 'Alpha' }] } })
+    if (args[0] === 'account') return JSON.stringify(accounts)
+    if (!args.includes('--status')) return JSON.stringify(itemPage('Alpha', 'b1', [], undefined, { planned: 0 }))
+    n += 1
+    return JSON.stringify(itemPage('Alpha', 'b1', [closed(n, 'done', n)], `${n}:${n}`, { done: 999 }))
+  }
+  const out = await readBoard(run)
+  assert.equal(n, 10)
+  assert.equal(out.finishedTruncated, true)
+  assert.equal(out.finished.length, 10)
 })

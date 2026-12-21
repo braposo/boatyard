@@ -12,6 +12,7 @@ const STATUS = {
   waiting: 'Waiting',
   planned: 'Planned'
 }
+const CLOSED = { done: 'Done', canceled: 'Cancelled', cancelled: 'Cancelled' }
 const ORIGIN = { home: 'Home chat', chat: 'Chat' }
 const WORKER_STATE = new Set(['working', 'completed', 'failed', 'blocked', 'waiting', 'stopped', 'abandoned'])
 const ID_RE = /^[A-Za-z0-9_.:-]{1,80}$/
@@ -21,8 +22,7 @@ const BOT_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9 ._'-]{0,63}$/
 const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/[\]-]{0,79}$/
 const WORKSPACE_RE = /^[A-Za-z0-9][A-Za-z0-9 ._()+@-]{0,79}$/
 const CURSOR_RE = /^[A-Za-z0-9:._-]{1,64}$/
-// CLI agent name -> key in `orca account list` rate limits. Others have no direct match: unknown.
-const QUOTA_KEY = { claude: 'claude', codex: 'codex', antigravity: 'antigravity' }
+const PROVIDER_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/
 
 export const isCursor = (v) => typeof v === 'string' && CURSOR_RE.test(v)
 export const isDispatchRef = (v) => typeof v === 'string' && DISPATCH_RE.test(v)
@@ -30,14 +30,15 @@ export const isDispatchRef = (v) => typeof v === 'string' && DISPATCH_RE.test(v)
 const str = (v, re) => (typeof v === 'string' && re.test(v) ? v : null)
 const fail = (code) => Object.assign(new Error(code), { code })
 
+// A field Orca does not give is null, never a placeholder. The screen shows only real values.
 function worker(link) {
   return {
-    ref: str(link.ref, ID_RE) ?? 'unknown',
-    state: WORKER_STATE.has(link.state) ? link.state : 'unknown',
-    agent: str(link.agent, AGENT_RE) ?? 'unknown',
+    ref: str(link.ref, ID_RE),
+    state: WORKER_STATE.has(link.state) ? link.state : null,
+    agent: str(link.agent, AGENT_RE),
     // Filled from `orchestration worker-show` only; never guessed.
-    model: 'unknown',
-    workspace: 'unknown'
+    model: null,
+    workspace: null
   }
 }
 
@@ -60,10 +61,22 @@ export function normalizeItem(raw, botName) {
     title: raw.title, // exact, never trimmed or truncated
     status,
     statusLabel: STATUS[status] ?? 'Unknown status',
-    origin: Object.hasOwn(ORIGIN, chatKind) ? ORIGIN[chatKind] : 'unknown',
-    kind: asked ? 'action' : 'unknown',
+    origin: Object.hasOwn(ORIGIN, chatKind) ? ORIGIN[chatKind] : null,
+    kind: asked ? 'action' : null,
     workers: links.filter((l) => l && typeof l === 'object' && l.kind === 'dispatch').map(worker)
   }
+}
+
+/** A finished item: done or cancelled, with Orca's own `closedAt` completion time. A missing or
+ *  invalid time gives `closedAt: null` (never guessed); such an item is counted but not shown. */
+export function normalizeFinished(raw, botName) {
+  if (!raw || typeof raw !== 'object') return null
+  const id = str(raw.uid, ID_RE)
+  const number = Number.isSafeInteger(raw.number) && raw.number > 0 ? raw.number : null
+  if (!id || number === null || typeof raw.title !== 'string') return null
+  const closedAt = Number.isFinite(raw.closedAt) && raw.closedAt > 0 ? raw.closedAt : null
+  const outcome = Object.hasOwn(CLOSED, raw.status) ? raw.status : null
+  return { id, number, bot: botName, title: raw.title, outcome: outcome && CLOSED[outcome], closedAt: outcome ? closedAt : null }
 }
 
 /** Counts of open work the CLI itself reports: every status except the closed ones. */
@@ -92,40 +105,62 @@ export function normalizeBots(page) {
   return { bots, skipped }
 }
 
-/** pages: parsed CLI JSON envelopes of one bot, in order. Throws a coded Error on any contract break. */
-export function normalizePages(pages, bot, { truncated = false } = {}) {
+/** What the CLI itself counts as finished: done plus cancelled. */
+function cliClosedCount(counts) {
+  if (!counts || typeof counts !== 'object') return null
+  let n = 0
+  for (const [k, v] of Object.entries(counts)) {
+    if (!Number.isSafeInteger(v) || v < 0) return null
+    if (k === 'done' || k === 'canceled' || k === 'cancelled') n += v
+  }
+  return n
+}
+
+const KINDS = {
+  open: { map: normalizeItem, count: cliOpenCount, hidden: (i) => i.status === 'unknown' },
+  finished: { map: normalizeFinished, count: cliClosedCount, hidden: (i) => i.closedAt === null }
+}
+
+/** pages: parsed CLI JSON envelopes of one bot, in order. Throws a coded Error on any contract break.
+ *  `kind` is 'open' (default) or 'finished'. Items that cannot be shown (an unrecognised status, or
+ *  no real completion time) are left out and counted in `hidden`. */
+export function normalizePages(pages, bot, { truncated = false, kind = 'open' } = {}) {
+  const k = KINDS[kind]
   if (!Array.isArray(pages) || pages.length === 0 || !bot) throw fail('bad_output')
   const items = []
   const seen = new Set()
-  let cliOpen = null
+  let hidden = 0
+  let cliCount = null
   for (const page of pages) {
     if (!page || page.ok !== true || !page.result || typeof page.result !== 'object') throw fail('bad_output')
     const r = page.result
     if (r.botName !== bot.name || r.botId !== bot.id) throw fail('wrong_bot')
     if (!Array.isArray(r.items)) throw fail('bad_output')
     for (const raw of r.items) {
-      const item = normalizeItem(raw, bot.name)
+      const item = k.map(raw, bot.name)
       if (!item) throw fail('bad_output')
       if (seen.has(item.id)) continue
       seen.add(item.id)
-      items.push(item)
+      if (k.hidden(item)) hidden += 1
+      else items.push(item)
     }
-    cliOpen = cliOpenCount(r.counts)
+    cliCount = k.count(r.counts)
   }
   return {
     items,
+    hidden,
     pageCount: pages.length,
     truncated,
     // null when the CLI gave no countable summary; false means the totals disagree.
-    countsMatch: cliOpen === null || truncated ? null : cliOpen === items.length
+    countsMatch: cliCount === null || truncated ? null : cliCount === items.length + hidden
   }
 }
 
 /** One `orchestration worker-show --dispatch <ref> --json` envelope -> model and workspace.
- *  Anything missing or odd stays 'unknown'. The workspace is reduced to its last path segment,
+ *  Anything missing or odd stays null. The workspace is reduced to its last path segment,
  *  so no local path ever leaves this module. */
 export function normalizeWorkerInfo(page, ref) {
-  const info = { model: 'unknown', workspace: 'unknown' }
+  const info = { model: null, workspace: null }
   if (!page || page.ok !== true || !page.result || typeof page.result !== 'object') return info
   const r = page.result
   if (r.dispatchId !== ref) return info
@@ -173,18 +208,18 @@ function window(w) {
   return { usedPercent, resetsAt: at }
 }
 
-/** `orca account list --json` -> real provider quota (5 hour and weekly windows) per agent.
- *  Only providers the CLI reports as ok; no email, account id or spend figure is kept. */
-export function normalizeQuota(page) {
-  const out = {}
+/** `orca account list --json` -> one entry per provider Orca reports as ok with a real session or
+ *  weekly percentage, in the CLI's order. No email, account id, plan or spend figure is kept. */
+export function normalizeUsage(page) {
+  const out = []
   const limits = page && page.ok === true && page.result && typeof page.result === 'object' ? page.result.rateLimits : null
   if (!limits || typeof limits !== 'object') return out
-  for (const [agent, key] of Object.entries(QUOTA_KEY)) {
-    const l = limits[key]
+  for (const [key, l] of Object.entries(limits)) {
     if (!l || typeof l !== 'object' || l.status !== 'ok') continue
+    const provider = str(l.provider, PROVIDER_RE) ?? str(key, PROVIDER_RE)
     const session = window(l.session)
     const weekly = window(l.weekly)
-    if (session || weekly) out[agent] = { session, weekly }
+    if (provider && (session || weekly)) out.push({ provider, session, weekly })
   }
   return out
 }

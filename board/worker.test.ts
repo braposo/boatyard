@@ -1,7 +1,7 @@
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { createActivate } from '../worker.mjs'
 
-const board = { items: [], bots: 2, skippedBots: 0, pageCount: 1, truncated: false, countsMatch: true, quota: {}, quotaKnown: true, workersRead: 0, workersTotal: 0 }
+const board = { items: [], bots: 2, skippedBots: 0, pageCount: 1, truncated: false, countsMatch: true, usage: [], usageKnown: true, finished: [], finishedKnown: true, workersRead: 0, workersTotal: 0 }
 
 test('answers board.read with scope and freshness, and stores nothing', async () => {
   const host = mockHost({})

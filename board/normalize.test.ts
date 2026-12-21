@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { applyWorkerInfo, isCursor, normalizeBots, normalizeItem, normalizePages, normalizeQuota, normalizeWorkList, normalizeWorkerInfo } from './normalize.mjs'
+import { applyWorkerInfo, isCursor, normalizeBots, normalizeFinished, normalizeItem, normalizePages, normalizeUsage, normalizeWorkList, normalizeWorkerInfo } from './normalize.mjs'
 
 // Synthetic only. Shapes mirror the CLI envelopes; every value is invented.
 const BOT = { id: 'bot-1', name: 'Example Bot' }
@@ -28,8 +28,8 @@ test('allowlist keeps exact title and owner bot and drops every other free-text 
   assert.equal(out.number, 7)
   assert.equal(out.bot, 'Example Bot')
   assert.equal(out.origin, 'Home chat')
-  assert.equal(out.kind, 'unknown')
-  assert.deepEqual(out.workers, [{ ref: 'ctx_abc123', state: 'working', agent: 'claude', model: 'unknown', workspace: 'unknown' }])
+  assert.equal(out.kind, null)
+  assert.deepEqual(out.workers, [{ ref: 'ctx_abc123', state: 'working', agent: 'claude', model: null, workspace: null }])
   assert.ok(!JSON.stringify(out).includes('SECRET'))
 })
 
@@ -38,22 +38,22 @@ test('action only from a real question on a Needs you item; review is never deri
   const needs = normalizeItem(raw({ status: 'needs_you', question: ask }), BOT.name)
   assert.equal(needs.kind, 'action')
   assert.ok(!JSON.stringify(needs).includes('SECRET'))
-  assert.equal(normalizeItem(raw({ status: 'needs_you', question: null }), BOT.name).kind, 'unknown')
-  assert.equal(normalizeItem(raw({ status: 'in_progress', question: ask }), BOT.name).kind, 'unknown')
+  assert.equal(normalizeItem(raw({ status: 'needs_you', question: null }), BOT.name).kind, null)
+  assert.equal(normalizeItem(raw({ status: 'in_progress', question: ask }), BOT.name).kind, null)
   const withPr = normalizeItem(raw({ status: 'needs_you', question: null, links: [{ kind: 'pr', ref: 'pr:o/r#1', pr: { review: 'requested' } }] }), BOT.name)
-  assert.equal(withPr.kind, 'unknown')
+  assert.equal(withPr.kind, null)
 })
 
 test('long exact title is not truncated', () => {
   assert.equal(normalizeItem(raw({ title: LONG }), BOT.name).title, LONG)
 })
 
-test('unknown or hostile values degrade to unknown, never pass through', () => {
+test('missing or hostile values become null, never a placeholder or a pass-through', () => {
   const out = normalizeItem(raw({ status: 'surprise', chat: { kind: '<b>x</b>' }, links: [{ kind: 'dispatch', ref: '<img onerror=1>', state: 'odd', agent: 'Bad Agent!' }] }), BOT.name)
   assert.equal(out.status, 'unknown')
   assert.equal(out.statusLabel, 'Unknown status')
-  assert.equal(out.origin, 'unknown')
-  assert.deepEqual(out.workers, [{ ref: 'unknown', state: 'unknown', agent: 'unknown', model: 'unknown', workspace: 'unknown' }])
+  assert.equal(out.origin, null)
+  assert.deepEqual(out.workers, [{ ref: null, state: null, agent: null, model: null, workspace: null }])
 })
 
 test('rejects items without a stable id, number or title', () => {
@@ -99,10 +99,10 @@ test('worker info reads the model and reduces the workspace to its last segment'
   const show = (r) => ({ ok: true, result: { dispatchId: 'ctx_1', ...r } })
   assert.deepEqual(normalizeWorkerInfo(show({ settings: { configured: { model: 'model-a' } }, workspace: 'C:\\Users\\someone\\work\\repo\\ws-one' }), 'ctx_1'), { model: 'model-a', workspace: 'ws-one' })
   assert.deepEqual(normalizeWorkerInfo(show({ settings: { runtime: { model: 'model-b' } }, workspace: 'ws-two' }), 'ctx_1'), { model: 'model-b', workspace: 'ws-two' })
-  assert.deepEqual(normalizeWorkerInfo(show({ settings: {}, workspace: '/' }), 'ctx_1'), { model: 'unknown', workspace: 'unknown' })
-  assert.deepEqual(normalizeWorkerInfo(show({ settings: { configured: { model: '<b>x</b>' } } }), 'ctx_1'), { model: 'unknown', workspace: 'unknown' })
-  assert.deepEqual(normalizeWorkerInfo(show({}), 'ctx_other'), { model: 'unknown', workspace: 'unknown' })
-  assert.deepEqual(normalizeWorkerInfo({ ok: false }, 'ctx_1'), { model: 'unknown', workspace: 'unknown' })
+  assert.deepEqual(normalizeWorkerInfo(show({ settings: {}, workspace: '/' }), 'ctx_1'), { model: null, workspace: null })
+  assert.deepEqual(normalizeWorkerInfo(show({ settings: { configured: { model: '<b>x</b>' } } }), 'ctx_1'), { model: null, workspace: null })
+  assert.deepEqual(normalizeWorkerInfo(show({}), 'ctx_other'), { model: null, workspace: null })
+  assert.deepEqual(normalizeWorkerInfo({ ok: false }, 'ctx_1'), { model: null, workspace: null })
   const out = normalizeWorkerInfo(show({ workspace: '/home/u/secret-root/ws' }), 'ctx_1')
   assert.ok(!JSON.stringify(out).includes('secret-root'))
 })
@@ -114,26 +114,59 @@ test('applyWorkerInfo fills only workers the CLI answered for', () => {
   assert.equal(items[0].workers[0].workspace, 'ws-one')
   const other = [normalizeItem(raw(), BOT.name)]
   applyWorkerInfo(other, new Map())
-  assert.equal(other[0].workers[0].model, 'unknown')
+  assert.equal(other[0].workers[0].model, null)
 })
 
-test('quota keeps only ok providers with real percentages and no account data', () => {
+test('usage lists every ok provider with a real percentage and keeps no account data', () => {
   const win = (p, at) => ({ usedPercent: p, windowMinutes: 300, resetsAt: at, resetDescription: '13:00' })
-  const out = normalizeQuota({
+  const out = normalizeUsage({
     ok: true,
     result: {
       claude: { email: 'SECRET' },
       rateLimits: {
-        claude: { status: 'ok', session: win(36, 1000), weekly: win(51, 2000), extraUsage: { spent: 12 } },
-        codex: { status: 'unavailable', session: win(10, 1) },
+        claude: { provider: 'claude', status: 'ok', session: win(36, 1000), weekly: win(51, 2000), extraUsage: { spent: 12 }, planType: 'SECRET' },
+        codex: { provider: 'codex', status: 'unavailable', session: win(10, 1) },
+        opencodeGo: { provider: 'opencode-go', status: 'ok', session: win(5, 7), weekly: null },
         antigravity: { status: 'ok', session: win(150, 1), weekly: { usedPercent: 'x' } },
-        gemini: { status: 'ok', session: win(1, 1) }
+        gemini: { provider: 'gemini', status: 'ok', session: null, weekly: null }
       }
     }
   })
-  assert.deepEqual(out, { claude: { session: { usedPercent: 36, resetsAt: 1000 }, weekly: { usedPercent: 51, resetsAt: 2000 } } })
-  assert.deepEqual(normalizeQuota({ ok: false }), {})
-  assert.deepEqual(normalizeQuota(null), {})
+  assert.deepEqual(out, [
+    { provider: 'claude', session: { usedPercent: 36, resetsAt: 1000 }, weekly: { usedPercent: 51, resetsAt: 2000 } },
+    { provider: 'opencode-go', session: { usedPercent: 5, resetsAt: 7 }, weekly: null }
+  ])
+  assert.ok(!JSON.stringify(out).includes('SECRET'))
+  assert.deepEqual(normalizeUsage({ ok: false }), [])
+  assert.deepEqual(normalizeUsage(null), [])
+})
+
+const done = (over = {}) => ({ uid: 'f1', number: 5, title: 'Finished', status: 'done', closedAt: 1700000000000, description: 'SECRET', closeNote: 'SECRET', links: [], ...over })
+
+test('finished items keep Orca\'s closedAt, mark cancelled, and never guess a missing time', () => {
+  assert.deepEqual(normalizeFinished(done(), BOT.name), { id: 'f1', number: 5, bot: 'Example Bot', title: 'Finished', outcome: 'Done', closedAt: 1700000000000 })
+  assert.equal(normalizeFinished(done({ status: 'canceled' }), BOT.name).outcome, 'Cancelled')
+  assert.equal(normalizeFinished(done({ closedAt: null }), BOT.name).closedAt, null)
+  assert.equal(normalizeFinished(done({ closedAt: 'x' }), BOT.name).closedAt, null)
+  assert.equal(normalizeFinished(done({ status: 'planned' }), BOT.name).closedAt, null)
+  assert.equal(normalizeFinished(done({ uid: '' }), BOT.name), null)
+  assert.ok(!JSON.stringify(normalizeFinished(done(), BOT.name)).includes('SECRET'))
+})
+
+test('finished pages hide undated items but still count them against the CLI summary', () => {
+  const p = page([done(), done({ uid: 'f2', number: 6, closedAt: undefined })], { counts: { done: 2, canceled: 0, planned: 4 } })
+  const out = normalizePages([p], BOT, { kind: 'finished' })
+  assert.deepEqual(out.items.map((i) => i.id), ['f1'])
+  assert.equal(out.hidden, 1)
+  assert.equal(out.countsMatch, true)
+  assert.equal(normalizePages([page([done()], { counts: { done: 3 } })], BOT, { kind: 'finished' }).countsMatch, false)
+})
+
+test('open pages skip an unrecognised status and count it', () => {
+  const out = normalizePages([page([raw(), raw({ uid: 'z', number: 2, status: 'surprise' })], { counts: { planned: 2 } })], BOT)
+  assert.equal(out.items.length, 1)
+  assert.equal(out.hidden, 1)
+  assert.equal(out.countsMatch, true)
 })
 
 test('cursor pattern', () => {

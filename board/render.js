@@ -1,13 +1,16 @@
+// Finished items stay in the Done lane for this many days after Orca's completion time (`closedAt`);
+// older ones move to the Archive list. The one place to change it.
+export const DONE_DAYS = 3
+const DAY_MS = 86400000
+const ARCHIVE_PAGE = 50
+
 const LANES = [
-  { id: 'planned', label: 'Planned' },
-  { id: 'in_progress', label: 'In progress' },
-  { id: 'waiting', label: 'Waiting' },
-  { id: 'needs_you', label: 'Needs you' },
-  { id: 'unknown', label: 'Unknown status' }
+  { id: 'planned', label: 'Planned', empty: 'Nothing planned.' },
+  { id: 'in_progress', label: 'In progress', empty: 'Nothing in progress.' },
+  { id: 'waiting', label: 'Waiting', empty: 'Nothing waiting.' },
+  { id: 'needs_you', label: 'Needs you', empty: 'Nothing needs you.' },
+  { id: 'done', label: 'Done', empty: `Nothing finished in the last ${DONE_DAYS} days.` }
 ]
-// Action = Orca holds a question for you on a Needs you item. Orca has no real signal for
-// "review", so it is never shown; everything else is honestly unknown.
-const KIND = { action: 'Action', unknown: 'Type unknown' }
 
 const el = (tag, cls, text) => {
   const n = document.createElement(tag)
@@ -18,49 +21,104 @@ const el = (tag, cls, text) => {
 
 const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 const when = (ms) => new Date(ms).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })
-const win = (label, w) => (w ? `${label} ${Math.round(w.usedPercent)}%${w.resetsAt ? ` (resets ${when(w.resetsAt)})` : ''}` : null)
+const finishedAt = (ms) => new Date(ms).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+const finishedOn = (ms) => new Date(ms).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })
 
-/** Real provider quota for each agent the card's workers ran on; unknown when Orca gives none. */
-function quotaLines(item, quota) {
-  const agents = [...new Set(item.workers.map((w) => w.agent))]
-  if (agents.length === 0) return ['Quota: unknown']
-  return agents.map((a) => {
-    const q = quota[a]
-    const parts = q ? [win('session', q.session), win('week', q.weekly)].filter(Boolean) : []
-    return parts.length ? `Quota ${a}: ${parts.join(' · ')}` : `Quota ${a}: unknown`
-  })
+/** Rows of label/value; a value Orca did not give is simply not shown. */
+function meta(rows) {
+  const dl = el('dl', 'meta')
+  for (const [k, v] of rows) if (v) dl.append(el('dt', null, k), el('dd', null, v))
+  return dl
 }
 
-/** The workspaces the card's workers ran in; unknown when Orca names none. */
-function workspaceText(item) {
-  const names = [...new Set(item.workers.map((w) => w.workspace).filter((n) => n !== 'unknown'))]
-  return names.length ? names.join(', ') : 'unknown'
-}
+const names = (item, field) => [...new Set(item.workers.map((w) => w[field]).filter(Boolean))].join(', ')
 
-function card(item, quota) {
+function card(item) {
   const c = el('article', 'card')
   c.setAttribute('aria-label', `Item ${item.number}, ${item.statusLabel}`)
   const top = el('div', 'card-top')
-  top.append(el('span', 'id', `#${item.number}`), el('span', `kind kind-${item.kind}`, KIND[item.kind] ?? KIND.unknown))
-  if (item.kind === 'action') top.lastChild.title = 'Orca holds a question for you on this item'
+  top.append(el('span', 'id', `#${item.number}`))
+  if (item.kind === 'action') {
+    top.append(el('span', 'kind kind-action', 'Action'))
+    top.lastChild.title = 'Orca holds a question for you on this item'
+  }
   const title = el('h3', 'title', item.title)
   title.title = item.title
-  const meta = el('dl', 'meta')
-  for (const [k, v] of [['Bot', item.bot], ['Status', item.statusLabel], ['Origin', item.origin], ['Workspace', workspaceText(item)]]) {
-    meta.append(el('dt', null, k), el('dd', v === 'unknown' ? 'unknown' : null, v))
+  c.append(top, title, meta([['Bot', item.bot], ['Status', item.statusLabel], ['Origin', item.origin], ['Workspace', names(item, 'workspace')]]))
+  const chips = item.workers
+    .map((w) => [w.agent, w.model && `model ${w.model}`, w.state].filter(Boolean).join(' · '))
+    .filter(Boolean)
+  if (chips.length) {
+    const workers = el('div', 'workers')
+    for (const t of chips) workers.append(el('span', 'chip', t))
+    c.append(workers)
   }
-  const workers = el('div', 'workers')
-  if (item.workers.length === 0) {
-    workers.append(el('span', 'chip chip-none', 'No linked workers'))
-  } else {
-    for (const w of item.workers) workers.append(el('span', 'chip', `${w.agent} · model ${w.model} · ${w.state}`))
-  }
-  const nums = el('ul', 'nums')
-  for (const t of quotaLines(item, quota)) nums.append(el('li', t.endsWith('unknown') ? 'unknown' : null, t))
-  // Orca records no tokens or cost per worker or item.
-  for (const t of ['Tokens: unknown', 'Cost: unknown']) nums.append(el('li', 'unknown', t))
-  c.append(top, title, meta, workers, nums)
   return c
+}
+
+function doneCard(item) {
+  const c = el('article', 'card')
+  c.setAttribute('aria-label', `Item ${item.number}, ${item.outcome}`)
+  const top = el('div', 'card-top')
+  top.append(el('span', 'id', `#${item.number}`), el('span', `kind outcome-${item.outcome.toLowerCase()}`, item.outcome))
+  const title = el('h3', 'title', item.title)
+  title.title = item.title
+  c.append(top, title, meta([['Bot', item.bot], ['Finished', finishedAt(item.closedAt)]]))
+  return c
+}
+
+const usageWindow = (label, w) => (w ? `${label} ${Math.round(w.usedPercent)}% used${w.resetsAt ? ` · resets ${when(w.resetsAt)}` : ''}` : null)
+
+/** One row per provider Orca reports; not tied to any item. */
+function usageSection(usage) {
+  const sec = el('section', 'usage')
+  sec.setAttribute('aria-labelledby', 'usage-head')
+  const h = el('h2', 'section-head', 'Usage')
+  h.id = 'usage-head'
+  sec.append(h)
+  const list = el('ul', 'usage-list')
+  for (const u of usage) {
+    const li = el('li', 'usage-row')
+    li.append(el('span', 'usage-name', u.provider))
+    for (const t of [usageWindow('Session', u.session), usageWindow('Weekly', u.weekly)]) if (t) li.append(el('span', 'usage-win', t))
+    list.append(li)
+  }
+  sec.append(list)
+  return sec
+}
+
+/** Compact list of finished items older than the Done window, newest first, shown a page at a time. */
+function archiveView(items) {
+  const sec = el('section', 'archive')
+  sec.setAttribute('aria-labelledby', 'archive-head')
+  const h = el('h2', 'section-head')
+  h.id = 'archive-head'
+  h.append(el('span', null, 'Archive'), el('span', 'count', String(items.length)))
+  sec.append(h)
+  if (items.length === 0) {
+    sec.append(el('p', 'lane-empty', `Nothing finished more than ${DONE_DAYS} days ago.`))
+    return sec
+  }
+  const list = el('ul', 'archive-list')
+  const more = el('button', 'refresh more')
+  more.type = 'button'
+  let shown = 0
+  const showMore = () => {
+    for (const it of items.slice(shown, shown + ARCHIVE_PAGE)) {
+      const li = el('li', 'archive-row')
+      const title = el('span', 'archive-title', it.title)
+      title.title = it.title
+      li.append(el('span', 'id', `#${it.number}`), title, el('span', 'archive-bot', it.bot), el('span', `kind outcome-${it.outcome.toLowerCase()}`, it.outcome), el('span', 'archive-date', finishedOn(it.closedAt)))
+      list.append(li)
+    }
+    shown = Math.min(items.length, shown + ARCHIVE_PAGE)
+    more.hidden = shown >= items.length
+    more.textContent = `Show more (${items.length - shown} left)`
+  }
+  more.addEventListener('click', showMore)
+  showMore()
+  sec.append(list, more)
+  return sec
 }
 
 const withTimeout = (p, ms) =>
@@ -73,6 +131,7 @@ const withTimeout = (p, ms) =>
 export function mount(root, request, { timeoutMs = 30000 } = {}) {
   root.classList.add('wb')
   let active = 'planned'
+  let view = 'board' // board | archive
   let busy = false
   let state = { phase: 'loading' } // loading | ok | error
 
@@ -86,13 +145,29 @@ export function mount(root, request, { timeoutMs = 30000 } = {}) {
   bar.append(fresh, refresh)
   const notice = el('p', 'notice')
   notice.hidden = true
-  head.append(scope, bar, notice)
+  const views = el('div', 'views')
+  views.setAttribute('role', 'group')
+  views.setAttribute('aria-label', 'View')
+  const viewButtons = {}
+  for (const [id, label] of [['board', 'Board'], ['archive', 'Archive']]) {
+    const b = el('button', 'view', label)
+    b.type = 'button'
+    b.addEventListener('click', () => {
+      view = id
+      if (state.phase === 'ok') draw()
+    })
+    viewButtons[id] = b
+    views.append(b)
+  }
+  head.append(scope, bar, notice, views)
   const tabs = el('div', 'tabs')
   tabs.setAttribute('role', 'tablist')
   tabs.setAttribute('aria-label', 'Lanes')
   const board = el('div', 'board')
   const message = el('div', 'message')
-  root.append(head, message, tabs, board)
+  const archive = el('div', 'archive-wrap')
+  const usage = el('div', 'usage-wrap')
+  root.append(head, message, tabs, board, archive, usage)
 
   function showMessage(text, tone, retry) {
     message.replaceChildren(el('p', tone, text))
@@ -109,7 +184,11 @@ export function mount(root, request, { timeoutMs = 30000 } = {}) {
     refresh.disabled = busy
     tabs.replaceChildren()
     board.replaceChildren()
-    tabs.hidden = board.hidden = true
+    archive.replaceChildren()
+    usage.replaceChildren()
+    tabs.hidden = board.hidden = archive.hidden = usage.hidden = true
+    views.hidden = state.phase !== 'ok'
+    for (const id of Object.keys(viewButtons)) viewButtons[id].setAttribute('aria-pressed', String(view === id))
     notice.hidden = true
     message.hidden = true
     if (state.phase === 'loading') {
@@ -121,27 +200,41 @@ export function mount(root, request, { timeoutMs = 30000 } = {}) {
       return showMessage(state.message, 'error', true)
     }
     const data = state.data
+    const cutoff = data.fetchedAt - DONE_DAYS * DAY_MS
+    const recent = data.finished.filter((i) => i.closedAt >= cutoff)
+    const older = data.finished.filter((i) => i.closedAt < cutoff)
     fresh.textContent = `Updated ${clock(data.fetchedAt)} · ${data.items.length} open · ${data.bots} ${data.bots === 1 ? 'bot' : 'bots'}`
     const warnings = []
     if (data.truncated) warnings.push(`Showing the first ${data.items.length} open items; more exist.`)
+    if (data.finishedTruncated) warnings.push(`Showing the newest ${data.finished.length} finished items; older ones exist.`)
     if (data.skippedBots > 0) warnings.push(`${data.skippedBots} bot(s) were not read.`)
-    if (!data.quotaKnown) warnings.push('Quota could not be read, so it shows unknown.')
-    if (data.workersRead < data.workersTotal) warnings.push('Some workers could not be read, so their model and workspace show unknown.')
-    if (data.countsMatch === false) warnings.push('The item count does not match the command line summary.')
+    if (!data.finishedKnown) warnings.push('Finished items could not be read, so Done and Archive are empty.')
+    if (!data.usageKnown) warnings.push('Usage could not be read.')
+    if (data.hidden > 0) warnings.push(`${data.hidden} open item(s) with an unrecognised status are not shown.`)
+    if (data.finishedHidden > 0) warnings.push(`${data.finishedHidden} finished item(s) without a completion time are not shown.`)
+    if (data.workersRead < data.workersTotal) warnings.push('Some workers could not be read, so their model and workspace are not shown.')
+    if (data.countsMatch === false || data.finishedMatch === false) warnings.push('An item count does not match the command line summary.')
     if (warnings.length) {
       notice.textContent = warnings.join(' ')
       notice.hidden = false
     }
-    if (data.items.length === 0) return showMessage('No open items for any bot.', 'empty')
+    if (data.usage.length) {
+      usage.replaceChildren(usageSection(data.usage))
+      usage.hidden = false
+    }
+    if (view === 'archive') {
+      archive.replaceChildren(archiveView(older))
+      archive.hidden = false
+      return
+    }
 
-    const lanes = LANES.filter((l) => l.id !== 'unknown' || data.items.some((i) => i.status === 'unknown'))
-    if (!lanes.some((l) => l.id === active)) active = lanes[0].id
+    const lanes = LANES
     const buttons = {}
     const sections = {}
     tabs.hidden = board.hidden = false
     tabs.style.setProperty('--lanes', String(lanes.length))
     for (const lane of lanes) {
-      const items = data.items.filter((i) => i.status === lane.id)
+      const items = lane.id === 'done' ? recent : data.items.filter((i) => i.status === lane.id)
       const btn = el('button', 'tab')
       btn.type = 'button'
       btn.id = `tab-${lane.id}`
@@ -168,8 +261,8 @@ export function mount(root, request, { timeoutMs = 30000 } = {}) {
       h.id = `head-${lane.id}`
       h.append(el('span', null, lane.label), el('span', 'count', String(items.length)))
       sec.append(h)
-      if (items.length === 0) sec.append(el('p', 'lane-empty', `Nothing ${lane.label.toLowerCase()}.`))
-      for (const it of items) sec.append(card(it, data.quota))
+      if (items.length === 0) sec.append(el('p', 'lane-empty', lane.empty))
+      for (const it of items) sec.append(lane.id === 'done' ? doneCard(it) : card(it))
       sections[lane.id] = sec
       board.append(sec)
     }

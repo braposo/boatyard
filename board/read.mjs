@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { MAX_PAGES, MAX_WORKERS, applyWorkerInfo, isCursor, isDispatchRef, normalizeBots, normalizePages, normalizeQuota, normalizeWorkList, normalizeWorkerInfo } from './normalize.mjs'
+import { MAX_PAGES, MAX_WORKERS, applyWorkerInfo, isCursor, isDispatchRef, normalizeBots, normalizePages, normalizeUsage, normalizeWorkList, normalizeWorkerInfo } from './normalize.mjs'
 
 const ENV_KEYS = ['PATH', 'Path', 'SystemRoot', 'USERPROFILE', 'HOME', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP']
 
@@ -48,7 +48,7 @@ export function runCli(args) {
 // Every command the plugin can run. All are read-only; each has fixed arguments apart from the
 // one validated value named above.
 const botListArgs = () => ['bot', 'list', '--json']
-const itemListArgs = (bot, cursor) => ['bot', 'item', 'list', '--bot', bot, '--limit', '100', '--json', ...(cursor === undefined ? [] : ['--cursor', cursor])]
+const itemListArgs = (bot, cursor, closed) => ['bot', 'item', 'list', '--bot', bot, ...(closed ? ['--status', 'done,canceled'] : []), '--limit', '100', '--json', ...(cursor === undefined ? [] : ['--cursor', cursor])]
 const workerShowArgs = (ref) => ['orchestration', 'worker-show', '--dispatch', ref, '--json']
 const workListArgs = (bot) => ['bot', 'work', 'list', '--bot', bot, '--json']
 const accountListArgs = () => ['account', 'list', '--json']
@@ -64,7 +64,8 @@ async function getJson(run, args) {
   }
 }
 
-async function readBotItems(run, bot) {
+/** One bot's open items, or with `closed` its done and cancelled ones (same bounded paging). */
+async function readBotItems(run, bot, closed = false) {
   const pages = []
   let cursor
   let truncated = false
@@ -73,18 +74,18 @@ async function readBotItems(run, bot) {
       truncated = true
       break
     }
-    const page = await getJson(run, itemListArgs(bot.name, cursor))
+    const page = await getJson(run, itemListArgs(bot.name, cursor, closed))
     pages.push(page)
     const next = page && page.result ? page.result.nextCursor : undefined
     if (next === undefined || next === null) break
     if (!isCursor(next) || next === cursor) throw badOutput()
     cursor = next
   }
-  return normalizePages(pages, bot, { truncated })
+  return normalizePages(pages, bot, { truncated, kind: closed ? 'finished' : 'open' })
 }
 
-/** Model and workspace per worker, and provider quota. A failure here only leaves those values
- *  'unknown'; it never fails the board. Small fixed concurrency, no retries. */
+/** Model and workspace per worker. A failure here only leaves those values out; it never fails
+ *  the board. Small fixed concurrency, no retries. */
 async function enrich(run, items, bots) {
   const refs = [...new Set(items.flatMap((i) => i.workers.map((w) => w.ref)).filter(isDispatchRef))].slice(0, MAX_WORKERS)
   const infoByRef = new Map()
@@ -100,12 +101,11 @@ async function enrich(run, items, bots) {
       }
     }
   }
-  const quotaRead = getJson(run, accountListArgs()).then(normalizeQuota, () => null)
   await Promise.all([lane(), lane(), lane(), lane()])
   applyWorkerInfo(items, infoByRef)
   // Fallback for a workspace worker-show gave only as an internal id: the bot's own work list.
   for (const bot of bots) {
-    const lacking = items.filter((i) => i.bot === bot.name && i.workers.some((w) => w.workspace === 'unknown' && infoByRef.has(w.ref)))
+    const lacking = items.filter((i) => i.bot === bot.name && i.workers.some((w) => w.workspace === null && infoByRef.has(w.ref)))
     if (lacking.length === 0) continue
     let names
     try {
@@ -113,28 +113,56 @@ async function enrich(run, items, bots) {
     } catch {
       continue
     }
-    for (const it of lacking) for (const w of it.workers) if (w.workspace === 'unknown' && names.has(w.ref)) w.workspace = names.get(w.ref)
+    for (const it of lacking) for (const w of it.workers) if (w.workspace === null && names.has(w.ref)) w.workspace = names.get(w.ref)
   }
-  return { quota: await quotaRead, workersRead: infoByRef.size, workersTotal: refs.length }
+  return { workersRead: infoByRef.size, workersTotal: refs.length }
 }
 
-/** Reads every open item of every bot. `run(args)` is injectable so tests never start the CLI. */
+/** Every bot's finished items (done and cancelled with Orca's `closedAt`), newest first. A failure
+ *  only leaves the Done lane and Archive unavailable; it never fails the open board. */
+async function readFinished(run, bots) {
+  const items = []
+  let hidden = 0
+  let truncated = false
+  const matches = []
+  try {
+    for (const bot of bots) {
+      const r = await readBotItems(run, bot, true)
+      items.push(...r.items)
+      hidden += r.hidden
+      truncated ||= r.truncated
+      matches.push(r.countsMatch)
+    }
+  } catch {
+    return { finished: [], finishedKnown: false, finishedHidden: 0, finishedTruncated: false, finishedMatch: null }
+  }
+  items.sort((a, b) => b.closedAt - a.closedAt || a.bot.localeCompare(b.bot) || b.number - a.number)
+  return { finished: items, finishedKnown: true, finishedHidden: hidden, finishedTruncated: truncated, finishedMatch: matches.includes(false) ? false : null }
+}
+
+/** Reads every open and finished item of every bot, and provider usage. `run(args)` is injectable
+ *  so tests never start the CLI. */
 export async function readBoard(run = runCli) {
   const { bots, skipped } = normalizeBots(await getJson(run, botListArgs()))
+  const usageRead = getJson(run, accountListArgs()).then(normalizeUsage, () => null)
   const items = []
   const seen = new Set()
   let pageCount = 0
   let truncated = false
+  let hidden = 0
   const matches = []
   for (const bot of bots) {
     const r = await readBotItems(run, bot)
     for (const it of r.items) if (!seen.has(it.id)) (seen.add(it.id), items.push(it))
     pageCount += r.pageCount
     truncated ||= r.truncated
+    hidden += r.hidden
     matches.push(r.countsMatch)
   }
   // false if any bot disagrees with its CLI summary; true only when every bot agrees.
   const countsMatch = matches.includes(false) ? false : matches.length > 0 && matches.every((m) => m === true) ? true : null
-  const { quota, workersRead, workersTotal } = await enrich(run, items, bots)
-  return { items, bots: bots.length, skippedBots: skipped, pageCount, truncated, countsMatch, quota: quota ?? {}, quotaKnown: quota !== null, workersRead, workersTotal }
+  const { workersRead, workersTotal } = await enrich(run, items, bots)
+  const fin = await readFinished(run, bots)
+  const usage = await usageRead
+  return { items, hidden, bots: bots.length, skippedBots: skipped, pageCount, truncated, countsMatch, usage: usage ?? [], usageKnown: usage !== null, workersRead, workersTotal, ...fin }
 }
