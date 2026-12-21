@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { MAX_PAGES, MAX_WORKERS, applyWorkerInfo, normalizeDetail, isItemRef, isCursor, isDispatchRef, normalizeBots, normalizePages, normalizeUsage, normalizeWorkList, normalizeWorkerInfo } from './normalize.mjs'
+import { MAX_PAGES, MAX_WORKERS, applyWorkerInfo, normalizeDetail, isItemRef, workspacePath, isCursor, isDispatchRef, normalizeBots, normalizePages, normalizeUsage, normalizeWorkList, normalizeWorkerInfo } from './normalize.mjs'
 
 const ENV_KEYS = ['PATH', 'Path', 'SystemRoot', 'USERPROFILE', 'HOME', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP']
 
@@ -171,7 +171,7 @@ export async function readBoard(run = runCli) {
 /** One item's detail, read on demand when its card is opened: `bot item show <uid>` plus
  *  `worker-show` for each linked worker (at most 10). A worker that cannot be read only loses its
  *  model and workspace. `uid` must match a strict pattern; the answer must be for that item. */
-export async function readItem(uid, run = runCli) {
+export async function readItem(uid, run = runCli, paths = new Map()) {
   if (!isItemRef(uid)) throw badOutput()
   const detail = normalizeDetail(await getJson(run, itemShowArgs(uid)), uid)
   const refs = [...new Set(detail.workers.map((w) => w.ref).filter(isDispatchRef))].slice(0, 10)
@@ -179,7 +179,10 @@ export async function readItem(uid, run = runCli) {
   await Promise.all(
     refs.map(async (ref) => {
       try {
-        infoByRef.set(ref, normalizeWorkerInfo(await getJson(run, workerShowArgs(ref)), ref))
+        const page = await getJson(run, workerShowArgs(ref))
+        infoByRef.set(ref, normalizeWorkerInfo(page, ref))
+        const full = workspacePath(page, ref)
+        if (full) paths.set(ref, full) // for the worker only, to find the workspace id
       } catch {
         // stays unknown
       }

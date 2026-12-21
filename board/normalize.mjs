@@ -313,3 +313,17 @@ export function normalizeDetail(page, uid) {
     eventsTotal: all.length
   }
 }
+
+/** The full workspace path worker-show gives for a dispatch, for the worker only: it is matched
+ *  against `workspace.list` and never sent to a panel. Null if missing or odd. */
+export function workspacePath(page, ref) {
+  const r = page && page.ok === true && page.result && typeof page.result === 'object' ? page.result : null
+  if (!r || r.dispatchId !== ref || typeof r.workspace !== 'string') return null
+  return r.workspace.length > 0 && r.workspace.length <= 500 && !r.workspace.includes('\0') ? r.workspace : null
+}
+
+/** One comparable key per path: slashes unified, no trailing slash, case-folded on Windows. */
+export const pathKey = (p, platform = process.platform) => {
+  const k = p.replace(/\\/g, '/').replace(/\/+$/, '')
+  return platform === 'win32' ? k.toLowerCase() : k
+}

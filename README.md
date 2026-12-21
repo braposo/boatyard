@@ -6,7 +6,7 @@ Local Orca plugin: a read-only board of every bot's items. A narrow sidebar pane
 - **Done:** items finished (done or cancelled) in the last 3 days, by Orca's own completion time (`closedAt`), newest first. The cutoff is the `DONE_DAYS` constant in `board/render.js`.
 - **Archive:** a compact list of older finished items (number, title, bot, outcome, date), newest first, 50 rows at a time.
 - **Usage:** one row per provider Orca reports, with session and weekly percent used and reset time. Not tied to any item. Shown above the board so it is never buried under a long lane.
-- **Item detail:** click a card or an archive row (Enter or Space on the focused title or row) to open that item inside Watchbuoy; **Back** or Escape returns. It shows title, number, bot, status, done means, description, the newest 10 comments and status changes, linked workers (agent, model, state, workspace) and pull request links. A pull request link opens in your browser through Orca's own `shell.openExternal` on a click, `github.com` pull request URLs only. Orca has no API to open an item itself, and Watchbuoy has no capability to show a workspace, so neither is offered.
+- **Item detail:** click a card or an archive row (Enter or Space on the focused title or row) to open that item inside Watchbuoy; **Back** or Escape returns. It shows title, number, bot, status, done means, description, the newest 10 comments and status changes, linked workers (agent, model, state, workspace) and pull request links. A pull request link opens in your browser through Orca's own `shell.openExternal` on a click, `github.com` pull request URLs only. A worker whose workspace matches a real Orca workspace by path also gets a **Show workspace** button (`workspace.open`). Orca has no API to open an item itself, so that is not offered.
 
 A field Orca does not provide is not shown (no placeholders).
 
@@ -28,7 +28,7 @@ Account emails, ids, plans and spend are never read onward. Orca does not record
 
 ## Execution
 
-- Profile `trusted-worker` with no capabilities. The plugin host has no sandboxed way to run the CLI, so `worker.mjs` runs fixed `execFile` calls (no shell, scrubbed environment, 20 s timeout) in `board/read.mjs`. The only variable arguments come from the CLI's own answers and are checked against strict patterns: a bot name, a pagination cursor, a dispatch id.
+- Profile `trusted-worker` with two capabilities: `workspace:read` (`workspace.list`, only to match a worker's workspace path to its id) and `workspace:write` (`workspace.open`, only on a click on Show workspace; Orca names this one for opening a workspace). The plugin host has no sandboxed way to run the CLI, so `worker.mjs` runs fixed `execFile` calls (no shell, scrubbed environment, 20 s timeout) in `board/read.mjs`. The only variable arguments come from the CLI's own answers and are checked against strict patterns: a bot name, a pagination cursor, a dispatch id.
 - Loading or enabling it needs `--approve <fingerprint>` from the owner. It is not installed, loaded or published.
 
 ## Checks

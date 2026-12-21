@@ -1,5 +1,6 @@
-// Watchbuoy worker: one read-only handler. No input is accepted or forwarded, nothing is
-// stored, logged or polled; each call is a manual refresh from an open panel or editor.
+// Watchbuoy worker: read-only handlers, plus one click-only action that shows a workspace in Orca.
+// Nothing is stored, logged or polled; each call comes from an open panel or editor.
+import { pathKey } from './board/normalize.mjs'
 import { readBoard, readItem } from './board/read.mjs'
 
 const MESSAGES = {
@@ -17,6 +18,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
   return function activate(orca) {
     let inflight = null
     let last = null // { at, result } held in memory only, to absorb repeated clicks
+    const openable = new Map() // `${uid} ${ref}` -> workspace id, from the last item.read; memory only
     let known = new Set() // ids from the last board read, in memory only; item.read answers only for these
     const scope = { bot: 'All bots', where: 'This computer' }
 
@@ -43,17 +45,56 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       return inflight
     })
 
+    // A worker's workspace is offered only when workspace.list has a real workspace at that exact
+    // path. The id stays here; the panel only learns `canOpen`.
+    async function resolveWorkspaces(uid, item, paths) {
+      for (const k of [...openable.keys()]) if (k.startsWith(`${uid} `)) openable.delete(k)
+      if (paths.size === 0) return
+      let rows
+      try {
+        const out = await orca.host.call('workspace.list')
+        rows = out && Array.isArray(out.workspaces) ? out.workspaces : []
+      } catch {
+        return
+      }
+      const byPath = new Map()
+      for (const r of rows) if (r && typeof r.id === 'string' && typeof r.path === 'string') byPath.set(pathKey(r.path), r.id)
+      for (const w of item.workers) {
+        const full = paths.get(w.ref)
+        const id = full && byPath.get(pathKey(full))
+        if (id) {
+          w.canOpen = true
+          openable.set(`${uid} ${w.ref}`, id)
+        }
+      }
+    }
+
     // One item's detail, read on demand and never cached or stored. Only an item the last board
     // read listed can be asked for; the id is checked again before it reaches the CLI.
     orca.panels.handle('item.read', async (input) => {
       const uid = input && typeof input === 'object' ? input.uid : null
       if (typeof uid !== 'string' || !known.has(uid)) return { ok: false, code: 'not_listed', message: MESSAGES.not_listed }
       try {
-        return { ok: true, item: await readOne(uid) }
+        const paths = new Map()
+        const item = await readOne(uid, undefined, paths)
+        await resolveWorkspaces(uid, item, paths)
+        return { ok: true, item }
       } catch (e) {
         const code = e && Object.hasOwn(MESSAGES, e.code) ? e.code : 'cli_failed'
         orca.log(`item.read failed: ${code}${e && typeof e.detail === 'string' ? ` (${e.detail})` : ''}`)
         return { ok: false, code, message: MESSAGES[code] }
+      }
+    })
+
+    // Shows a workspace the last item.read resolved, as clicking it in Orca's sidebar does.
+    orca.panels.handle('workspace.open', async (input) => {
+      const id = input && typeof input === 'object' && typeof input.uid === 'string' && typeof input.ref === 'string' ? openable.get(`${input.uid} ${input.ref}`) : null
+      if (!id) return { ok: false, message: 'That workspace could not be found. Reopen the item and try again.' }
+      try {
+        await orca.host.call('workspace.open', { workspaceId: id })
+        return { ok: true }
+      } catch {
+        return { ok: false, message: 'Orca could not show that workspace.' }
       }
     })
   }

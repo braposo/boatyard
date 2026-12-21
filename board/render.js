@@ -142,7 +142,7 @@ const eventLabel = (e) => (e.kind === 'comment' ? 'Comment' : e.kind === 'status
 const GITHUB_PR = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/[0-9]+$/
 
 /** One item's real fields, as read on demand. A field Orca did not give is not shown. */
-function detailView(d, { openExternal, onNote }) {
+function detailView(d, { openExternal, onNote, onShow }) {
   const sec = el('article', 'detail')
   const top = el('div', 'card-top')
   top.append(el('span', 'id', `#${d.number}`))
@@ -162,6 +162,13 @@ function detailView(d, { openExternal, onNote }) {
       li.append(el('span', 'chip', [w.agent, w.model && `model ${w.model}`, w.state].filter(Boolean).join(' · ') || 'Worker'))
       if (w.title) li.append(el('span', 'detail-sub', w.title))
       if (w.workspace) li.append(el('span', 'detail-sub', `Workspace ${w.workspace}`))
+      if (w.canOpen === true && onShow) {
+        const b = el('button', 'refresh pr', 'Show workspace')
+        b.type = 'button'
+        b.setAttribute('aria-label', `Show workspace${w.workspace ? ` ${w.workspace}` : ''}`)
+        b.addEventListener('click', () => onShow(w.ref))
+        li.append(b)
+      }
       list.append(li)
     }
     block('Workers', list)
@@ -314,7 +321,12 @@ export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
     note.setAttribute('role', 'status')
     note.hidden = !detail.note
     note.textContent = detail.note || ''
-    detailBox.replaceChildren(note, detailView(detail.data, { openExternal, onNote: (t) => { note.textContent = t; note.hidden = !t; detail.note = t } }))
+    const setNote = (t) => {
+      note.textContent = t
+      note.hidden = !t
+      detail.note = t
+    }
+    detailBox.replaceChildren(note, detailView(detail.data, { openExternal, onShow: (ref) => Promise.resolve().then(() => request('workspace.open', { uid: detail.item.id, ref })).then((a) => setNote(a && a.ok === true ? '' : (a && a.message) || 'The workspace could not be shown.'), () => setNote('The workspace could not be shown.')), onNote: (t) => { note.textContent = t; note.hidden = !t; detail.note = t } }))
     if (typeof back.focus === 'function') back.focus()
   }
 

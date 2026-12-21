@@ -3,11 +3,12 @@
   "execution": "trusted-worker",
   "id": "watchbuoy",
   "name": "Watchbuoy",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "license": "MIT",
   "description": "Read-only board of every bot's open and recently finished items, an archive of older ones, and provider usage: a compact sidebar and a wide board tab. Local reads only.",
   "engines": { "orca": ">=1.4.291" },
   "pluginApi": 1,
+  "capabilities": [{ "kind": "workspace:read" }, { "kind": "workspace:write" }],
   "main": "worker.mjs",
   "contributes": {
     "panels": [
