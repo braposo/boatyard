@@ -27,6 +27,8 @@ export function createActivate({ read = readBoard, now = () => Date.now() } = {}
           result = { ok: true, scope, fetchedAt: now(), ...board }
         } catch (e) {
           const code = e && Object.hasOwn(MESSAGES, e.code) ? e.code : 'cli_failed'
+          // Reason only: a fixed code and a system error code, never item or CLI content.
+          orca.log(`board.read failed: ${code}${e && typeof e.detail === 'string' ? ` (${e.detail})` : ''}`)
           result = { ok: false, scope, fetchedAt: now(), code, message: MESSAGES[code] }
         }
         last = { at: now(), result }
