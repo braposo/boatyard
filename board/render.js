@@ -19,19 +19,52 @@ const el = (tag, cls, text) => {
   return n
 }
 
-const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 const when = (ms) => new Date(ms).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })
 const finishedAt = (ms) => new Date(ms).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
-const finishedOn = (ms) => new Date(ms).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })
-
-/** Rows of label/value; a value Orca did not give is simply not shown. */
-function meta(rows) {
-  const dl = el('dl', 'meta')
-  for (const [k, v] of rows) if (v) dl.append(el('dt', null, k), el('dd', null, v))
-  return dl
+const dayKey = (ms) => {
+  const d = new Date(ms)
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+}
+/** "Today", "Yesterday", else the day (with the year only when it is not this year). */
+function dayLabel(ms, now) {
+  if (dayKey(ms) === dayKey(now)) return 'Today'
+  if (dayKey(ms) === dayKey(now - DAY_MS)) return 'Yesterday'
+  const sameYear = new Date(ms).getFullYear() === new Date(now).getFullYear()
+  return new Date(ms).toLocaleDateString([], sameYear ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
-const names = (item, field) => [...new Set(item.workers.map((w) => w[field]).filter(Boolean))].join(', ')
+/** Same name, same colour: a small dot hue from the bot's name, so you can scan by bot. */
+function botTag(name) {
+  const tag = el('span', 'bot')
+  let h = 0
+  for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) % 360
+  tag.style.setProperty('--bot-hue', String(h))
+  tag.title = `Bot: ${name}`
+  tag.append(el('span', 'bot-dot'), el('span', 'bot-name', name))
+  return tag
+}
+
+/** One compact line under a title. A value Orca did not give is simply not shown. */
+function metaLine(parts) {
+  const p = el('p', 'meta-line')
+  for (const n of parts) if (n) p.append(n)
+  return p
+}
+const text = (cls, v) => (v ? el('span', cls, v) : null)
+
+/** A worker as one line: state dot, agent and model, state, workspace. */
+function workerLine(w, tag = 'div') {
+  const line = el(tag, 'worker')
+  const st = String(w.state || '').toLowerCase().replace(/[^a-z0-9]+/g, '-')
+  const dot = el('span', `state-dot state-${st || 'none'}`)
+  dot.setAttribute('aria-hidden', 'true')
+  line.append(dot)
+  line.append(el('span', 'worker-name', [w.agent, w.model].filter(Boolean).join(' ') || 'Worker'))
+  if (w.state) line.append(el('span', 'worker-state', w.state))
+  if (w.workspace) line.append(el('span', 'worker-ws', w.workspace))
+  return line
+}
 
 /** The title is the card's one control: a real button whose hit area covers the whole card. */
 function openTitle(item, onOpen) {
@@ -46,41 +79,51 @@ function openTitle(item, onOpen) {
   return h
 }
 
+/** Open work: title first, one meta line (bot, origin, number), then workers. Status is the lane's job. */
 function card(item, onOpen) {
-  const c = el('article', 'card')
+  const asks = item.kind === 'action'
+  const c = el('article', `card${asks ? ' card-action' : ''}`)
   c.setAttribute('aria-label', `Item ${item.number}, ${item.statusLabel}`)
-  const top = el('div', 'card-top')
-  top.append(el('span', 'id', `#${item.number}`))
-  if (item.kind === 'action') {
-    top.append(el('span', 'kind kind-action', 'Action'))
-    top.lastChild.title = 'Orca holds a question for you on this item'
-  }
-  const title = openTitle(item, onOpen)
-  c.append(top, title, meta([['Bot', item.bot], ['Status', item.statusLabel], ['Origin', item.origin], ['Workspace', names(item, 'workspace')]]))
-  const chips = item.workers
-    .map((w) => [w.agent, w.model && `model ${w.model}`, w.state].filter(Boolean).join(' · '))
-    .filter(Boolean)
-  if (chips.length) {
+  const badge = asks ? text('badge badge-action', 'Question') : null
+  if (badge) badge.title = 'Orca holds a question for you on this item'
+  c.append(openTitle(item, onOpen), metaLine([botTag(item.bot), text('origin', item.origin), badge, el('span', 'id', `#${item.number}`)]))
+  if (item.workers.length) {
     const workers = el('div', 'workers')
-    for (const t of chips) workers.append(el('span', 'chip', t))
+    for (const w of item.workers) workers.append(workerLine(w))
     c.append(workers)
   }
   return c
 }
 
+/** Finished work is quieter: no status (the lane says it), only a cancelled mark. */
 function doneCard(item, onOpen) {
-  const c = el('article', 'card')
+  const c = el('article', 'card card-done')
   c.setAttribute('aria-label', `Item ${item.number}, ${item.outcome}`)
-  const top = el('div', 'card-top')
-  top.append(el('span', 'id', `#${item.number}`), el('span', `kind outcome-${item.outcome.toLowerCase()}`, item.outcome))
-  const title = openTitle(item, onOpen)
-  c.append(top, title, meta([['Bot', item.bot], ['Finished', finishedAt(item.closedAt)]]))
+  const cancelled = item.outcome.toLowerCase() === 'cancelled'
+  c.append(openTitle(item, onOpen), metaLine([botTag(item.bot), cancelled ? text('badge', item.outcome) : null, text('origin', finishedAt(item.closedAt)), el('span', 'id', `#${item.number}`)]))
   return c
 }
 
-const usageWindow = (label, w) => (w ? `${label} ${Math.round(w.usedPercent)}% used${w.resetsAt ? ` · resets ${when(w.resetsAt)}` : ''}` : null)
+/** One small meter: label and percent, a bar, then when it resets. */
+function meter(label, name, w) {
+  const pct = Math.max(0, Math.min(100, Math.round(w.usedPercent)))
+  const cell = el('div', `meter${pct >= 90 ? ' meter-high' : ''}`)
+  cell.append(el('p', 'meter-head', label), el('span', 'meter-pct', `${pct}%`))
+  const track = el('div', 'meter-track')
+  track.setAttribute('role', 'meter')
+  track.setAttribute('aria-label', `${name} ${label.toLowerCase()} used`)
+  track.setAttribute('aria-valuemin', '0')
+  track.setAttribute('aria-valuemax', '100')
+  track.setAttribute('aria-valuenow', String(pct))
+  const fill = el('div', 'meter-fill')
+  fill.style.setProperty('--pct', String(pct))
+  track.append(fill)
+  cell.append(track)
+  if (w.resetsAt) cell.append(el('p', 'meter-reset', `Resets ${when(w.resetsAt)}`))
+  return cell
+}
 
-/** One row per provider Orca reports; not tied to any item. */
+/** A strip with one block per provider Orca reports; not tied to any item. */
 function usageSection(usage) {
   const sec = el('section', 'usage')
   sec.setAttribute('aria-labelledby', 'usage-head')
@@ -91,15 +134,18 @@ function usageSection(usage) {
   for (const u of usage) {
     const li = el('li', 'usage-row')
     li.append(el('span', 'usage-name', u.provider))
-    for (const t of [usageWindow('Session', u.session), usageWindow('Weekly', u.weekly)]) if (t) li.append(el('span', 'usage-win', t))
+    const meters = el('div', 'meters')
+    if (u.session) meters.append(meter('Session', u.provider, u.session))
+    if (u.weekly) meters.append(meter('Weekly', u.provider, u.weekly))
+    li.append(meters)
     list.append(li)
   }
   sec.append(list)
   return sec
 }
 
-/** Compact list of finished items older than the Done window, newest first, shown a page at a time. */
-function archiveView(items, onOpen) {
+/** Finished items older than the Done window as an aligned list, grouped by day, newest first, a page at a time. */
+function archiveView(items, onOpen, now) {
   const sec = el('section', 'archive')
   sec.setAttribute('aria-labelledby', 'archive-head')
   const h = el('h2', 'section-head')
@@ -110,12 +156,26 @@ function archiveView(items, onOpen) {
     sec.append(el('p', 'lane-empty', `Nothing finished more than ${DONE_DAYS} days ago.`))
     return sec
   }
-  const list = el('ul', 'archive-list')
-  const more = el('button', 'refresh more')
+  const cols = el('div', 'archive-cols')
+  cols.setAttribute('aria-hidden', 'true')
+  for (const t of ['Item', 'Title', 'Bot', 'Outcome', 'Finished']) cols.append(el('span', null, t))
+  const groups = el('div', 'archive-groups')
+  const more = el('button', 'btn more')
   more.type = 'button'
   let shown = 0
+  let lastKey = null
+  let list = null
   const showMore = () => {
     for (const it of items.slice(shown, shown + ARCHIVE_PAGE)) {
+      const key = dayKey(it.closedAt)
+      if (key !== lastKey) {
+        lastKey = key
+        const group = el('section', 'archive-group')
+        const gh = el('h3', 'group-head', dayLabel(it.closedAt, now))
+        list = el('ul', 'archive-list')
+        group.append(gh, list)
+        groups.append(group)
+      }
       const li = el('li', 'archive-item')
       const row = el('button', 'archive-row')
       row.type = 'button'
@@ -124,7 +184,10 @@ function archiveView(items, onOpen) {
       row.addEventListener('click', () => onOpen(it, row))
       const title = el('span', 'archive-title', it.title)
       title.title = it.title
-      row.append(el('span', 'id', `#${it.number}`), title, el('span', 'archive-bot', it.bot), el('span', `kind outcome-${it.outcome.toLowerCase()}`, it.outcome), el('span', 'archive-date', finishedOn(it.closedAt)))
+      const sub = el('span', 'archive-sub')
+      const cancelled = it.outcome.toLowerCase() === 'cancelled'
+      sub.append(botTag(it.bot), el('span', cancelled ? 'badge' : 'outcome-quiet', it.outcome))
+      row.append(el('span', 'id', `#${it.number}`), title, sub, el('span', 'archive-date', clock(it.closedAt)))
       li.append(row)
       list.append(li)
     }
@@ -134,68 +197,73 @@ function archiveView(items, onOpen) {
   }
   more.addEventListener('click', showMore)
   showMore()
-  sec.append(list, more)
+  sec.append(cols, groups, more)
   return sec
 }
 
-const eventLabel = (e) => (e.kind === 'comment' ? 'Comment' : e.kind === 'status' ? (e.from && e.to ? `${e.from} → ${e.to}` : e.to ? `Status: ${e.to}` : 'Status changed') : e.kind === 'created' ? 'Created' : 'Edited')
+const eventLabel = (e) => (e.kind === 'comment' ? 'commented' : e.kind === 'status' ? (e.from && e.to ? `${e.from} → ${e.to}` : e.to ? `status ${e.to}` : 'status changed') : e.kind === 'created' ? 'created the item' : 'edited')
 const GITHUB_PR = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/[0-9]+$/
 
 /** One item's real fields, as read on demand. A field Orca did not give is not shown. */
 function detailView(d, { openExternal, onNote, onShow }) {
   const sec = el('article', 'detail')
+  const head = el('header', 'detail-head')
   const top = el('div', 'card-top')
   top.append(el('span', 'id', `#${d.number}`))
-  if (d.statusLabel) top.append(el('span', `kind${d.statusLabel === 'Done' || d.statusLabel === 'Cancelled' ? ` outcome-${d.statusLabel.toLowerCase()}` : ''}`, d.statusLabel))
-  sec.append(top, el('h2', 'detail-title', d.title), meta([['Bot', d.bot], ['Created', d.createdAt && finishedAt(d.createdAt)], ['Finished', d.closedAt && finishedAt(d.closedAt)]]))
-  const block = (heading, node) => {
-    const s = el('section', 'detail-block')
+  if (d.statusLabel) top.append(el('span', `badge${d.statusLabel === 'Done' || d.statusLabel === 'Cancelled' ? ' badge-quiet' : ''}`, d.statusLabel))
+  head.append(top, el('h2', 'detail-title', d.title), metaLine([botTag(d.bot), d.createdAt ? text('origin', `Created ${finishedAt(d.createdAt)}`) : null, d.closedAt ? text('origin', `Finished ${finishedAt(d.closedAt)}`) : null]))
+  sec.append(head)
+
+  // Actions together: pull requests, then Show workspace.
+  const prs = d.prs.filter((p) => GITHUB_PR.test(p.url))
+  const actions = el('div', 'actions')
+  for (const p of prs) {
+    const b = el('button', 'btn pr', `Open ${p.ref || `pull request${p.number ? ` #${p.number}` : ''}`} on GitHub`)
+    b.type = 'button'
+    if (p.state) b.title = `Pull request ${p.state}`
+    b.addEventListener('click', () => {
+      Promise.resolve()
+        .then(() => (openExternal ? openExternal(p.url) : Promise.reject(new Error('unavailable'))))
+        .then((r) => onNote(r && r.opened === false ? 'The link was not opened.' : ''), () => onNote('The link could not be opened.'))
+    })
+    actions.append(b)
+  }
+  for (const w of d.workers) {
+    if (w.canOpen === true && onShow) {
+      const b = el('button', 'btn pr', 'Show workspace')
+      b.type = 'button'
+      b.setAttribute('aria-label', `Show workspace${w.workspace ? ` ${w.workspace}` : ''}`)
+      if (w.workspace) b.title = w.workspace
+      b.addEventListener('click', () => onShow(w.ref))
+      actions.append(b)
+    }
+  }
+  if (actions.children.length) sec.append(actions)
+
+  const block = (heading, node, cls = '') => {
+    const s = el('section', `detail-block${cls}`)
     s.append(el('h3', 'section-head', heading), node)
     sec.append(s)
   }
-  if (d.doneMeans) block('Done means', el('p', 'detail-text', d.doneMeans))
+  if (d.doneMeans) block('Done means', el('p', 'detail-text', d.doneMeans), ' callout')
   if (d.description) block('Description', el('p', 'detail-text', d.description))
   if (d.workers.length) {
     const list = el('ul', 'detail-list')
     for (const w of d.workers) {
       const li = el('li', 'detail-row')
-      li.append(el('span', 'chip', [w.agent, w.model && `model ${w.model}`, w.state].filter(Boolean).join(' · ') || 'Worker'))
+      li.append(workerLine(w))
       if (w.title) li.append(el('span', 'detail-sub', w.title))
-      if (w.workspace) li.append(el('span', 'detail-sub', `Workspace ${w.workspace}`))
-      if (w.canOpen === true && onShow) {
-        const b = el('button', 'refresh pr', 'Show workspace')
-        b.type = 'button'
-        b.setAttribute('aria-label', `Show workspace${w.workspace ? ` ${w.workspace}` : ''}`)
-        b.addEventListener('click', () => onShow(w.ref))
-        li.append(b)
-      }
       list.append(li)
     }
     block('Workers', list)
   }
-  const prs = d.prs.filter((p) => GITHUB_PR.test(p.url))
-  if (prs.length) {
-    const list = el('ul', 'detail-list')
-    for (const p of prs) {
-      const li = el('li', 'detail-row')
-      const b = el('button', 'refresh pr', `Open ${p.ref || `pull request${p.number ? ` #${p.number}` : ''}`} on GitHub`)
-      b.type = 'button'
-      b.addEventListener('click', () => {
-        Promise.resolve()
-          .then(() => (openExternal ? openExternal(p.url) : Promise.reject(new Error('unavailable'))))
-          .then((r) => onNote(r && r.opened === false ? 'The link was not opened.' : ''), () => onNote('The link could not be opened.'))
-      })
-      li.append(b)
-      if (p.state) li.append(el('span', 'detail-sub', p.state))
-      list.append(li)
-    }
-    block('Pull requests', list)
-  }
   if (d.events.length) {
-    const list = el('ol', 'detail-list')
+    const list = el('ol', 'timeline')
     for (const e of d.events) {
-      const li = el('li', 'detail-row event')
-      li.append(el('span', 'event-head', `${eventLabel(e)}${e.actor ? ` · ${e.actor}` : ''} · ${finishedAt(e.at)}`))
+      const li = el('li', 'event')
+      const headLine = el('p', 'event-head')
+      headLine.append(...[e.actor ? el('strong', 'event-actor', e.actor) : null, el('span', null, eventLabel(e)), el('span', 'event-at', finishedAt(e.at))].filter(Boolean))
+      li.append(headLine)
       if (e.text) li.append(el('p', 'detail-text', e.text))
       list.append(li)
     }
@@ -220,13 +288,13 @@ export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
   let state = { phase: 'loading' } // loading | ok | error
 
   const head = el('header', 'head')
+  const info = el('div', 'head-info')
   const scope = el('p', 'scope', 'All bots · This computer · read-only')
-  const bar = el('div', 'bar')
   const fresh = el('p', 'fresh')
   fresh.setAttribute('role', 'status')
+  info.append(scope, fresh)
   const refresh = el('button', 'refresh', 'Refresh')
   refresh.type = 'button'
-  bar.append(fresh, refresh)
   const notice = el('p', 'notice')
   notice.hidden = true
   const views = el('div', 'views')
@@ -243,7 +311,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
     viewButtons[id] = b
     views.append(b)
   }
-  head.append(scope, bar, notice, views)
+  head.append(info, refresh, views, notice)
   const tabs = el('div', 'tabs')
   tabs.setAttribute('role', 'tablist')
   tabs.setAttribute('aria-label', 'Lanes')
@@ -251,7 +319,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
   const message = el('div', 'message')
   const archive = el('div', 'archive-wrap')
   const usage = el('div', 'usage-wrap')
-  const back = el('button', 'refresh back')
+  const back = el('button', 'btn back')
   back.type = 'button'
   back.hidden = true
   const detailBox = el('div', 'detail-wrap')
@@ -260,6 +328,12 @@ export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
 
   function showMessage(text, tone, retry) {
     message.replaceChildren(el('p', tone, text))
+    if (tone === 'info') {
+      const sk = el('div', 'skeleton')
+      sk.setAttribute('aria-hidden', 'true')
+      sk.append(el('span'), el('span'), el('span'))
+      message.append(sk)
+    }
     if (retry) {
       const b = el('button', 'refresh', 'Try again')
       b.type = 'button'
@@ -349,8 +423,8 @@ export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
     notice.hidden = true
     message.hidden = true
     if (state.phase === 'loading') {
-      fresh.textContent = 'Reading board…'
-      return showMessage('Reading the open items from the Orca command line…', 'info')
+      fresh.textContent = 'Updating…'
+      return showMessage('Reading the board…', 'info')
     }
     if (state.phase === 'error') {
       fresh.textContent = `Not updated · last attempt ${clock(state.at)}`
@@ -380,7 +454,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
       usage.hidden = false
     }
     if (view === 'archive') {
-      archive.replaceChildren(archiveView(older, openItem))
+      archive.replaceChildren(archiveView(older, openItem, data.fetchedAt))
       archive.hidden = false
       return
     }
@@ -397,7 +471,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
       btn.id = `tab-${lane.id}`
       btn.setAttribute('role', 'tab')
       btn.setAttribute('aria-controls', `lane-${lane.id}`)
-      btn.append(el('span', 'tab-label', lane.label), el('span', 'count', String(items.length)))
+      btn.append(el('span', 'tab-label', lane.label), el('span', `count${lane.id === 'needs_you' && items.length > 0 ? ' count-alert' : ''}`, String(items.length)))
       btn.addEventListener('click', () => select(lane.id))
       btn.addEventListener('keydown', (e) => {
         const i = lanes.findIndex((l) => l.id === lane.id)
@@ -412,11 +486,12 @@ export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
       tabs.append(btn)
 
       const sec = el('section', 'lane')
+      sec.dataset.lane = lane.id
       sec.id = `lane-${lane.id}`
       sec.setAttribute('aria-labelledby', `head-${lane.id}`)
       const h = el('h2', 'lane-head')
       h.id = `head-${lane.id}`
-      h.append(el('span', null, lane.label), el('span', 'count', String(items.length)))
+      h.append(el('span', null, lane.label), el('span', `count${lane.id === 'needs_you' && items.length > 0 ? ' count-alert' : ''}`, String(items.length)))
       sec.append(h)
       if (items.length === 0) sec.append(el('p', 'lane-empty', lane.empty))
       for (const it of items) sec.append(lane.id === 'done' ? doneCard(it, openItem) : card(it, openItem))

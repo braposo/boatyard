@@ -55,6 +55,7 @@ const cli = async (args: string[]) => {
   if (alpha) return JSON.stringify({ ok: true, result: { botId: 'b1', botName: 'Alpha', items: [item(1, 'in_progress', [link('ctx_1', 'claude')]), item(2, 'needs_you', [], { text: 'q?' })], counts: { in_progress: 1, needs_you: 1, done: 2, canceled: 1 } } })
   return JSON.stringify({ ok: true, result: { botId: 'b2', botName: 'Beta', items: [item(3, 'planned', []), item(4, 'waiting', [link('ctx_4', 'codex')])], counts: { planned: 1, waiting: 1, done: 1 } } })
 }
+const all = (root: Node_, pred: (n: Node_) => boolean) => { const out: Node_[] = []; const walk = (n: Node_) => { if (pred(n)) out.push(n); n.children.forEach(walk) }; walk(root); return out }
 const switchOf = (root: Node_, label: string) => root.find((n) => n.tag === 'button' && n.className.includes('view') && n.textContent === label)!
 
 test('the real worker answer renders all five lanes, the archive and usage, with no unknowns', async () => {
@@ -64,7 +65,7 @@ test('the real worker answer renders all five lanes, the archive and usage, with
   await settle()
   const text = root.textContent
   assert.ok(!text.includes('Reading the open items'))
-  for (const t of ['Planned', 'In progress', 'Waiting', 'Needs you', 'Done', 'Synthetic title 1', 'Synthetic title 2', 'Synthetic title 3', 'Synthetic title 4', 'Alpha', 'Beta', 'model-a', 'ws-one', 'Action', '4 open · 2 bots']) assert.ok(text.includes(t), t)
+  for (const t of ['Planned', 'In progress', 'Waiting', 'Needs you', 'Done', 'Synthetic title 1', 'Synthetic title 2', 'Synthetic title 3', 'Synthetic title 4', 'Alpha', 'Beta', 'model-a', 'ws-one', 'Question', '4 open · 2 bots']) assert.ok(text.includes(t), t)
   // Done lane: recent items for every bot, cancelled marked; older ones are not on the board.
   const lane = root.find((n) => n.id === 'lane-done')!.textContent
   assert.ok(lane.includes('Synthetic title 5') && lane.includes('Synthetic title 6') && lane.includes('Cancelled'))
@@ -72,10 +73,10 @@ test('the real worker answer renders all five lanes, the archive and usage, with
   assert.equal(root.find((n) => n.id === 'tab-done')?.textContent.includes('2'), true)
   // Usage: one row per provider Orca reports, tied to no item.
   const usage = root.find((n) => n.className === 'usage')!.textContent
-  assert.ok(usage.includes('claude') && usage.includes('Session 36% used') && usage.includes('Weekly 51% used') && usage.includes('codex') && usage.includes('Session 100% used'))
+  assert.ok(usage.includes('claude') && usage.includes('Session 36%') && usage.includes('Weekly 51%') && usage.includes('codex') && usage.includes('Session 100%') && usage.includes('Resets'))
   assert.ok(!usage.includes('gemini'))
   // Nothing Orca does not provide is shown.
-  for (const t of ['unknown', 'Unknown', 'Tokens', 'Cost', 'Quota', 'No linked workers', 'Type']) assert.ok(!text.includes(t), t)
+  for (const t of ['unknown', 'Unknown', 'Tokens', 'Cost', 'Quota', 'No linked workers', 'Type', 'model model-a']) assert.ok(!text.includes(t), t)
   assert.equal(root.find((n) => n.className.includes('card'))?.tag, 'article')
   assert.equal(refreshOf(root).disabled, false)
   await worker.deactivate()
@@ -88,8 +89,12 @@ test('Archive lists finished items older than the cutoff, newest first, with out
   await settle()
   switchOf(root, 'Archive').click()
   const rows = root.find((n) => n.className === 'archive')!
-  const list = rows.find((n) => n.className === 'archive-list')!.children
+  const list: Node_[] = []
+  const collect = (n: Node_) => { if (n.className === 'archive-item') list.push(n); n.children.forEach(collect) }
+  collect(rows)
   assert.deepEqual(list.map((r) => r.children[0].children[0].textContent), ['#7', '#8'])
+  // Grouped by day: each finished day is its own group with a heading.
+  assert.equal(rows.find((n) => n.className === 'archive-groups')!.children.length, 2)
   assert.ok(list[0].textContent.includes('Synthetic title 7') && list[0].textContent.includes('Alpha') && list[0].textContent.includes('Done'))
   assert.ok(rows.textContent.includes('2'))
   assert.ok(!root.textContent.includes('Synthetic title 5'))
@@ -135,7 +140,7 @@ test('clicking a card reads that item on demand and shows its real fields, then 
   await settle()
   assert.deepEqual(asked, ['u1'])
   const text = root.textContent
-  for (const t of ['#1', 'Synthetic title 1', 'Alpha', 'In progress', 'Synthetic done means', 'Synthetic description', 'claude', 'model model-a', 'working', 'Synthetic worker task', 'ws-one', 'Synthetic comment', 'Planned → In progress', 'Synthetic note', 'Back to Board']) assert.ok(text.includes(t), t)
+  for (const t of ['#1', 'Synthetic title 1', 'Alpha', 'In progress', 'Synthetic done means', 'Synthetic description', 'claude', 'model-a', 'working', 'Synthetic worker task', 'ws-one', 'Synthetic comment', 'Planned → In progress', 'Synthetic note', 'Back to Board']) assert.ok(text.includes(t), t)
   assert.ok(text.indexOf('Synthetic note') < text.indexOf('Synthetic comment')) // newest first
   // Only the github.com pull request link is offered; it opens through the host on a click.
   assert.ok(!text.includes('evil.example'))
@@ -195,5 +200,33 @@ test('no Show workspace button when no listed workspace sits at the worker path'
   await settle()
   assert.equal(buttonWith(root, 'Show workspace'), null)
   assert.deepEqual(host.callsOf('workspace.open'), [])
+  await worker.deactivate()
+})
+
+test('cards put the title first and one meta line after it, with no repeated status rows', async () => {
+  const worker = await mountWorker({ default: createActivate({ read: () => readBoard(cli) }) }, { host: mockHost({}) })
+  const root = new Node_('div')
+  mount(root as any, () => worker.request('board.read'))
+  await settle()
+  const cards = all(root, (n) => n.tag === 'article' && n.className.startsWith('card'))
+  assert.equal(cards.length, 6) // four open and two recent finished
+  for (const c of cards) {
+    assert.equal(c.children[0].className, 'title') // title first
+    assert.equal(c.children[1].className, 'meta-line') // then one compact meta line
+    assert.equal(all(c, (n) => n.tag === 'dl').length, 0) // no label/value rows
+  }
+  const open = cards.filter((c) => !c.className.includes('card-done'))
+  assert.ok(open.every((c) => !c.textContent.includes('Planned') && !c.textContent.includes('Waiting'))) // the lane gives the status
+  const done = cards.filter((c) => c.className.includes('card-done'))
+  assert.equal(done.length, 2)
+  assert.ok(!done[0].textContent.includes('Done')) // a finished item is not labelled Done; only Cancelled is marked
+  assert.ok(done.some((c) => c.textContent.includes('Cancelled')))
+  assert.ok(cards.some((c) => c.className.includes('card-action'))) // the question stands out
+  // Every card carries a bot tag.
+  const tags = all(root, (n) => n.className === 'bot')
+  assert.ok(tags.length >= 6)
+  // Usage meters are real meters with a value.
+  const meters = all(root, (n) => n.attrs.role === 'meter')
+  assert.ok(meters.length >= 4 && meters.every((m) => m.attrs['aria-valuenow'] !== undefined))
   await worker.deactivate()
 })
