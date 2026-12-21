@@ -1,0 +1,9 @@
+{
+  "name": "Release helper",
+  "template": "release",
+  "purpose": "Prepares releases: checks what is ready, drafts the notes and tells you what is left.",
+  "watches": "Merged pull requests and open release branches",
+  "does": "Drafts release notes and a checklist; never publishes anything",
+  "reports": "Reports to you before every step that cannot be undone",
+  "skills": ["release-checklist"]
+}

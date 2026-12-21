@@ -1,8 +1,14 @@
-// Watchbuoy worker: read-only handlers, a pure form check (offer.build) and one click-only action that shows a workspace in Orca.
-// Nothing is stored, logged or polled; each call comes from an open panel or editor.
+// Watchbuoy worker: read-only handlers, a pure form check (offer.build), and click-only actions: show a workspace,
+// and (each only after an explicit confirm) copy or move a skill inside a bot's skills folders, save a template,
+// or send a create handoff. The only thing stored is which bot you chose to handle create requests.
+// Nothing is logged or polled; each call comes from an open panel or editor.
 import { pathKey } from './board/normalize.mjs'
-import { readBoard, readItem } from './board/read.mjs'
-import { buildOffer } from './board/offer.mjs'
+import { readBoard, readItem, runCli } from './board/read.mjs'
+import { normalizeBots } from './board/normalize.mjs'
+import { createStore } from './board/skillstore.mjs'
+import { randomUUID } from 'node:crypto'
+import { buildOffer, buildCreate } from './board/offer.mjs'
+import { BUILTIN_TEMPLATES } from './board/templates.mjs'
 
 const MESSAGES = {
   cli_missing: 'The Orca command line was not found on this computer.',
@@ -15,13 +21,32 @@ const MESSAGES = {
 }
 const MIN_GAP_MS = 2000
 
-export function createActivate({ read = readBoard, readOne = readItem, now = () => Date.now() } = {}) {
+const HANDLER_KEY = 'handlerBot'
+const TOKEN_MS = 5 * 60 * 1000
+const FAIL = { cli_missing: MESSAGES.cli_missing, timeout: 'The Orca command line timed out.' }
+
+export function createActivate({ read = readBoard, readOne = readItem, now = () => Date.now(), run = runCli, home, examples } = {}) {
   return function activate(orca) {
     let inflight = null
     let last = null // { at, result } held in memory only, to absorb repeated clicks
     const openable = new Map() // `${uid} ${ref}` -> workspace id, from the last item.read; memory only
     let known = new Set() // ids from the last board read, in memory only; item.read answers only for these
     const scope = { bot: 'All bots', where: 'This computer' }
+
+    // Bots come from Orca's own list; the one you chose to handle create requests is the only thing stored.
+    const listBots = async () => normalizeBots(JSON.parse(await run(['bot', 'list', '--json']))).bots
+    async function handlerState() {
+      const bots = await listBots()
+      let saved = null
+      try {
+        const v = await orca.storage.get(HANDLER_KEY)
+        if (typeof v === 'string') saved = v
+      } catch {}
+      const chosen = bots.find((b) => b.id === saved) ?? (bots.length === 1 ? bots[0] : null)
+      return { bots, chosen }
+    }
+    const store = createStore({ home, examples, run, listBots, getHandler: async () => (await handlerState()).chosen })
+    const pending = new Map() // token -> { exec, at }; one use, memory only, five minutes
 
     orca.panels.handle('board.read', () => {
       if (inflight) return inflight
@@ -90,6 +115,65 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     // Design a bot: checks the form and returns the exact `orca bot create --offer` command. It runs
     // nothing; `bot create --offer` works only from a bot's chat, so you give the text to a bot.
     orca.panels.handle('offer.build', (input) => buildOffer(input))
+
+    // Create from a template: the same pure check, returning the exact command. Runs nothing.
+    orca.panels.handle('create.build', (input) => {
+      const r = buildCreate(input, BUILTIN_TEMPLATES.map((t) => t.id))
+      return r.ok ? { ok: true, command: r.command } : r
+    })
+
+    // Skills, templates and the handler bot: one read for the whole Bots tab.
+    orca.panels.handle('skills.read', async () => {
+      try {
+        const { bots, chosen } = await handlerState()
+        const all = await store.readAll()
+        return { ok: true, ...all, handler: { chosen: chosen ? chosen.id : null, choices: bots.map((b) => ({ id: b.id, name: b.name })) } }
+      } catch (e) {
+        return fail('skills.read', e)
+      }
+    })
+    orca.panels.handle('handler.set', async (input) => {
+      try {
+        const { bots } = await handlerState()
+        const id = input && typeof input === 'object' ? input.id : null
+        if (!bots.some((b) => b.id === id)) return { ok: false, message: 'That bot is not in your Orca bot list.' }
+        await orca.storage.set(HANDLER_KEY, id)
+        return { ok: true }
+      } catch (e) {
+        return fail('handler.set', e)
+      }
+    })
+    // Every write is two steps: plan (nothing is written; returns what will happen and a one-use token)
+    // and apply (only with that token, from the confirm button).
+    orca.panels.handle('action.plan', async (input) => {
+      try {
+        const p = await store.plan(input)
+        const t = now()
+        for (const [k, v] of pending) if (t - v.at > TOKEN_MS) pending.delete(k)
+        if (pending.size >= 20) pending.clear()
+        const token = randomUUID()
+        pending.set(token, { exec: p.exec, at: t })
+        return { ok: true, token, summary: p.summary }
+      } catch (e) {
+        return fail('action.plan', e)
+      }
+    })
+    orca.panels.handle('action.apply', async (input) => {
+      const token = input && typeof input === 'object' ? input.token : null
+      const p = typeof token === 'string' ? pending.get(token) : null
+      if (typeof token === 'string') pending.delete(token)
+      if (!p || now() - p.at > TOKEN_MS) return { ok: false, message: 'That confirmation expired. Start again.' }
+      try {
+        return { ok: true, message: await p.exec() }
+      } catch (e) {
+        return fail('action.apply', e)
+      }
+    })
+    function fail(where, e) {
+      const known = e && typeof e.userMessage === 'string'
+      orca.log(`${where} failed: ${e && typeof e.code === 'string' ? e.code : 'error'}`)
+      return { ok: false, message: known ? e.userMessage : e && e.code && FAIL[e.code] ? FAIL[e.code] : 'That did not work.' }
+    }
 
     // Shows a workspace the last item.read resolved, as clicking it in Orca's sidebar does.
     orca.panels.handle('workspace.open', async (input) => {

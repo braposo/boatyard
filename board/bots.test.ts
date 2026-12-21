@@ -60,7 +60,7 @@ test('the form sends its four fields, shows the exact command and runs nothing',
   assert.deepEqual(draft, { name: vals[0], purpose: vals[1], audience: vals[2], never: vals[3] })
   root.find((n) => n.tag === 'form')!.fire('submit')
   await settle()
-  assert.deepEqual(calls, [['offer.build', { name: vals[0], purpose: vals[1], audience: vals[2], never: vals[3] }]])
+  assert.deepEqual(calls.filter((c) => c[0] === 'offer.build'), [['offer.build', { name: vals[0], purpose: vals[1], audience: vals[2], never: vals[3] }]])
   assert.equal(root.find((n) => n.className === 'offer-text')!.value, 'EXACT TEXT')
 })
 
@@ -95,4 +95,103 @@ test('the Bots switch sits next to Board and Archive and shows the three section
   switches[2].fire('click')
   const heads = root.all((n) => n.className === 'section-head').map((n) => n.textContent)
   assert.ok(['Checkup', 'Design a bot', 'Templates'].every((h) => heads.includes(h)), heads.join('|'))
+})
+
+const skillsAnswer = {
+  ok: true,
+  handler: { chosen: 'id-a', choices: [{ id: 'id-a', name: 'Alpha' }, { id: 'id-b', name: 'Beta' }] },
+  builtin: [{ id: 'release', name: 'Release' }],
+  library: [{ id: 'user-claude:lib-one', name: 'lib-one', description: 'Library skill.', label: 'Your Claude skills' }],
+  templates: [{ id: 'example:tpl', source: 'example', name: 'Example', purpose: 'Does an example.', watches: '', does: '', reports: '', builtin: 'release', skills: [{ name: 'bundled', id: 'template:example:tpl:bundled', description: 'Bundled one.', label: 'Bundled with this template' }, { name: 'gone', id: null, description: '', label: 'Not found on this computer' }] }],
+  bots: [{ folder: 'alpha', name: 'Alpha', writable: true, reason: '', on: [{ name: 'alpha-skill', description: 'x' }], off: [{ name: 'old-skill', description: 'y' }] }, { folder: 'nolink', name: 'Nolink', writable: false, reason: 'Orca does not link this bot’s skills folder.', on: [], off: [] }]
+}
+function skillsRequest(calls: any[]) {
+  return async (n: string, i: any) => {
+    calls.push([n, i])
+    if (n === 'skills.read') return skillsAnswer
+    if (n === 'create.build') return { ok: true, command: 'orca bot create --offer --name X' }
+    if (n === 'action.plan') return { ok: true, token: 'tok1', summary: ['Do the thing:', '  + a'] }
+    if (n === 'action.apply') return { ok: true, message: 'Done.' }
+    return { ok: true }
+  }
+}
+const sel = (root: N, id: string) => root.find((n) => n.id === id)!
+
+test('the template picker fills the form, toggles skills, and a send writes nothing until Confirm', async () => {
+  const calls: any[] = []
+  const root = botsView({ data, now: NOW, request: skillsRequest(calls), openExternal: async () => ({}), onOpen() {}, draft: {} }) as any as N
+  await settle()
+  const pick = sel(root, 'tpl-pick')
+  pick.value = 'example:tpl'
+  pick.fire('change')
+  await settle()
+  assert.equal(sel(root, 'tpl-name').value, 'Example')
+  assert.equal(sel(root, 'tpl-purpose').value, 'Does an example.')
+  const checks = root.all((n) => n.className === 'skill-check')
+  const bundled = checks.find((c) => c.checked === true && c.disabled === false)!
+  assert.ok(root.textContent.includes('Not found on this computer'))
+  assert.ok(checks.some((c) => c.disabled === true), 'an unresolved skill cannot be chosen')
+  assert.ok(root.textContent.includes('Skills added after you create it: bundled.'))
+  bundled.checked = false
+  bundled.fire('change')
+  await settle()
+  assert.ok(root.textContent.includes('Skills added after you create it: none.'))
+  bundled.checked = true
+  bundled.fire('change')
+  await settle()
+  btn(root, 'Send to the bot').fire('click')
+  await settle()
+  const plan = calls.find((c) => c[0] === 'action.plan')
+  assert.equal(plan[1].kind, 'template.send')
+  assert.deepEqual(plan[1].skillNames, ['bundled'])
+  assert.equal(plan[1].form.template, 'release')
+  assert.ok(root.textContent.includes('Do the thing:'))
+  assert.equal(calls.filter((c) => c[0] === 'action.apply').length, 0, 'nothing is applied before Confirm')
+  btn(root, 'Confirm').fire('click')
+  await settle()
+  assert.deepEqual(calls.filter((c) => c[0] === 'action.apply'), [['action.apply', { token: 'tok1' }]])
+  assert.ok(root.textContent.includes('Done.'))
+})
+
+test('Cancel changes nothing, and a handler choice is saved through the worker', async () => {
+  const calls: any[] = []
+  const root = botsView({ data, now: NOW, request: skillsRequest(calls), openExternal: async () => ({}), onOpen() {}, draft: {} }) as any as N
+  await settle()
+  btn(root, 'Save as my template').fire('click')
+  await settle()
+  btn(root, 'Cancel').fire('click')
+  assert.equal(calls.filter((c) => c[0] === 'action.apply').length, 0)
+  assert.ok(root.textContent.includes('Nothing was changed.'))
+  const h = sel(root, 'tpl-handler')
+  h.value = 'id-b'
+  h.fire('change')
+  await settle()
+  assert.deepEqual(calls.filter((c) => c[0] === 'handler.set'), [['handler.set', { id: 'id-b' }]])
+})
+
+test('Skills lists each bot, plans a turn off or on and adds only after Confirm; a read-only bot has no toggles', async () => {
+  const calls: any[] = []
+  const root = botsView({ data, now: NOW, request: skillsRequest(calls), openExternal: async () => ({}), onOpen() {}, draft: {} }) as any as N
+  await settle()
+  const text = root.textContent
+  assert.ok(text.includes('alpha-skill') && text.includes('old-skill') && text.includes('1 on · 1 off') && text.includes('does not link'))
+  const rows = root.all((n) => n.className === 'skill').filter((n) => n.textContent.includes('alpha-skill') || n.textContent.includes('old-skill'))
+  const on = rows.find((r) => r.textContent.includes('alpha-skill'))!.find((n) => n.className === 'skill-check')!
+  on.checked = false
+  on.fire('change')
+  await settle()
+  assert.deepEqual(calls.filter((c) => c[0] === 'action.plan').pop()[1], { kind: 'skill.remove', bot: 'alpha', skill: 'alpha-skill' })
+  assert.equal(on.checked, true, 'the switch only moves after a confirmed reload')
+  const off = rows.find((r) => r.textContent.includes('old-skill'))!.find((n) => n.className === 'skill-check')!
+  off.checked = true
+  off.fire('change')
+  await settle()
+  assert.deepEqual(calls.filter((c) => c[0] === 'action.plan').pop()[1], { kind: 'skill.enable', bot: 'alpha', skill: 'old-skill' })
+  const add = root.find((n) => n.tag === 'select' && n.attrs['aria-label'] === 'Skill to add to Alpha')!
+  add.value = 'user-claude:lib-one'
+  add.fire('change')
+  await settle()
+  assert.deepEqual(calls.filter((c) => c[0] === 'action.plan').pop()[1], { kind: 'skill.add', bot: 'alpha', source: 'user-claude:lib-one' })
+  assert.equal(calls.filter((c) => c[0] === 'action.apply').length, 0)
+  assert.equal(root.find((n) => n.tag === 'select' && n.attrs['aria-label'] === 'Skill to add to Nolink'), null)
 })

@@ -1,0 +1,251 @@
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, readdirSync, symlinkSync, rmSync, lstatSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import { createStore, isName } from './skillstore.mjs'
+import { createActivate } from '../worker.mjs'
+
+// Everything here is synthetic: a temp "home" with invented bots and skills.
+const skill = (dir: string, name: string, desc = 'A made-up skill.') => {
+  mkdirSync(join(dir, name), { recursive: true })
+  writeFileSync(join(dir, name, 'SKILL.md'), `---\nname: ${name}\ndescription: ${desc}\n---\n\nBody.\n`)
+  writeFileSync(join(dir, name, 'extra.txt'), 'x')
+}
+function fixture() {
+  const home = mkdtempSync(join(tmpdir(), 'wb-'))
+  const examples = join(home, 'examples')
+  mkdirSync(examples)
+  const bots = join(home, '.orca', 'bots')
+  const mkBot = (folder: string, id: string, { skills = true, link = true } = {}) => {
+    const h = join(bots, folder)
+    mkdirSync(h, { recursive: true })
+    writeFileSync(join(h, 'bot.json'), JSON.stringify({ id, name: 'ignored', agent: 'claude' }))
+    for (const f of ['AGENTS.md', 'CLAUDE.md', 'SOUL.md']) writeFileSync(join(h, f), `${f} of ${folder}`)
+    if (skills) mkdirSync(join(h, 'skills'))
+    if (skills && link) {
+      mkdirSync(join(h, '.claude'))
+      symlinkSync(join(h, 'skills'), join(h, '.claude', 'skills'), 'junction')
+    }
+    return h
+  }
+  const alpha = mkBot('alpha', 'id-a')
+  const beta = mkBot('beta', 'id-b')
+  mkBot('nolink', 'id-c', { link: false })
+  mkBot('noskills', 'id-d', { skills: false })
+  mkBot('stranger', 'id-zzz')
+  skill(join(alpha, 'skills'), 'alpha-skill')
+  skill(join(home, '.claude', 'skills'), 'user-skill', 'Description of the user skill.')
+  skill(join(examples, 'tpl', 'skills'), 'bundled')
+  writeFileSync(join(examples, 'tpl', 'template.json'), JSON.stringify({ name: 'Example', template: 'release', purpose: 'Does an example.', skills: ['bundled', 'user-skill', 'missing'] }))
+  const listed = [{ id: 'id-a', name: 'Alpha' }, { id: 'id-b', name: 'Beta' }, { id: 'id-c', name: 'Nolink' }, { id: 'id-d', name: 'Noskills' }]
+  const calls: string[][] = []
+  let handler: any = { id: 'id-a', name: 'Alpha' }
+  const store = createStore({ home, examples, listBots: async () => listed, getHandler: async () => handler, run: async (a: string[]) => void calls.push(a) })
+  const snap = () => ['alpha', 'beta'].flatMap((b) => ['AGENTS.md', 'CLAUDE.md', 'SOUL.md', 'bot.json'].map((f) => readFileSync(join(bots, b, f), 'utf8'))).join('|')
+  return { home, examples, bots, alpha, beta, store, calls, snap, setHandler: (h: any) => (handler = h), done: () => rmSync(home, { recursive: true, force: true }) }
+}
+const run = async (store: any, input: any) => {
+  const p = await store.plan(input)
+  return { p, result: await p.exec() }
+}
+const refused = async (store: any, input: any, code?: string) => {
+  try {
+    await store.plan(input)
+  } catch (e: any) {
+    assert.ok(e && e.userMessage, 'a user message')
+    if (code) assert.equal(e.code, code)
+    return
+  }
+  assert.fail('should have been refused: ' + JSON.stringify(input))
+}
+
+test('reads bots from Orca’s own list, their homes by id, a library and templates', async () => {
+  const f = fixture()
+  const all: any = await f.store.readAll()
+  assert.deepEqual(all.bots.map((b: any) => [b.name, b.writable]), [['Alpha', true], ['Beta', true], ['Nolink', false], ['Noskills', false]])
+  assert.deepEqual(all.bots[0].on.map((s: any) => s.name), ['alpha-skill'])
+  assert.equal(all.bots[0].on[0].description, 'A made-up skill.')
+  assert.ok(all.library.some((l: any) => l.id === 'user-claude:user-skill' && l.description.startsWith('Description')))
+  const t = all.templates[0]
+  assert.equal(t.builtin, 'release')
+  assert.deepEqual(t.skills.map((s: any) => [s.name, !!s.id]), [['bundled', true], ['user-skill', true], ['missing', false]])
+  assert.ok(!JSON.stringify(all).includes(f.home), 'no paths leave the worker')
+  f.done()
+})
+
+test('add copies a skill into a bot, never touching Orca-managed files or the original', async () => {
+  const f = fixture()
+  const before = f.snap()
+  const { p, result } = await run(f.store, { kind: 'skill.add', bot: 'beta', source: 'user-claude:user-skill' })
+  assert.ok(p.summary.join('\n').includes('user-skill'))
+  assert.ok(result.includes('Beta'))
+  assert.ok(existsSync(join(f.beta, 'skills', 'user-skill', 'SKILL.md')) && existsSync(join(f.beta, 'skills', 'user-skill', 'extra.txt')))
+  assert.ok(existsSync(join(f.home, '.claude', 'skills', 'user-skill', 'SKILL.md')), 'original stays')
+  assert.equal(f.snap(), before)
+  assert.deepEqual(readdirSync(join(f.beta, 'skills')), ['user-skill'], 'no temporary folder is left in skills')
+  await refused(f.store, { kind: 'skill.add', bot: 'beta', source: 'user-claude:user-skill' }, 'nothing')
+  f.done()
+})
+
+test('turn off moves to skills-disabled, turn on moves back, nothing is deleted or overwritten', async () => {
+  const f = fixture()
+  await run(f.store, { kind: 'skill.remove', bot: 'alpha', skill: 'alpha-skill' })
+  assert.ok(!existsSync(join(f.alpha, 'skills', 'alpha-skill')))
+  assert.ok(existsSync(join(f.alpha, 'skills-disabled', 'alpha-skill', 'extra.txt')))
+  const all: any = await f.store.readAll()
+  assert.deepEqual(all.bots[0].off.map((s: any) => s.name), ['alpha-skill'])
+  await refused(f.store, { kind: 'skill.remove', bot: 'alpha', skill: 'alpha-skill' }, 'missing')
+  skill(join(f.alpha, 'skills'), 'alpha-skill')
+  await refused(f.store, { kind: 'skill.enable', bot: 'alpha', skill: 'alpha-skill' }, 'exists')
+  await refused(f.store, { kind: 'skill.add', bot: 'alpha', source: 'bot:alpha:alpha-skill' }, 'nothing')
+  rmSync(join(f.alpha, 'skills', 'alpha-skill'), { recursive: true })
+  await run(f.store, { kind: 'skill.enable', bot: 'alpha', skill: 'alpha-skill' })
+  assert.ok(existsSync(join(f.alpha, 'skills', 'alpha-skill', 'SKILL.md')) && !existsSync(join(f.alpha, 'skills-disabled', 'alpha-skill')))
+  f.done()
+})
+
+test('refuses names with .. or slashes, bad bots and sources outside the allowed folders', async () => {
+  const f = fixture()
+  for (const skillName of ['..', '../x', 'a/b', 'a\\b', '', '.hidden', 'a..b', 'x'.repeat(65), 'C:\\x', '/etc']) {
+    await refused(f.store, { kind: 'skill.remove', bot: 'alpha', skill: skillName })
+    await refused(f.store, { kind: 'skill.enable', bot: 'alpha', skill: skillName })
+  }
+  for (const bot of ['..', '../alpha', 'alpha/..', 'alpha\\..', '', 'nope', 'stranger']) await refused(f.store, { kind: 'skill.remove', bot, skill: 'alpha-skill' })
+  for (const source of ['user-claude:..', 'user-claude:../x', 'user-claude:a/b', 'bot:..:x', 'bot:alpha:../../../bot.json', 'bot:alpha', 'template:example:..:x', 'template:other:tpl:bundled', 'C:\\Windows', '/etc/passwd', '', 'x:y:z:w:v', 5, null, 'user-claude:nothing']) {
+    await refused(f.store, { kind: 'skill.add', bot: 'alpha', source })
+  }
+  for (const kind of ['', 'delete', 'skill.rm', undefined]) await refused(f.store, { kind, bot: 'alpha' })
+  await refused(f.store, null)
+  assert.ok(isName('good-name_1.x') && !isName('a..b') && !isName('a/b'))
+  f.done()
+})
+
+test('refuses a bot without a skills folder or with an unlinked one, and a source link that escapes', async () => {
+  const f = fixture()
+  await refused(f.store, { kind: 'skill.add', bot: 'nolink', source: 'user-claude:user-skill' }, 'read_only')
+  await refused(f.store, { kind: 'skill.add', bot: 'noskills', source: 'user-claude:user-skill' }, 'read_only')
+  const outside = join(f.home, 'outside')
+  skill(outside, 'secret')
+  try {
+    symlinkSync(join(outside, 'secret'), join(f.home, '.claude', 'skills', 'escape'), 'junction')
+    await refused(f.store, { kind: 'skill.add', bot: 'alpha', source: 'user-claude:escape' }, 'outside')
+  } catch (e: any) {
+    if (e && e.code === 'EPERM') return f.done()
+    throw e
+  }
+  f.done()
+})
+
+test('refuses to copy a skill that contains a link or is too large', async () => {
+  const f = fixture()
+  const dir = join(f.home, '.claude', 'skills')
+  skill(dir, 'linky')
+  let linked = true
+  try {
+    symlinkSync(join(f.home, 'examples'), join(dir, 'linky', 'sneaky'), 'junction')
+  } catch {
+    linked = false
+  }
+  if (linked) await refused(f.store, { kind: 'skill.add', bot: 'alpha', source: 'user-claude:linky' }, 'has_link')
+  skill(dir, 'big')
+  writeFileSync(join(dir, 'big', 'huge.bin'), Buffer.alloc(5 * 1024 * 1024 + 1))
+  await refused(f.store, { kind: 'skill.add', bot: 'alpha', source: 'user-claude:big' }, 'too_big')
+  assert.ok(!existsSync(join(f.alpha, 'skills', 'big')) && !existsSync(join(f.alpha, 'skills', 'linky')))
+  skill(dir, 'nodoc')
+  rmSync(join(dir, 'nodoc', 'SKILL.md'))
+  await refused(f.store, { kind: 'skill.add', bot: 'alpha', source: 'user-claude:nodoc' }, 'no_skill_file')
+  f.done()
+})
+
+test('template apply adds several skills, skipping those already there', async () => {
+  const f = fixture()
+  const { p } = await run(f.store, { kind: 'template.apply', bot: 'beta', sources: ['template:example:tpl:bundled', 'user-claude:user-skill', 'bot:alpha:alpha-skill'] })
+  assert.equal(p.summary.filter((l: string) => l.startsWith('  +')).length, 3)
+  assert.deepEqual(readdirSync(join(f.beta, 'skills')).sort(), ['alpha-skill', 'bundled', 'user-skill'])
+  await refused(f.store, { kind: 'template.apply', bot: 'beta', sources: [] })
+  f.done()
+})
+
+test('the create handoff runs one fixed command to the chosen bot and nothing else', async () => {
+  const f = fixture()
+  const form = { name: 'New Bot', purpose: 'Does an invented job.', template: 'release', watches: '', does: 'Never: publish', reports: '' }
+  const { p, result } = await run(f.store, { kind: 'template.send', form, skillNames: ['bundled', 'user-skill'] })
+  assert.ok(result.includes('Alpha'))
+  assert.equal(f.calls.length, 1)
+  const a = f.calls[0]
+  assert.deepEqual(a.slice(0, 7), ['orchestration', 'send', '--to', 'bot:Alpha', '--type', 'handoff', '--subject'])
+  assert.equal(a[7], 'Create a bot: New Bot')
+  assert.equal(a[8], '--body')
+  assert.equal(a.length, 10)
+  assert.ok(a[9].includes("orca bot create --offer --name 'New Bot' --purpose 'Does an invented job.' --template release --does 'Never: publish'"))
+  assert.ok(a[9].includes('bundled, user-skill'))
+  assert.ok(!a[9].includes('Bernardo'))
+  assert.ok(p.summary.join('\n').includes('Nothing is created'))
+  f.setHandler(null)
+  await refused(f.store, { kind: 'template.send', form, skillNames: [] }, 'no_handler')
+  await refused(f.store, { kind: 'template.send', form: { ...form, template: 'not-a-template' }, skillNames: [] }, 'bad_form')
+  await refused(f.store, { kind: 'template.send', form: { ...form, name: "x'; rm -rf" }, skillNames: [] }, 'bad_form')
+  assert.equal(f.calls.length, 1)
+  f.done()
+})
+
+test('save writes only a new template.json in the local templates folder and never overwrites', async () => {
+  const f = fixture()
+  const form = { name: 'My Helper', purpose: 'Does an invented job.', template: '', watches: '', does: '', reports: '' }
+  await run(f.store, { kind: 'template.save', form, skillNames: ['user-skill', '../bad'] })
+  const file = join(f.home, '.orca', 'watchbuoy', 'templates', 'my-helper', 'template.json')
+  const saved = JSON.parse(readFileSync(file, 'utf8'))
+  assert.equal(saved.name, 'My Helper')
+  assert.deepEqual(saved.skills, ['user-skill'])
+  const all: any = await f.store.readAll()
+  assert.ok(all.templates.some((t: any) => t.source === 'mine' && t.name === 'My Helper'))
+  await refused(f.store, { kind: 'template.save', form, skillNames: [] }, 'exists')
+  await refused(f.store, { kind: 'template.save', form: { ...form, name: '..' }, skillNames: [] })
+  f.done()
+})
+
+const botList = JSON.stringify({ ok: true, result: { bots: [{ id: 'id-a', name: 'Alpha' }, { id: 'id-b', name: 'Beta' }] } })
+const oneBot = JSON.stringify({ ok: true, result: { bots: [{ id: 'id-a', name: 'Alpha' }] } })
+
+test('the panel can only apply a planned change, once, with its token', async () => {
+  const f = fixture()
+  const host = mockHost({})
+  const worker = await mountWorker({ default: createActivate({ home: f.home, examples: f.examples, run: async () => botList }) }, { host })
+  const bad: any = await worker.request('action.apply', { token: 'made-up' })
+  assert.equal(bad.ok, false)
+  const planned: any = await worker.request('action.plan', { kind: 'skill.remove', bot: 'alpha', skill: 'alpha-skill' })
+  assert.equal(planned.ok, true)
+  assert.ok(existsSync(join(f.alpha, 'skills', 'alpha-skill')), 'planning writes nothing')
+  const applied: any = await worker.request('action.apply', { token: planned.token })
+  assert.equal(applied.ok, true)
+  assert.ok(existsSync(join(f.alpha, 'skills-disabled', 'alpha-skill')))
+  const again: any = await worker.request('action.apply', { token: planned.token })
+  assert.equal(again.ok, false)
+  const refusedPlan: any = await worker.request('action.plan', { kind: 'skill.remove', bot: '../alpha', skill: 'x' })
+  assert.equal(refusedPlan.ok, false)
+  assert.ok(!JSON.stringify(refusedPlan).includes(f.home))
+  await worker.deactivate()
+  f.done()
+})
+
+test('handler bot: defaults to the only bot, otherwise must be chosen, and is remembered', async () => {
+  const f = fixture()
+  const solo = await mountWorker({ default: createActivate({ home: f.home, examples: f.examples, run: async () => oneBot }) }, { host: mockHost({}) })
+  const one: any = await solo.request('skills.read')
+  assert.equal(one.handler.chosen, 'id-a')
+  await solo.deactivate()
+  const host = mockHost({})
+  const worker = await mountWorker({ default: createActivate({ home: f.home, examples: f.examples, run: async () => botList }) }, { host })
+  const none: any = await worker.request('skills.read')
+  assert.equal(none.handler.chosen, null)
+  assert.deepEqual(none.handler.choices.map((c: any) => c.name), ['Alpha', 'Beta'])
+  const noSend: any = await worker.request('action.plan', { kind: 'template.send', form: { name: 'X', purpose: 'Y' }, skillNames: [] })
+  assert.equal(noSend.ok, false)
+  assert.equal(((await worker.request('handler.set', { id: 'id-nope' })) as any).ok, false)
+  assert.equal(((await worker.request('handler.set', { id: 'id-b' })) as any).ok, true)
+  assert.deepEqual(host.data().storage, { handlerBot: 'id-b' })
+  const set: any = await worker.request('skills.read')
+  assert.equal(set.handler.chosen, 'id-b')
+  await worker.deactivate()
+  f.done()
+})

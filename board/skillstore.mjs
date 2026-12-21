@@ -1,0 +1,399 @@
+// Skills and templates on disk. This is the only file that writes anything, and only here:
+//   - <bot home>/skills/<name>        (add a skill: a copy; turn off: moved away)
+//   - <bot home>/skills-disabled/<name> (a turned-off skill, kept so it can be turned back on)
+//   - <templates folder>/<id>/template.json (your own templates)
+// Never touched: AGENTS.md, CLAUDE.md, bot.json, SOUL.md, MEMORY.md, memory/, .claude/, .agents/,
+// .orca/ and Orca's bot-linked-skills folder. Nothing is ever deleted: the only removal is cleaning
+// up the half-copied temporary folder of a copy that failed. No network, no process, no code run.
+import { copyFile, lstat, stat, mkdir, readdir, realpath, rename, rm, writeFile, open } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { randomUUID } from 'node:crypto'
+import { buildCreate } from './offer.mjs'
+import { BUILTIN_TEMPLATES } from './templates.mjs'
+
+export const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
+export const isName = (s) => typeof s === 'string' && NAME_RE.test(s) && !s.includes('..')
+export const LIMITS = { files: 500, bytes: 5 * 1024 * 1024, depth: 6 }
+const SKIP = new Set(['.git', 'node_modules'])
+const EXAMPLES = fileURLToPath(new URL('../templates/examples', import.meta.url))
+
+const refuse = (code, message) => Object.assign(new Error(code), { code, userMessage: message })
+const is = async (p, kind) => {
+  try {
+    const s = await lstat(p)
+    return kind === 'dir' ? s.isDirectory() : kind === 'link' ? s.isSymbolicLink() : s.isFile()
+  } catch {
+    return false
+  }
+}
+const isDirFollow = async (p) => {
+  try {
+    return (await stat(p)).isDirectory()
+  } catch {
+    return false
+  }
+}
+const real = async (p) => {
+  try {
+    return await realpath(p)
+  } catch {
+    return null
+  }
+}
+const inside = (child, root) => child === root || child.toLowerCase().startsWith(root.toLowerCase() + sep.toLowerCase())
+
+/** name and description from SKILL.md front matter; reads at most 8 KB; never fails. */
+export async function readMeta(dir, fallback) {
+  let text = ''
+  try {
+    const fh = await open(join(dir, 'SKILL.md'), 'r')
+    try {
+      const buf = Buffer.alloc(8192)
+      const { bytesRead } = await fh.read(buf, 0, 8192, 0)
+      text = buf.toString('utf8', 0, bytesRead)
+    } finally {
+      await fh.close()
+    }
+  } catch {
+    return { name: fallback, description: '', hasSkillFile: false }
+  }
+  const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)
+  const lines = m ? m[1].split(/\r?\n/) : []
+  const out = { name: fallback, description: '', hasSkillFile: true }
+  for (let i = 0; i < lines.length; i++) {
+    const kv = /^(name|description):\s*(.*)$/.exec(lines[i])
+    if (!kv) continue
+    let v = kv[2].trim()
+    if (/^[|>][+-]?$/.test(v)) {
+      const parts = []
+      while (i + 1 < lines.length && /^\s+\S/.test(lines[i + 1])) parts.push(lines[++i].trim())
+      v = parts.join(' ')
+    }
+    v = v.replace(/^["']|["']$/g, '')
+    if (kv[1] === 'description') out.description = v.slice(0, 300)
+  }
+  return out
+}
+
+// `listBots` is Orca's own `bot list` (id and name); `getHandler` is the bot you chose to receive create requests.
+export function createStore({ home = homedir(), examples = EXAMPLES, run = null, listBots = async () => [], getHandler = async () => null } = {}) {
+  const botsRoot = join(home, '.orca', 'bots')
+  const templatesRoot = join(home, '.orca', 'watchbuoy', 'templates')
+  const userRoots = { 'user-claude': join(home, '.claude', 'skills'), 'user-agents': join(home, '.agents', 'skills') }
+
+  async function subdirs(dir, { follow = false } = {}) {
+    let rows
+    try {
+      rows = await readdir(dir, { withFileTypes: true })
+    } catch {
+      return []
+    }
+    const out = []
+    for (const r of rows) {
+      if (!isName(r.name)) continue
+      if (r.isDirectory()) out.push(r.name)
+      else if (follow && r.isSymbolicLink() && (await isDirFollow(join(dir, r.name)))) out.push(r.name)
+    }
+    return out.sort((a, b) => a.localeCompare(b))
+  }
+
+  /** Every bot Orca lists whose home is found under <your home>/.orca/bots: the home is the folder whose
+   *  bot.json carries that bot's id. No names or ids are assumed. */
+  async function bots() {
+    const listed = await listBots()
+    const out = []
+    for (const folder of await subdirs(botsRoot)) {
+      const homeDir = join(botsRoot, folder)
+      let id = null
+      try {
+        const fh = await open(join(homeDir, 'bot.json'), 'r')
+        try {
+          const buf = Buffer.alloc(65536)
+          const { bytesRead } = await fh.read(buf, 0, 65536, 0)
+          const j = JSON.parse(buf.toString('utf8', 0, bytesRead))
+          if (j && typeof j.id === 'string') id = j.id
+        } finally {
+          await fh.close()
+        }
+      } catch {}
+      const hit = id === null ? null : listed.find((l) => l.id === id)
+      if (!hit) continue
+      const name = hit.name
+      const skillsDir = join(homeDir, 'skills')
+      let writable = false
+      let reason = ''
+      if (!(await is(skillsDir, 'dir'))) reason = 'This bot has no skills folder, so Orca does not load skills for it.'
+      else {
+        const target = await real(skillsDir)
+        const linked = []
+        for (const l of [join(homeDir, '.claude', 'skills'), join(homeDir, '.agents', 'skills')]) if ((await real(l)) === target) linked.push(l)
+        if (linked.length === 0) reason = 'Orca does not link this bot’s skills folder, so a change here would not reach the bot.'
+        else writable = true
+      }
+      out.push({ folder, id, name, homeDir, skillsDir, disabledDir: join(homeDir, 'skills-disabled'), writable, reason })
+    }
+    return out
+  }
+
+  async function listDir(dir, source, follow) {
+    const out = []
+    for (const n of await subdirs(dir, { follow })) {
+      const m = await readMeta(join(dir, n), n)
+      out.push({ name: n, description: m.description, hasSkillFile: m.hasSkillFile, source })
+    }
+    return out
+  }
+
+  /** Everything the Bots tab shows, in one read. Paths never leave the worker. */
+  async function readAll() {
+    const bs = await bots()
+    const botRows = []
+    const library = []
+    for (const b of bs) {
+      const on = await listDir(b.skillsDir, `bot:${b.folder}`, true)
+      const off = await listDir(b.disabledDir, `bot:${b.folder}`, true)
+      botRows.push({ folder: b.folder, name: b.name, writable: b.writable, reason: b.reason, on, off })
+      for (const s of on) library.push({ id: `bot:${b.folder}:${s.name}`, name: s.name, description: s.description, label: `Skill of ${b.name}` })
+    }
+    for (const [kind, dir] of Object.entries(userRoots)) {
+      for (const s of await listDir(dir, kind, true)) library.push({ id: `${kind}:${s.name}`, name: s.name, description: s.description, label: kind === 'user-claude' ? 'Your Claude skills' : 'Your agent skills' })
+    }
+    const templates = await readTemplates(library)
+    return { bots: botRows, library, templates, builtin: BUILTIN_TEMPLATES, templatesDir: 'your local templates folder' }
+  }
+
+  // ---- templates ----
+  const T_FIELDS = ['name', 'purpose', 'watches', 'does', 'reports']
+  async function readTemplateFolder(root, source) {
+    const out = []
+    for (const id of await subdirs(root)) {
+      let j
+      try {
+        const fh = await open(join(root, id, 'template.json'), 'r')
+        try {
+          const buf = Buffer.alloc(65536)
+          const { bytesRead } = await fh.read(buf, 0, 65536, 0)
+          j = JSON.parse(buf.toString('utf8', 0, bytesRead))
+        } finally {
+          await fh.close()
+        }
+      } catch {
+        continue
+      }
+      if (!j || typeof j !== 'object') continue
+      const t = { id: `${source}:${id}`, folder: id, source }
+      for (const f of T_FIELDS) t[f] = typeof j[f] === 'string' ? j[f].trim() : ''
+      if (!t.name || !t.purpose) continue
+      t.builtin = typeof j.template === 'string' && BUILTIN_TEMPLATES.some((b) => b.id === j.template) ? j.template : ''
+      t.skillNames = Array.isArray(j.skills) ? j.skills.filter(isName).slice(0, 40) : []
+      t.root = join(root, id)
+      out.push(t)
+    }
+    return out
+  }
+
+  async function readTemplates(library) {
+    const all = [...(await readTemplateFolder(examples, 'example')), ...(await readTemplateFolder(templatesRoot, 'mine'))]
+    const out = []
+    for (const t of all) {
+      const bundled = await subdirs(join(t.root, 'skills'))
+      const skills = []
+      for (const n of t.skillNames) {
+        let id = null
+        let description = ''
+        let label = ''
+        if (bundled.includes(n)) {
+          id = `template:${t.source}:${t.folder}:${n}`
+          description = (await readMeta(join(t.root, 'skills', n), n)).description
+          label = 'Bundled with this template'
+        } else {
+          const hit = library.find((l) => l.name === n)
+          if (hit) ({ id, description, label } = hit)
+        }
+        skills.push({ name: n, id, description, label: label || 'Not found on this computer' })
+      }
+      const { root, skillNames, ...pub } = t
+      out.push({ ...pub, skills })
+    }
+    return out
+  }
+
+  // ---- resolving ids to paths (the panel never sends a path) ----
+  async function templateRoot(source, folder) {
+    if (!isName(folder)) return null
+    if (source === 'example') return join(examples, folder)
+    if (source === 'mine') return join(templatesRoot, folder)
+    return null
+  }
+
+  /** library id -> { dir, name } with the real path checked to sit inside an allowed skills folder. */
+  async function resolveSource(id) {
+    if (typeof id !== 'string' || id.length > 200) throw refuse('bad_source', 'That skill could not be found.')
+    const p = id.split(':')
+    let dir
+    let name
+    const allowed = []
+    if ((p[0] === 'user-claude' || p[0] === 'user-agents') && p.length === 2) {
+      name = p[1]
+      dir = join(userRoots[p[0]], name)
+    } else if (p[0] === 'bot' && p.length === 3 && isName(p[1])) {
+      name = p[2]
+      dir = join(botsRoot, p[1], 'skills', name)
+    } else if (p[0] === 'template' && p.length === 4 && isName(p[2])) {
+      name = p[3]
+      const root = await templateRoot(p[1], p[2])
+      if (!root) throw refuse('bad_source', 'That skill could not be found.')
+      dir = join(root, 'skills', name)
+    } else throw refuse('bad_source', 'That skill could not be found.')
+    if (!isName(name)) throw refuse('bad_name', 'That skill name is not allowed.')
+    // A linked skill may point anywhere inside the user skill folders or another bot's skills; nothing else.
+    for (const r of [...Object.values(userRoots), examples, templatesRoot]) allowed.push(await real(r))
+    for (const b of await subdirs(botsRoot)) allowed.push(await real(join(botsRoot, b, 'skills')))
+    const rp = await real(dir)
+    if (!rp || !allowed.some((a) => a && inside(rp, a))) throw refuse('outside', 'That skill is outside the folders Watchbuoy may read.')
+    if (!(await is(rp, 'dir'))) throw refuse('bad_source', 'That skill is not a folder.')
+    if (!(await is(join(rp, 'SKILL.md'), 'file'))) throw refuse('no_skill_file', `${name} has no SKILL.md, so it is not a skill.`)
+    return { dir: rp, name }
+  }
+
+  async function botByFolder(folder) {
+    if (!isName(folder)) throw refuse('bad_bot', 'That bot could not be found.')
+    const b = (await bots()).find((x) => x.folder === folder)
+    if (!b) throw refuse('bad_bot', 'That bot could not be found.')
+    if (!b.writable) throw refuse('read_only', b.reason)
+    const root = await real(botsRoot)
+    for (const d of [b.homeDir, b.skillsDir]) {
+      const r = await real(d)
+      if (!r || !root || !inside(r, root)) throw refuse('outside', 'That bot’s folder is outside the bots folder.')
+    }
+    return b
+  }
+
+  /** Counts a skill folder: refuses links, odd files and anything too large. */
+  async function measure(dir, depth = 0, acc = { files: 0, bytes: 0 }) {
+    if (depth > LIMITS.depth) throw refuse('too_big', 'That skill folder is nested too deeply.')
+    for (const e of await readdir(dir, { withFileTypes: true })) {
+      if (SKIP.has(e.name)) continue
+      const p = join(dir, e.name)
+      if (e.isSymbolicLink()) throw refuse('has_link', `That skill contains a link (${e.name}), so it was not copied.`)
+      if (e.isDirectory()) await measure(p, depth + 1, acc)
+      else if (e.isFile()) {
+        acc.files += 1
+        acc.bytes += (await lstat(p)).size
+        if (acc.files > LIMITS.files || acc.bytes > LIMITS.bytes) throw refuse('too_big', 'That skill is too large to copy here (over 500 files or 5 MB).')
+      } else throw refuse('bad_file', `That skill contains something that is not a plain file (${e.name}).`)
+    }
+    return acc
+  }
+  async function copyTree(src, dest) {
+    await mkdir(dest)
+    for (const e of await readdir(src, { withFileTypes: true })) {
+      if (SKIP.has(e.name)) continue
+      if (e.isDirectory()) await copyTree(join(src, e.name), join(dest, e.name))
+      else if (e.isFile()) await copyFile(join(src, e.name), join(dest, e.name))
+    }
+  }
+
+  async function addOne(b, source) {
+    const src = await resolveSource(source)
+    const dest = join(b.skillsDir, src.name)
+    if ((await is(dest, 'dir')) || (await is(dest, 'link'))) return { name: src.name, status: 'skipped', note: 'already on' }
+    if ((await is(join(b.disabledDir, src.name), 'dir')) || (await is(join(b.disabledDir, src.name), 'link'))) return { name: src.name, status: 'skipped', note: 'is turned off; turn it on instead' }
+    const size = await measure(src.dir)
+    return { name: src.name, status: 'ready', note: `${size.files} files, ${Math.ceil(size.bytes / 1024)} KB`, src, dest }
+  }
+
+  /** Builds a confirmable plan; nothing is written. `exec` runs only after the panel confirms the token. */
+  async function plan(input) {
+    if (!input || typeof input !== 'object') throw refuse('bad_input', 'Nothing to do.')
+    const kind = input.kind
+    if (kind === 'skill.add' || kind === 'template.apply') {
+      const sources = kind === 'skill.add' ? [input.source] : input.sources
+      if (!Array.isArray(sources) || sources.length === 0 || sources.length > 40) throw refuse('bad_input', 'Choose at least one skill.')
+      const b = await botByFolder(input.bot)
+      const rows = []
+      for (const s of sources) rows.push(await addOne(b, s))
+      const todo = rows.filter((r) => r.status === 'ready')
+      if (todo.length === 0) throw refuse('nothing', 'Nothing to add: ' + rows.map((r) => `${r.name} ${r.note}`).join('; ') + '.')
+      return {
+        summary: [`Copy into ${b.name}’s skills folder:`, ...rows.map((r) => (r.status === 'ready' ? `  + ${r.name} (${r.note})` : `  = ${r.name}: ${r.note}, skipped`)), 'Copies only. Nothing in the original is changed.'],
+        exec: async () => {
+          const done = []
+          for (const r of todo) {
+            if ((await is(r.dest, 'dir')) || (await is(r.dest, 'link'))) throw refuse('exists', `${r.name} appeared meanwhile; nothing more was copied.`)
+            await mkdir(b.disabledDir, { recursive: true })
+            const tmp = join(b.disabledDir, `.tmp-${randomUUID().slice(0, 8)}`)
+            try {
+              await copyTree(r.src.dir, tmp)
+              await rename(tmp, r.dest)
+              done.push(r.name)
+            } catch (e) {
+              await rm(tmp, { recursive: true, force: true }).catch(() => {})
+              throw Object.assign(refuse('copy_failed', `Copying ${r.name} failed${done.length ? ` (already copied: ${done.join(', ')})` : ''}.`), { cause: e })
+            }
+          }
+          return `Added ${done.join(', ')} to ${b.name}.`
+        }
+      }
+    }
+    if (kind === 'skill.remove' || kind === 'skill.enable') {
+      const b = await botByFolder(input.bot)
+      if (!isName(input.skill)) throw refuse('bad_name', 'That skill name is not allowed.')
+      const from = join(kind === 'skill.remove' ? b.skillsDir : b.disabledDir, input.skill)
+      const to = join(kind === 'skill.remove' ? b.disabledDir : b.skillsDir, input.skill)
+      if (!((await is(from, 'dir')) || (await is(from, 'link')))) throw refuse('missing', `${input.skill} is not ${kind === 'skill.remove' ? 'on' : 'turned off'} for ${b.name}.`)
+      if ((await is(to, 'dir')) || (await is(to, 'link'))) throw refuse('exists', `${input.skill} is already in the other folder; Watchbuoy will not overwrite it.`)
+      const verb = kind === 'skill.remove' ? 'Turn off' : 'Turn on'
+      return {
+        summary: [`${verb} ${input.skill} for ${b.name}:`, kind === 'skill.remove' ? `  move skills/${input.skill} to skills-disabled/${input.skill}` : `  move skills-disabled/${input.skill} to skills/${input.skill}`, 'Moved, never deleted. You can reverse it here.'],
+        exec: async () => {
+          if ((await is(to, 'dir')) || (await is(to, 'link'))) throw refuse('exists', 'The target appeared meanwhile; nothing was moved.')
+          await mkdir(b.disabledDir, { recursive: true })
+          await rename(from, to)
+          return `${input.skill} is now ${kind === 'skill.remove' ? 'off' : 'on'} for ${b.name}.`
+        }
+      }
+    }
+    if (kind === 'template.save') {
+      const v = buildCreate(input.form, BUILTIN_TEMPLATES.map((t) => t.id))
+      if (!v.ok) throw refuse('bad_form', v.message)
+      const id = String(v.values.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
+      if (!isName(id)) throw refuse('bad_form', 'Give the template a name with letters or numbers.')
+      const skills = Array.isArray(input.skillNames) ? input.skillNames.filter(isName).slice(0, 40) : []
+      const dir = join(templatesRoot, id)
+      if (await is(dir, 'dir')) throw refuse('exists', `You already have a template called ${id}; Watchbuoy will not overwrite it.`)
+      const json = { name: v.values.name, purpose: v.values.purpose, watches: v.values.watches, does: v.values.does, reports: v.values.reports, template: v.values.template, skills }
+      return {
+        summary: [`Save your template “${v.values.name}”:`, `  a new file template.json in your local templates folder (${id}), with ${skills.length} skill name(s).`, 'It stays on this computer, outside Git.'],
+        exec: async () => {
+          await mkdir(dir, { recursive: true })
+          await writeFile(join(dir, 'template.json'), JSON.stringify(json, null, 2) + '\n', { flag: 'wx' })
+          return `Saved the template “${v.values.name}”.`
+        }
+      }
+    }
+    if (kind === 'template.send') {
+      const v = buildCreate(input.form, BUILTIN_TEMPLATES.map((t) => t.id))
+      if (!v.ok) throw refuse('bad_form', v.message)
+      const handler = await getHandler()
+      if (!handler) throw refuse('no_handler', 'Choose which bot handles create requests first.')
+      const skills = Array.isArray(input.skillNames) ? input.skillNames.filter(isName).slice(0, 40) : []
+      const body = `Your owner asked Watchbuoy to have a new bot proposed. Run exactly this command in your chat, changing nothing, then tell your owner to press Create bot on the card Orca shows:\n\n${v.command}\n\n${skills.length ? `Do not copy any skill files yourself: after the bot exists, your owner adds these skills in Watchbuoy (Bots tab, Skills): ${skills.join(', ')}.` : 'No skills are to be added.'}`
+      const argv = ['orchestration', 'send', '--to', `bot:${handler.name}`, '--type', 'handoff', '--subject', `Create a bot: ${v.values.name}`, '--body', body]
+      return {
+        summary: [`Send a handoff to ${handler.name} asking it to propose this bot:`, `  ${v.command}`, 'Nothing is created until you press Create bot on the card Orca shows in its chat.'],
+        exec: async () => {
+          if (!run) throw refuse('cli_missing', 'The Orca command line is not available here.')
+          await run(argv)
+          return `Sent to ${handler.name}. Press Create bot on the card it shows, then add the skills here.`
+        }
+      }
+    }
+    throw refuse('bad_input', 'That action is not supported.')
+  }
+
+  return { bots, readAll, plan, resolveSource, measure, paths: { botsRoot, templatesRoot } }
+}
+

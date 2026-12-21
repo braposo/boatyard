@@ -4,6 +4,7 @@
 import { checkup, CHECKUP_DAYS } from './checkup.mjs'
 import { LIMITS } from './offer.mjs'
 import { TEMPLATES, isTemplateLink } from './templates.mjs'
+import { createSection, skillsSection } from './skillsui.js'
 
 const DAY_MS = 86400000
 const el = (tag, cls, text) => {
@@ -196,6 +197,21 @@ function templatesSection({ openExternal }) {
 /** `draft` holds the form text between redraws (Refresh, switching views); memory only. */
 export function botsView({ data, now, request, openExternal, onOpen, draft = {} }) {
   const wrap = el('div', 'bots')
-  wrap.append(checkupSection({ data, now, onOpen }), designSection({ request, draft }), templatesSection({ openExternal }))
+  // Skills and templates are read from disk and Orca on demand, once per draw of this tab (and after each confirmed change).
+  const dyn = el('div', 'bots-dyn')
+  const load = () => {
+    dyn.replaceChildren(el('p', 'lane-empty', 'Reading skills and templates…'))
+    return Promise.resolve()
+      .then(() => request('skills.read'))
+      .then(
+        (skills) => {
+          if (!skills || skills.ok !== true || !Array.isArray(skills.bots) || !Array.isArray(skills.library) || !Array.isArray(skills.templates) || !Array.isArray(skills.builtin) || !skills.handler || !Array.isArray(skills.handler.choices)) return dyn.replaceChildren(el('p', 'form-status error', (skills && skills.message) || 'Skills and templates could not be read.'))
+          dyn.replaceChildren(createSection({ request, skills, draft, reload: load }), skillsSection({ request, skills, reload: load }))
+        },
+        () => dyn.replaceChildren(el('p', 'form-status error', 'Skills and templates could not be read.'))
+      )
+  }
+  load()
+  wrap.append(checkupSection({ data, now, onOpen }), dyn, designSection({ request, draft }), templatesSection({ openExternal }))
   return wrap
 }

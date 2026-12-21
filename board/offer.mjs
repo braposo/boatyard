@@ -40,3 +40,43 @@ export function buildOffer(form) {
   const message = `Please propose a new bot to me. Run exactly this command and nothing else, then tell me to accept or decline the offer card in Orca:\n\n${command}`
   return { ok: true, argv, command, message }
 }
+
+// ---- Create from a template ----
+// Same checks, more fields. name and purpose are required; the rest may be empty. `template` must
+// be one of Orca's built-in ids (see BUILTIN_TEMPLATES) or empty.
+const OPTIONAL = { watches: 200, does: 200, reports: 200 }
+export const CREATE_LIMITS = { name: LIMITS.name, purpose: LIMITS.purpose, ...OPTIONAL }
+const BUILTIN_ID = /^[a-z][a-z-]{0,39}$/
+
+export function buildCreate(form, builtinIds = null) {
+  if (!form || typeof form !== 'object') return refuse('name', 'empty', 'Fill in the form first.')
+  const values = {}
+  for (const f of ['name', 'purpose']) {
+    const r = check(f, form[f])
+    if (!r.ok) return r
+    values[f] = r.value
+  }
+  for (const [f, max] of Object.entries(OPTIONAL)) {
+    const raw = form[f]
+    if (raw === undefined || raw === null || (typeof raw === 'string' && raw.trim() === '')) {
+      values[f] = ''
+      continue
+    }
+    if (typeof raw !== 'string') return refuse(f, 'bad_chars', `${f} must be text.`)
+    const v = raw.trim()
+    if (v.length > max) return refuse(f, 'too_long', `${f} is too long (${v.length} of ${max} characters).`)
+    if (v.startsWith('-') || BAD_TEXT.test(v)) return refuse(f, 'bad_chars', `${f} cannot start with a dash or contain quotes, $, backticks, backslashes, shell symbols or line breaks.`)
+    values[f] = v
+  }
+  const t = form.template
+  if (t === undefined || t === null || t === '') values.template = ''
+  else if (typeof t !== 'string' || !BUILTIN_ID.test(t) || (builtinIds && !builtinIds.includes(t))) return refuse('template', 'bad_template', 'That is not one of Orca’s built-in templates.')
+  else values.template = t
+  const argv = ['bot', 'create', '--offer', '--name', values.name, '--purpose', values.purpose]
+  if (values.template) argv.push('--template', values.template)
+  if (values.watches) argv.push('--watches', values.watches)
+  if (values.does) argv.push('--does', values.does)
+  if (values.reports) argv.push('--reports', values.reports)
+  const command = `orca ${argv.map(quote).join(' ')}`
+  return { ok: true, values, argv, command }
+}

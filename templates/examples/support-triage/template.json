@@ -1,0 +1,9 @@
+{
+  "name": "Support triage",
+  "template": "support",
+  "purpose": "Sorts incoming support requests and drafts calm, accurate replies for you to approve.",
+  "watches": "New support requests",
+  "does": "Labels each request, drafts a reply and flags anything urgent",
+  "reports": "Reports to you; never sends a reply without your approval",
+  "skills": ["support-reply-tone", "not-installed-example"]
+}

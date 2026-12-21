@@ -1,0 +1,9 @@
+{
+  "name": "Docs keeper",
+  "template": "docs-upkeep",
+  "purpose": "Keeps the project documentation accurate and easy to read as the code changes.",
+  "watches": "Changes that touch behaviour described in the docs",
+  "does": "Proposes small documentation fixes with the reason for each",
+  "reports": "Reports to you with a short list of proposed edits",
+  "skills": ["docs-style-check"]
+}

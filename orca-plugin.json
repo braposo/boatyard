@@ -3,12 +3,24 @@
   "execution": "trusted-worker",
   "id": "watchbuoy",
   "name": "Watchbuoy",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "license": "MIT",
-  "description": "Read-only board of every bot's open and recently finished items, an archive of older ones, provider usage, and a Bots tab with a per-bot checkup, a bot design form and a short template list. Local reads only; no bot is ever created by the plugin.",
-  "engines": { "orca": ">=1.4.291" },
+  "description": "Read-only board of every bot's open and recently finished items, an archive of older ones, provider usage, and a Bots tab with a per-bot checkup, a bot design form, templates with skill toggles and a Skills section per bot. Local files only; nothing is written without your confirm.",
+  "engines": {
+    "orca": ">=1.4.291"
+  },
   "pluginApi": 1,
-  "capabilities": [{ "kind": "workspace:read" }, { "kind": "workspace:write" }],
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "workspace:write"
+    },
+    {
+      "kind": "storage:own"
+    }
+  ],
   "main": "worker.mjs",
   "contributes": {
     "panels": [
@@ -24,7 +36,9 @@
       {
         "id": "wide-board",
         "title": "Watchbuoy board",
-        "extensions": [".watchbuoy.json"],
+        "extensions": [
+          ".watchbuoy.json"
+        ],
         "entry": "editor.html",
         "priority": "default",
         "frame": "isolated"
