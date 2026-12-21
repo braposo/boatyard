@@ -3,9 +3,9 @@
   "execution": "trusted-worker",
   "id": "watchbuoy",
   "name": "Watchbuoy",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "license": "MIT",
-  "description": "Read-only board of every bot's open and recently finished items, an archive of older ones, provider usage with a short trend, and a Bots tab with a per-bot checkup, a bot design form, templates with skill toggles and a Skills section per bot. Local files only; nothing is written without your confirm.",
+  "description": "Read-only board of every bot's items, an archive, provider usage, a Bots tab, and a live Workers view of running agents. A status bar count and desktop alerts tell you when something needs you. Local only; nothing is written without your confirm.",
   "engines": {
     "orca": ">=1.4.291"
   },
@@ -19,6 +19,15 @@
     },
     {
       "kind": "storage:own"
+    },
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "terminal:read"
+    },
+    {
+      "kind": "notifications:show"
     }
   ],
   "main": "worker.mjs",
@@ -42,6 +51,32 @@
         "entry": "editor.html",
         "priority": "default",
         "frame": "isolated"
+      }
+    ],
+    "events": [
+      {
+        "on": "agent.status.changed"
+      },
+      {
+        "on": "workspace.created"
+      },
+      {
+        "on": "workspace.removed"
+      }
+    ],
+    "commands": [
+      {
+        "id": "open",
+        "title": "Open Watchbuoy"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "needs-you",
+        "text": "Needs you",
+        "icon": "bell",
+        "tooltip": "Items that need you. Click to open Watchbuoy.",
+        "command": "open"
       }
     ]
   }

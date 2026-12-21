@@ -3,7 +3,9 @@ import { mount } from './render.js'
 // content is ignored and never edited; the board always shows the live read.
 if (typeof orca !== 'undefined' && orca.document) orca.document.onDidChange(() => {})
 // `orca` is the frame global; its plugin bridge reaches this plugin's own worker. A pull request
-// link opens only on a click, through the host's own consent flow.
+// link opens only on a click, through the host's own consent flow. `board.changed` is the worker
+// saying Orca's events moved something; the board then re-reads once.
 mount(document.getElementById('root'), (name, input) => orca.plugin.request(name, input), {
-  openExternal: (url) => orca.shell.openExternal(url)
+  openExternal: (url) => orca.shell.openExternal(url),
+  subscribe: (event, handler) => orca.plugin.on(event, handler)
 })

@@ -1,4 +1,5 @@
 import { botsView } from './bots.js'
+import { createWorkersView } from './workersview.js'
 // Finished items stay in the Done lane for this many days after Orca's completion time (`closedAt`);
 // older ones move to the Archive list. The one place to change it.
 export const DONE_DAYS = 3
@@ -491,6 +492,22 @@ function detailView(d, { openExternal, onNote, onShow, findItem, openItem }) {
   return sec
 }
 
+/** True while a text field in the page has focus: an event refresh must not redraw under someone typing. */
+function typing(root) {
+  const a = typeof document !== 'undefined' ? document.activeElement : null
+  return Boolean(a && root.contains(a) && /^(input|textarea|select)$/i.test(a.tagName))
+}
+/** What had focus before an event refresh redraws the board: a card title or a lane tab, found again by id. */
+function focusMark(root) {
+  const a = typeof document !== 'undefined' ? document.activeElement : null
+  if (!a || !root.contains(a)) return null
+  return a.dataset && a.dataset.uid ? { uid: a.dataset.uid } : a.id ? { id: a.id } : null
+}
+function restoreFocus(root, mark) {
+  const n = mark.uid ? [...root.querySelectorAll('.title-btn')].find((b) => b.dataset.uid === mark.uid) : root.querySelector(`#${CSS.escape(mark.id)}`)
+  if (n && typeof n.focus === 'function') n.focus()
+}
+
 const withTimeout = (p, ms) =>
   new Promise((resolve, reject) => {
     const t = setTimeout(() => reject(Object.assign(new Error('timeout'), { timedOut: true })), ms)
@@ -498,10 +515,10 @@ const withTimeout = (p, ms) =>
   })
 
 /** `request()` resolves with the worker's `board.read` answer; nothing else supplies data. */
-export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
+export function mount(root, request, { timeoutMs = 30000, openExternal, subscribe } = {}) {
   root.classList.add('wb')
   let active = 'planned'
-  let view = 'board' // board | archive | bots
+  let view = 'board' // board | archive | bots | workers
   let busy = false
   let detail = null // { item, phase: loading | ok | error, data?, message?, note? } while one item is open
   let state = { phase: 'loading' } // loading | ok | error
@@ -521,12 +538,13 @@ export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
   views.setAttribute('role', 'group')
   views.setAttribute('aria-label', 'View')
   const viewButtons = {}
-  for (const [id, label] of [['board', 'Board'], ['archive', 'Archive'], ['bots', 'Bots']]) {
+  for (const [id, label] of [['board', 'Board'], ['archive', 'Archive'], ['bots', 'Bots'], ['workers', 'Workers']]) {
     const b = el('button', 'view', label)
     b.type = 'button'
     b.addEventListener('click', () => {
       view = id
       if (state.phase === 'ok') draw()
+      if (id === 'workers') workersView.load()
     })
     viewButtons[id] = b
     views.append(b)
@@ -545,7 +563,9 @@ export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
   back.hidden = true
   const detailBox = el('div', 'detail-wrap')
   detailBox.hidden = true
-  root.append(head, back, message, usage, tabs, board, archive, botsBox, detailBox)
+  const workersView = createWorkersView({ request, timeoutMs })
+  workersView.node.hidden = true
+  root.append(head, back, message, usage, tabs, board, archive, botsBox, workersView.node, detailBox)
 
   function showMessage(text, tone, retry) {
     message.replaceChildren(el('p', tone, text))
@@ -596,11 +616,11 @@ export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
   if (typeof document.addEventListener === 'function') document.addEventListener('keydown', (e) => e.key === 'Escape' && detail && closeItem())
 
   function drawDetail() {
-    tabs.hidden = board.hidden = archive.hidden = botsBox.hidden = usage.hidden = views.hidden = true
+    tabs.hidden = board.hidden = archive.hidden = botsBox.hidden = usage.hidden = views.hidden = workersView.node.hidden = true
     notice.hidden = true
     message.hidden = true
     back.hidden = false
-    back.textContent = detail.prev ? `← Back to #${detail.prev.item.number}` : `← Back to ${view === 'archive' ? 'Archive' : view === 'bots' ? 'Bots' : 'Board'}`
+    back.textContent = detail.prev ? `← Back to #${detail.prev.item.number}` : `← Back to ${view === 'archive' ? 'Archive' : view === 'bots' ? 'Bots' : view === 'workers' ? 'Workers' : 'Board'}`
     detailBox.hidden = false
     const { item, phase } = detail
     if (phase === 'loading') return void detailBox.replaceChildren(el('p', 'info', `Reading item #${item.number}…`))
@@ -640,7 +660,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
     archive.replaceChildren()
     botsBox.replaceChildren()
     usage.replaceChildren()
-    tabs.hidden = board.hidden = archive.hidden = botsBox.hidden = usage.hidden = true
+    tabs.hidden = board.hidden = archive.hidden = botsBox.hidden = usage.hidden = workersView.node.hidden = true
     views.hidden = state.phase !== 'ok'
     for (const id of Object.keys(viewButtons)) viewButtons[id].setAttribute('aria-pressed', String(view === id))
     notice.hidden = true
@@ -658,6 +678,10 @@ export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
     const recent = data.finished.filter((i) => i.closedAt >= cutoff)
     const older = data.finished.filter((i) => i.closedAt < cutoff)
     fresh.textContent = `Updated ${clock(data.fetchedAt)} · ${data.items.length} open · ${data.bots} ${data.bots === 1 ? 'bot' : 'bots'}`
+    if (view === 'workers') {
+      workersView.node.hidden = false
+      return
+    }
     const warnings = []
     if (data.truncated) warnings.push(`Showing the first ${data.items.length} open items; more exist.`)
     if (data.finishedTruncated) warnings.push(`Showing the newest ${data.finished.length} finished items; older ones exist.`)
@@ -738,11 +762,16 @@ export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
     select(active)
   }
 
-  async function load() {
+  // `silent` is an event-driven refresh: no loading state, no flicker, and it never redraws over
+  // something you are using (an open item, the Bots forms, a text field). A failure keeps what is shown.
+  async function load({ silent = false } = {}) {
     if (busy) return
+    silent = silent && state.phase === 'ok'
     busy = true
-    if (state.phase !== 'ok') state = { phase: 'loading' }
-    draw()
+    if (!silent) {
+      if (state.phase !== 'ok') state = { phase: 'loading' }
+      draw()
+    }
     try {
       const answer = await withTimeout(Promise.resolve().then(() => request('board.read')), timeoutMs)
       state =
@@ -750,6 +779,10 @@ export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
           ? { phase: 'ok', data: answer }
           : { phase: 'error', at: Date.now(), message: (answer && typeof answer.message === 'string' && answer.message) || 'The board could not be read.' }
     } catch (e) {
+      if (silent) {
+        busy = false
+        return
+      }
       state = {
         phase: 'error',
         at: Date.now(),
@@ -757,8 +790,15 @@ export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
       }
     }
     busy = false
+    if (silent && (state.phase !== 'ok' || detail || view === 'bots' || typing(root))) {
+      // Keep the new data for the next draw, but leave the screen alone.
+      if (state.phase === 'ok') fresh.textContent = `Updated ${clock(state.data.fetchedAt)} · ${state.data.items.length} open · ${state.data.bots} ${state.data.bots === 1 ? 'bot' : 'bots'}`
+      return
+    }
     try {
+      const keep = silent ? focusMark(root) : null
       draw()
+      if (keep) restoreFocus(root, keep)
     } catch {
       // A render failure must never leave the screen on Reading with Refresh disabled.
       state = { phase: 'error', at: Date.now(), message: 'The board could not be shown. Try again.' }
@@ -766,6 +806,16 @@ export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
     }
   }
 
-  refresh.addEventListener('click', load)
+  refresh.addEventListener('click', () => {
+    load()
+    if (view === 'workers') workersView.load()
+  })
+  // Orca's events reach the worker, which re-reads (at most every 5 seconds) and tells us.
+  if (typeof subscribe === 'function') {
+    subscribe('board.changed', () => {
+      load({ silent: true })
+      if (view === 'workers' && !detail) workersView.load()
+    })
+  }
   load()
 }

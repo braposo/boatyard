@@ -1,7 +1,9 @@
 // Watchbuoy worker: read-only handlers, a pure form check (offer.build), and click-only actions: show a workspace,
 // and (each only after an explicit confirm) copy or move a skill inside a bot's skills folders, save a template.
 // or save a template. The only thing stored is which bot you chose to handle create requests.
-// Nothing is logged or polled; each call comes from an open panel or editor.
+// Nothing is logged or polled. Reads come from an open panel or editor, or from Orca's own events
+// (agent status, workspace created or removed), at most once every 5 seconds, to keep the status bar
+// count and the "needs you" alerts current. Alerts and the Workers preview stay on this computer.
 import { pathKey } from './board/normalize.mjs'
 import { readBoard, readItem, runCli } from './board/read.mjs'
 import { normalizeBots } from './board/normalize.mjs'
@@ -10,6 +12,7 @@ import { randomUUID } from 'node:crypto'
 import { buildOffer, buildCreate } from './board/offer.mjs'
 import { BUILTIN_TEMPLATES } from './board/templates.mjs'
 import { HISTORY_KEY, addSnapshot, analyzeUsage, sanitize, toStored } from './board/history.mjs'
+import { OUTPUT_LINES, buildWorkers, cleanOutput, createAgentAlerts, createThrottle, diffNeedsYou, needsYouNotice, readAgents, statusBarState } from './board/live.mjs'
 
 const MESSAGES = {
   cli_missing: 'The Orca command line was not found on this computer.',
@@ -26,7 +29,9 @@ const HANDLER_KEY = 'handlerBot'
 const TOKEN_MS = 5 * 60 * 1000
 const FAIL = { cli_missing: MESSAGES.cli_missing, timeout: 'The Orca command line timed out.' }
 
-export function createActivate({ read = readBoard, readOne = readItem, now = () => Date.now(), run = runCli, home, examples } = {}) {
+const KEY_RE = /^[A-Za-z0-9._-]{1,80}$/
+
+export function createActivate({ read = readBoard, readOne = readItem, now = () => Date.now(), run = runCli, home, examples, agents = readAgents, timers } = {}) {
   return function activate(orca) {
     let inflight = null
     let last = null // { at, result } held in memory only, to absorb repeated clicks
@@ -65,7 +70,9 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       }
     }
 
-    orca.panels.handle('board.read', () => {
+    // One shared read for the panel and for the event-driven refresh below. A result newer than
+    // MIN_GAP_MS is reused, so an event and the panel it wakes cost one read.
+    function readCached() {
       if (inflight) return inflight
       if (last && now() - last.at < MIN_GAP_MS) return last.result
       inflight = (async () => {
@@ -82,11 +89,142 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
           result = { ok: false, scope, fetchedAt: now(), code, message: MESSAGES[code] }
         }
         last = { at: now(), result }
+        if (result.ok) await afterRead(result).catch(() => {})
         return result
       })().finally(() => {
         inflight = null
       })
       return inflight
+    }
+    orca.panels.handle('board.read', () => readCached())
+
+    // ---- Live: status bar count, "needs you" alerts, event-driven refresh (all memory only) ----
+    let needsYou = null // the items in Needs you at the last read; null until the first read
+    let barKey = null
+    const alerts = createAgentAlerts({ notify: (n) => notify(n) })
+    async function notify(n) {
+      if (!n) return
+      try {
+        await orca.host.call('notifications.show', { title: n.title, body: n.body })
+      } catch {
+        // Notifications are a courtesy; a refusal or a closed window is not an error to report.
+      }
+    }
+    async function afterRead(result) {
+      const { next, added } = diffNeedsYou(needsYou, result.items)
+      const first = needsYou === null
+      needsYou = next
+      const s = statusBarState(next.size)
+      const key = JSON.stringify(s)
+      if (key !== barKey) {
+        barKey = key
+        try {
+          await orca.host.call('statusBar.update', { id: 'needs-you', ...s, visible: true })
+        } catch {
+          barKey = null
+        }
+      }
+      if (!first) void notify(needsYouNotice(added))
+    }
+    const refresher = createThrottle({
+      now,
+      ...(timers ?? {}),
+      task: async () => {
+        await readCached()
+        // The open panels re-read through board.read, which answers from the read just made.
+        orca.panels.post('board.changed', { at: now() })
+      }
+    })
+    for (const name of ['workspace.created', 'workspace.removed']) orca.events.on(name, () => refresher.request())
+    orca.events.on('agent.status.changed', (p) => {
+      alerts.onEvent(p)
+      refresher.request()
+    })
+    // The first look: sets the baseline silently (no alert for what already waits) and the count.
+    ;(async () => {
+      try {
+        const r = await agents(orca.host)
+        alerts.seed([...r.agentsByWorkspace.values()].flat())
+      } catch {}
+      alerts.ready()
+    })()
+    refresher.request()
+    orca.commands.register('open', async () => {
+      try {
+        const list = JSON.parse(await run(['plugin', 'list', '--json']))
+        const me = list.result.plugins.find((p) => p && p.name === 'Watchbuoy' && p.status === 'running' && typeof p.pluginKey === 'string' && KEY_RE.test(p.pluginKey))
+        if (!me) return 'Watchbuoy could not find itself in Orca.'
+        await run(['plugin', 'open', me.pluginKey, '--panel', 'board'])
+        return 'Opened Watchbuoy.'
+      } catch {
+        return 'Orca could not open Watchbuoy.'
+      }
+    })
+
+    // ---- Workers: running agents across workspaces. Terminal ids never leave the worker. ----
+    let keys = new Map() // opaque row key -> terminal id, from the last workers.read
+    const keyOf = new Map() // terminal id -> its key, so a key stays the same while the agent is listed
+    let keySeq = 0
+    let workersLast = null
+    let workersInflight = null
+    orca.panels.handle('workers.read', () => {
+      if (workersInflight) return workersInflight
+      if (workersLast && now() - workersLast.at < MIN_GAP_MS) return workersLast.result
+      workersInflight = (async () => {
+        let result
+        try {
+          const r = await agents(orca.host)
+          const fresh = new Map()
+          const built = buildWorkers({
+            workspaces: r.workspaces,
+            agentsByWorkspace: r.agentsByWorkspace,
+            board: last && last.result && last.result.ok ? last.result : null,
+            now: now(),
+            makeKey: (terminalId) => {
+              let k = keyOf.get(terminalId)
+              if (!k) {
+                keySeq += 1
+                k = `w${keySeq.toString(36)}`
+                keyOf.set(terminalId, k)
+              }
+              fresh.set(k, terminalId)
+              return k
+            }
+          })
+          keys = fresh
+          for (const id of [...keyOf.keys()]) if (!fresh.has(keyOf.get(id))) keyOf.delete(id)
+          result = { ok: true, fetchedAt: now(), workers: built.rows, finished: built.finished, truncated: built.truncated || r.truncated, skipped: r.skipped }
+        } catch (e) {
+          orca.log(`workers.read failed: ${e && typeof e.code === 'string' ? e.code : 'error'}`)
+          result = { ok: false, fetchedAt: now(), message: 'The running agents could not be read.' }
+        }
+        workersLast = { at: now(), result }
+        return result
+      })().finally(() => {
+        workersInflight = null
+      })
+      return workersInflight
+    })
+    // Output preview: only on an explicit click, only the last lines, never stored or logged.
+    orca.panels.handle('workers.output', async (input) => {
+      const id = input && typeof input === 'object' && typeof input.key === 'string' ? keys.get(input.key) : null
+      if (!id) return { ok: false, message: 'That agent is not listed any more. Refresh the list.' }
+      try {
+        const r = await orca.host.call('terminal.read', { terminalId: id, maxLines: OUTPUT_LINES * 2 })
+        return { ok: true, lines: cleanOutput(r && r.lines) }
+      } catch {
+        return { ok: false, message: 'Orca could not read that terminal.' }
+      }
+    })
+    orca.panels.handle('workers.focus', async (input) => {
+      const id = input && typeof input === 'object' && typeof input.key === 'string' ? keys.get(input.key) : null
+      if (!id) return { ok: false, message: 'That agent is not listed any more. Refresh the list.' }
+      try {
+        const r = await orca.host.call('terminal.focus', { terminalId: id })
+        return r && r.focused === false ? { ok: false, message: 'Orca could not move to that terminal.' } : { ok: true }
+      } catch {
+        return { ok: false, message: 'Orca could not move to that terminal.' }
+      }
     })
 
     // A worker's workspace is offered only when workspace.list has a real workspace at that exact

@@ -85,13 +85,13 @@ test('the worker answers offer.build, starts no process and stores nothing', asy
   await worker.deactivate()
 })
 
-test('the Bots switch sits next to Board and Archive and shows the three sections', async () => {
+test('the Bots switch sits next to Board, Archive and Workers and shows the three sections', async () => {
   const answer = { ok: true, scope: {}, fetchedAt: NOW, items: data.items, finished: [], finishedKnown: true, usage: [], usageKnown: true, bots: 2, botNames: data.botNames, skippedBots: 0, hidden: 0, finishedHidden: 0, truncated: false, finishedTruncated: false, workersRead: 0, workersTotal: 0, countsMatch: true, finishedMatch: null }
   const root = new N('div')
   mount(root as any, async () => answer, { openExternal: async () => ({}) })
   await settle()
   const switches = root.all((n) => n.tag === 'button' && n.className.includes('view'))
-  assert.deepEqual(switches.map((b) => b.textContent), ['Board', 'Archive', 'Bots'])
+  assert.deepEqual(switches.map((b) => b.textContent), ['Board', 'Archive', 'Bots', 'Workers'])
   switches[2].fire('click')
   const heads = root.all((n) => n.className === 'section-head').map((n) => n.textContent)
   assert.ok(['Checkup', 'Design a bot', 'Templates'].every((h) => heads.includes(h)), heads.join('|'))
