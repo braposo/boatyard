@@ -1,4 +1,4 @@
 {
-  "note": "Inert synthetic sample. Watchbuoy ignores this content and always draws its built-in demo board.",
+  "note": "Inert placeholder. Watchbuoy ignores this content; opening any .watchbuoy.json file shows the live read-only board.",
   "synthetic": true
 }
