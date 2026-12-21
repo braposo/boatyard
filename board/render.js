@@ -124,8 +124,39 @@ function meter(label, name, w) {
   return cell
 }
 
+/** Small bars for one window's recent readings (latest per hour or day; a gap is a stub), then the pace
+ *  and a plain estimate. With too little data it says so; it never guesses. */
+function trendBlock(name, label, t, perDay) {
+  const box = el('div', 'trend')
+  const readings = t && Array.isArray(t.bars) ? t.bars : []
+  const real = readings.filter((b) => b !== null).length
+  const spark = el('div', 'spark')
+  if (real >= 2) {
+    spark.setAttribute('role', 'img')
+    spark.setAttribute('aria-label', `${name} ${label.toLowerCase()} used, ${t.label.toLowerCase()}: ${readings.map((b) => (b === null ? 'no reading' : `${b}%`)).join(', ')}`)
+    for (const b of readings) {
+      const bar = el('span', b === null ? 'spark-bar spark-gap' : 'spark-bar')
+      bar.style.setProperty('--h', String(b === null ? 0 : Math.max(2, b)))
+      spark.append(bar)
+    }
+  }
+  const text = el('p', 'trend-text')
+  let line = 'Not enough data yet.'
+  if (t && t.verdict === 'full') line = t.resetsAt ? `Used up. Resets ${when(t.resetsAt)}.` : 'Used up.'
+  else if (t && t.verdict === 'steady') line = 'Barely moving this window.'
+  else if (t && (t.verdict === 'runs-out' || t.verdict === 'lasts')) {
+    const rate = perDay ? t.pace * 24 : t.pace
+    const pace = `About ${rate < 1 ? 'under 1' : Math.round(rate)}% ${perDay ? 'a day' : 'an hour'}.`
+    line = t.verdict === 'runs-out' ? `${pace} At this pace it runs out around ${when(t.runsOutAt)}, before it resets ${when(t.resetsAt)}.` : `${pace} At this pace it lasts until it resets.`
+  }
+  text.textContent = line
+  if (real >= 2) box.append(el('p', 'trend-label', t.label), spark)
+  box.append(text)
+  return box
+}
+
 /** A strip with one block per provider Orca reports; not tied to any item. */
-function usageSection(usage) {
+function usageSection(usage, trend = []) {
   const sec = el('section', 'usage')
   sec.setAttribute('aria-labelledby', 'usage-head')
   const h = el('h2', 'section-head', 'Usage')
@@ -139,6 +170,11 @@ function usageSection(usage) {
     if (u.session) meters.append(meter('Session', u.provider, u.session))
     if (u.weekly) meters.append(meter('Weekly', u.provider, u.weekly))
     li.append(meters)
+    const tr = Array.isArray(trend) ? trend.find((x) => x && x.provider === u.provider) : null
+    const trends = el('div', 'trends')
+    if (u.session) trends.append(trendBlock(u.provider, 'Session', tr ? tr.session : null, false))
+    if (u.weekly) trends.append(trendBlock(u.provider, 'Weekly', tr ? tr.weekly : null, true))
+    li.append(trends)
     list.append(li)
   }
   sec.append(list)
@@ -637,7 +673,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal } = {}) {
       notice.hidden = false
     }
     if (data.usage.length) {
-      usage.replaceChildren(usageSection(data.usage))
+      usage.replaceChildren(usageSection(data.usage, data.usageTrend))
       usage.hidden = false
     }
     if (view === 'bots') {

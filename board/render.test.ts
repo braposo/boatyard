@@ -273,3 +273,31 @@ test('the detail names who wrote what, sets owner entries apart, groups by day a
   assert.ok(root.textContent.includes('Synthetic wait note'))
   await worker.deactivate()
 })
+
+test('usage shows a trend per provider: an estimate when the readings support it, "not enough data yet" otherwise', async () => {
+  const now = Date.now()
+  const H = 3600000
+  const rows = Array.from({ length: 7 }, (_, i) => ({ t: now - 3600000 + i * 600000 - 1000, s: 20 + i * 2, sr: now + 6 * H, w: 10, wr: now + 2 * DAY }))
+  rows.unshift({ t: now - 3 * H, s: 90, sr: now - H, w: null, wr: null } as any) // an earlier window: a bar, not part of the pace
+  const usage = [
+    { provider: 'claude', session: { usedPercent: 33, resetsAt: now + 6 * H }, weekly: { usedPercent: 10, resetsAt: now + 2 * DAY } },
+    { provider: 'codex', session: { usedPercent: 5, resetsAt: now + 3 * H }, weekly: null }
+  ]
+  const board = { items: [], bots: 1, skippedBots: 0, pageCount: 1, truncated: false, countsMatch: true, usage, usageKnown: true, finished: [], finishedKnown: true, workersRead: 0, workersTotal: 0 }
+  const host = mockHost({ storage: { usageHistory: { v: 1, providers: { claude: rows } } } })
+  const worker = await mountWorker({ default: createActivate({ read: async () => board }) }, { host })
+  const root = new Node_('div')
+  mount(root as any, () => worker.request('board.read'))
+  await settle()
+  const rowsEl = all(root, (n) => n.className === 'usage-row')
+  assert.equal(rowsEl.length, 2)
+  const claude = rowsEl[0].textContent
+  assert.ok(claude.includes('At this pace it runs out around') && claude.includes('About 12% an hour'), claude)
+  assert.ok(claude.includes('Not enough data yet.')) // the weekly window has only an hour of readings
+  const codex = rowsEl[1].textContent
+  assert.ok(codex.includes('Not enough data yet.'), codex)
+  assert.ok(!codex.includes('runs out'))
+  const sparks = all(root, (n) => n.attrs.role === 'img')
+  assert.ok(sparks.length === 1 && sparks.every((s) => /used/.test(s.attrs['aria-label'])))
+  await worker.deactivate()
+})

@@ -9,6 +9,7 @@ import { createStore } from './board/skillstore.mjs'
 import { randomUUID } from 'node:crypto'
 import { buildOffer, buildCreate } from './board/offer.mjs'
 import { BUILTIN_TEMPLATES } from './board/templates.mjs'
+import { HISTORY_KEY, addSnapshot, analyzeUsage, sanitize, toStored } from './board/history.mjs'
 
 const MESSAGES = {
   cli_missing: 'The Orca command line was not found on this computer.',
@@ -48,6 +49,22 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     const store = createStore({ home, examples, listBots, getHandler: async () => (await handlerState()).chosen })
     const pending = new Map() // token -> { exec, at }; one use, memory only, five minutes
 
+    // Usage history: each board read that has usage records one snapshot per provider in the plugin's
+    // own storage (14 days kept) and returns the trend. A storage failure only leaves the trend out.
+    async function usageTrend(usage, at) {
+      try {
+        let raw = null
+        try {
+          raw = await orca.storage.get(HISTORY_KEY)
+        } catch {}
+        const history = addSnapshot(sanitize(raw), usage, at)
+        await orca.storage.set(HISTORY_KEY, toStored(history))
+        return analyzeUsage(history, usage, at)
+      } catch {
+        return null
+      }
+    }
+
     orca.panels.handle('board.read', () => {
       if (inflight) return inflight
       if (last && now() - last.at < MIN_GAP_MS) return last.result
@@ -56,6 +73,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
         try {
           const board = await read()
           result = { ok: true, scope, fetchedAt: now(), ...board }
+          if (Array.isArray(board.usage) && board.usage.length) result.usageTrend = await usageTrend(board.usage, result.fetchedAt)
           known = new Set([...board.items, ...board.finished].map((i) => i.id))
         } catch (e) {
           const code = e && Object.hasOwn(MESSAGES, e.code) ? e.code : 'cli_failed'
