@@ -1,0 +1,16 @@
+# Watchbuoy feature map
+
+Do Launch and Doctor from [the skill](../SKILL.md) first. Each file says how to reach the feature, what correct looks like, how to check it, what proof to save, and whether the check changes anything.
+
+| Feature | File | Changes anything? |
+| --- | --- | --- |
+| Board | [board.md](board.md) | No. Stores one usage reading in the plugin's own storage. |
+| Item detail | [item-detail.md](item-detail.md) | No |
+| Needs you alert and answering | [needs-you.md](needs-you.md) | No. Answering is never tried. |
+| Bots tab | [bots-tab.md](bots-tab.md) | No, unless you press a write button |
+| Bot skills | [bot-skills.md](bot-skills.md) | Yes after Confirm. Throwaway bots only. |
+| Template picker | [templates.md](templates.md) | No, unless you press Save as my template or Add chosen skills |
+| Workers tab | [workers-tab.md](workers-tab.md) | No |
+| Worker and bot controls | [controls.md](controls.md) | Yes. Throwaway workers only. |
+| Usage history | [usage-history.md](usage-history.md) | No beyond the Board read |
+| Live refresh | [live-refresh.md](live-refresh.md) | No |
