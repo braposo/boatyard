@@ -185,11 +185,25 @@ test('the request text carries one exact create command for the chosen bot and s
   f.done()
 })
 
+test('a template saved under the old name is still listed and its skill can be added, and is left where it is', async () => {
+  const f = fixture()
+  const dir = join(f.home, '.orca', 'watchbuoy', 'templates', 'kept-one')
+  mkdirSync(join(dir, 'skills', 'kept-skill'), { recursive: true })
+  writeFileSync(join(dir, 'template.json'), JSON.stringify({ name: 'Kept one', purpose: 'Saved before the rename.', skills: ['kept-skill'] }))
+  writeFileSync(join(dir, 'skills', 'kept-skill', 'SKILL.md'), '---\nname: kept-skill\ndescription: Invented.\n---\n')
+  const all: any = await f.store.readAll()
+  const found = all.templates.find((x: any) => x.name === 'Kept one')
+  assert.equal(found.source, 'mine')
+  assert.ok((await f.store.resolveSource(found.skills[0].id)).dir.endsWith('kept-skill'))
+  assert.ok(readFileSync(join(dir, 'template.json'), 'utf8').includes('Kept one'))
+  f.done()
+})
+
 test('save writes only a new template.json in the local templates folder and never overwrites', async () => {
   const f = fixture()
   const form = { name: 'My Helper', purpose: 'Does an invented job.', template: '', watches: '', does: '', reports: '' }
   await run(f.store, { kind: 'template.save', form, skillNames: ['user-skill', '../bad'] })
-  const file = join(f.home, '.orca', 'watchbuoy', 'templates', 'my-helper', 'template.json')
+  const file = join(f.home, '.orca', 'boatyard', 'templates', 'my-helper', 'template.json')
   const saved = JSON.parse(readFileSync(file, 'utf8'))
   assert.equal(saved.name, 'My Helper')
   assert.deepEqual(saved.skills, ['user-skill'])

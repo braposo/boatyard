@@ -87,7 +87,7 @@ test('needs you notice and status bar text', () => {
   assert.deepEqual(needsYouNotice([{ number: 3, title: 'Review the plan', bot: 'Alpha' }]), { title: 'Needs you', body: 'Alpha: Review the plan' })
   const many = needsYouNotice([{ number: 1, title: 'One', bot: 'A' }, { number: 2, title: 'Two', bot: 'B' }])!
   assert.equal(many.title, '2 items need you')
-  assert.deepEqual(statusBarState(0), { text: 'Needs you 0', icon: 'bell', tone: 'neutral', tooltip: 'Nothing needs you. Click to open Watchbuoy.' })
+  assert.deepEqual(statusBarState(0), { text: 'Needs you 0', icon: 'bell', tone: 'neutral', tooltip: 'Nothing needs you. Click to open Boatyard.' })
   assert.equal(statusBarState(2).text, 'Needs you 2')
   assert.equal(statusBarState(2).tone, 'warning')
 })

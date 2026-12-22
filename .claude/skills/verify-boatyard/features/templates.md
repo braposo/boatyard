@@ -1,6 +1,6 @@
 # Template picker
 
-Pick a template or design a bot, see the exact create command, and get the request text. Watchbuoy never creates a bot.
+Pick a template or design a bot, see the exact create command, and get the request text. Boatyard never creates a bot.
 
 ## Sub-features
 

@@ -1,4 +1,4 @@
-// Per-bot health from the open items Watchbuoy already read. Pure, read-only, no new data.
+// Per-bot health from the open items Boatyard already read. Pure, read-only, no new data.
 export const CHECKUP_DAYS = 3
 const DAY_MS = 86400000
 

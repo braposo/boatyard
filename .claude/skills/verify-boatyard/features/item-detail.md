@@ -1,6 +1,6 @@
 # Item detail
 
-One item opened inside Watchbuoy: summary, facts and activity timeline.
+One item opened inside Boatyard: summary, facts and activity timeline.
 
 ## Sub-features
 

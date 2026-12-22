@@ -1,4 +1,4 @@
-# Watchbuoy feature map
+# Boatyard feature map
 
 Do Launch and Doctor from [the skill](../SKILL.md) first. Each file says how to reach the feature, what correct looks like, how to check it, what proof to save, and whether the check changes anything.
 

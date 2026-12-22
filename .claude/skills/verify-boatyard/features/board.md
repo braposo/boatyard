@@ -10,7 +10,7 @@ Every bot's open items in five lanes, plus items finished in the last 3 days.
 
 ## How to get to it (user POV)
 
-Open Watchbuoy. Board is the first tab. Archive is the second.
+Open Boatyard. Board is the first tab. Archive is the second.
 
 ## Driving it with panel.py and plugin shot
 

@@ -1,4 +1,4 @@
-// Watchbuoy worker: read-only handlers, a pure form check (offer.build), and click-only actions: show a workspace
+// Boatyard worker: read-only handlers, a pure form check (offer.build), and click-only actions: show a workspace
 // or a bot's chat, keep a supervised worker open, and (each only after an explicit confirm) stop a worker, close a
 // finished terminal, copy or move a skill inside a bot's skills folders, or save a template. The only thing stored is which bot you chose to handle create requests.
 // Nothing is logged or polled. Reads come from an open panel or editor, or from Orca's own events
@@ -154,12 +154,12 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     orca.commands.register('open', async () => {
       try {
         const list = JSON.parse(await run(['plugin', 'list', '--json']))
-        const me = list.result.plugins.find((p) => p && p.name === 'Watchbuoy' && p.status === 'running' && typeof p.pluginKey === 'string' && KEY_RE.test(p.pluginKey))
-        if (!me) return 'Watchbuoy could not find itself in Orca.'
+        const me = list.result.plugins.find((p) => p && p.name === 'Boatyard' && p.status === 'running' && typeof p.pluginKey === 'string' && KEY_RE.test(p.pluginKey))
+        if (!me) return 'Boatyard could not find itself in Orca.'
         await run(['plugin', 'open', me.pluginKey, '--panel', 'board'])
-        return 'Opened Watchbuoy.'
+        return 'Opened Boatyard.'
       } catch {
-        return 'Orca could not open Watchbuoy.'
+        return 'Orca could not open Boatyard.'
       }
     })
 

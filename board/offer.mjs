@@ -1,6 +1,6 @@
 // Builds the one fixed `orca bot create --offer` command from the Design a bot form. Pure: it
 // never runs anything. `orca bot create --offer` works only from inside a bot's chat ("Run this
-// from a bot's chat"), so Watchbuoy shows the exact command for you to give a bot, and Orca still
+// from a bot's chat"), so Boatyard shows the exact command for you to give a bot, and Orca still
 // asks you to accept the offer. Values are checked here and passed as separate arguments; they
 // are never joined into a shell string except for the display text, which only quotes what is safe.
 export const LIMITS = { name: 40, purpose: 200, audience: 80, never: 200 }

@@ -82,8 +82,8 @@ export function needsYouNotice(added) {
 
 export function statusBarState(count) {
   return count > 0
-    ? { text: `Needs you ${count}`, icon: 'bell', tone: 'warning', tooltip: `${count} ${count === 1 ? 'item needs' : 'items need'} you. Click to open Watchbuoy.` }
-    : { text: 'Needs you 0', icon: 'bell', tone: 'neutral', tooltip: 'Nothing needs you. Click to open Watchbuoy.' }
+    ? { text: `Needs you ${count}`, icon: 'bell', tone: 'warning', tooltip: `${count} ${count === 1 ? 'item needs' : 'items need'} you. Click to open Boatyard.` }
+    : { text: 'Needs you 0', icon: 'bell', tone: 'neutral', tooltip: 'Nothing needs you. Click to open Boatyard.' }
 }
 
 const NEEDS_PERSON = new Set(['blocked', 'waiting'])

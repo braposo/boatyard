@@ -80,7 +80,9 @@ export async function readMeta(dir, fallback) {
 // `listBots` is Orca's own `bot list` (id and name); `getHandler` is the bot you chose to receive create requests.
 export function createStore({ home = homedir(), examples = EXAMPLES, listBots = async () => [], getHandler = async () => null } = {}) {
   const botsRoot = join(home, '.orca', 'bots')
-  const templatesRoot = join(home, '.orca', 'watchbuoy', 'templates')
+  const templatesRoot = join(home, '.orca', 'boatyard', 'templates')
+  // Where templates were saved while the plugin was called Watchbuoy: still read, never written or moved.
+  const oldTemplatesRoot = join(home, '.orca', 'watchbuoy', 'templates')
   const userRoots = { 'user-claude': join(home, '.claude', 'skills'), 'user-agents': join(home, '.agents', 'skills') }
 
   async function subdirs(dir, { follow = false } = {}) {
@@ -195,7 +197,9 @@ export function createStore({ home = homedir(), examples = EXAMPLES, listBots = 
   }
 
   async function readTemplates(library) {
-    const all = [...(await readTemplateFolder(examples, 'example')), ...(await readTemplateFolder(templatesRoot, 'mine'))]
+    const mine = await readTemplateFolder(templatesRoot, 'mine')
+    const old = (await readTemplateFolder(oldTemplatesRoot, 'old')).filter((o) => !mine.some((m) => m.folder === o.folder))
+    const all = [...(await readTemplateFolder(examples, 'example')), ...mine, ...old]
     const out = []
     for (const t of all) {
       const bundled = await subdirs(join(t.root, 'skills'))
@@ -215,7 +219,8 @@ export function createStore({ home = homedir(), examples = EXAMPLES, listBots = 
         skills.push({ name: n, id, description, label: label || 'Not found on this computer' })
       }
       const { root, skillNames, ...pub } = t
-      out.push({ ...pub, skills })
+      // A template saved under the old name is still one of yours.
+      out.push({ ...pub, source: t.source === 'old' ? 'mine' : t.source, skills })
     }
     return out
   }
@@ -225,6 +230,7 @@ export function createStore({ home = homedir(), examples = EXAMPLES, listBots = 
     if (!isName(folder)) return null
     if (source === 'example') return join(examples, folder)
     if (source === 'mine') return join(templatesRoot, folder)
+    if (source === 'old') return join(oldTemplatesRoot, folder)
     return null
   }
 
@@ -249,10 +255,10 @@ export function createStore({ home = homedir(), examples = EXAMPLES, listBots = 
     } else throw refuse('bad_source', 'That skill could not be found.')
     if (!isName(name)) throw refuse('bad_name', 'That skill name is not allowed.')
     // A linked skill may point anywhere inside the user skill folders or another bot's skills; nothing else.
-    for (const r of [...Object.values(userRoots), examples, templatesRoot]) allowed.push(await real(r))
+    for (const r of [...Object.values(userRoots), examples, templatesRoot, oldTemplatesRoot]) allowed.push(await real(r))
     for (const b of await subdirs(botsRoot)) allowed.push(await real(join(botsRoot, b, 'skills')))
     const rp = await real(dir)
-    if (!rp || !allowed.some((a) => a && inside(rp, a))) throw refuse('outside', 'That skill is outside the folders Watchbuoy may read.')
+    if (!rp || !allowed.some((a) => a && inside(rp, a))) throw refuse('outside', 'That skill is outside the folders Boatyard may read.')
     if (!(await is(rp, 'dir'))) throw refuse('bad_source', 'That skill is not a folder.')
     if (!(await is(join(rp, 'SKILL.md'), 'file'))) throw refuse('no_skill_file', `${name} has no SKILL.md, so it is not a skill.`)
     return { dir: rp, name }
@@ -344,7 +350,7 @@ export function createStore({ home = homedir(), examples = EXAMPLES, listBots = 
       const from = join(kind === 'skill.remove' ? b.skillsDir : b.disabledDir, input.skill)
       const to = join(kind === 'skill.remove' ? b.disabledDir : b.skillsDir, input.skill)
       if (!((await is(from, 'dir')) || (await is(from, 'link')))) throw refuse('missing', `${input.skill} is not ${kind === 'skill.remove' ? 'on' : 'turned off'} for ${b.name}.`)
-      if ((await is(to, 'dir')) || (await is(to, 'link'))) throw refuse('exists', `${input.skill} is already in the other folder; Watchbuoy will not overwrite it.`)
+      if ((await is(to, 'dir')) || (await is(to, 'link'))) throw refuse('exists', `${input.skill} is already in the other folder; Boatyard will not overwrite it.`)
       const verb = kind === 'skill.remove' ? 'Turn off' : 'Turn on'
       return {
         summary: [`${verb} ${input.skill} for ${b.name}:`, kind === 'skill.remove' ? `  move skills/${input.skill} to skills-disabled/${input.skill}` : `  move skills-disabled/${input.skill} to skills/${input.skill}`, 'Moved, never deleted. You can reverse it here.'],
@@ -363,7 +369,7 @@ export function createStore({ home = homedir(), examples = EXAMPLES, listBots = 
       if (!isName(id)) throw refuse('bad_form', 'Give the template a name with letters or numbers.')
       const skills = Array.isArray(input.skillNames) ? input.skillNames.filter(isName).slice(0, 40) : []
       const dir = join(templatesRoot, id)
-      if (await is(dir, 'dir')) throw refuse('exists', `You already have a template called ${id}; Watchbuoy will not overwrite it.`)
+      if (await is(dir, 'dir')) throw refuse('exists', `You already have a template called ${id}; Boatyard will not overwrite it.`)
       const json = { name: v.values.name, purpose: v.values.purpose, watches: v.values.watches, does: v.values.does, reports: v.values.reports, template: v.values.template, skills }
       return {
         summary: [`Save your template “${v.values.name}”:`, `  a new file template.json in your local templates folder (${id}), with ${skills.length} skill name(s).`, 'It stays on this computer, outside Git.'],
@@ -385,7 +391,7 @@ export function createStore({ home = homedir(), examples = EXAMPLES, listBots = 
     const handler = await getHandler()
     if (!handler) throw refuse('no_handler', 'Choose which bot handles create requests first.')
     const skills = Array.isArray(input.skillNames) ? input.skillNames.filter(isName).slice(0, 40) : []
-    const text = `Please propose a new bot to me. Run exactly this command in this chat, changing nothing, then tell me to press Create bot on the card Orca shows:\n\n${v.command}\n\n${skills.length ? `Do not copy any skill files yourself: after the bot exists I add these skills in Watchbuoy (Bots tab, Skills): ${skills.join(', ')}.` : 'No skills are to be added.'}`
+    const text = `Please propose a new bot to me. Run exactly this command in this chat, changing nothing, then tell me to press Create bot on the card Orca shows:\n\n${v.command}\n\n${skills.length ? `Do not copy any skill files yourself: after the bot exists I add these skills in Boatyard (Bots tab, Skills): ${skills.join(', ')}.` : 'No skills are to be added.'}`
     return { handler: handler.name, text }
   }
 

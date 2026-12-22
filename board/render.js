@@ -787,7 +787,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       state = {
         phase: 'error',
         at: Date.now(),
-        message: e && e.timedOut ? 'Reading the board took too long. Try again.' : 'Watchbuoy could not reach its reader. It may need approval before it can run.'
+        message: e && e.timedOut ? 'Reading the board took too long. Try again.' : 'Boatyard could not reach its reader. It may need approval before it can run.'
       }
     }
     busy = false

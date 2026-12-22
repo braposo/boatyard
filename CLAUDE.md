@@ -1,4 +1,4 @@
-# Watchbuoy
+# Boatyard
 
 Run these from the repo root. There is no package.json or install step.
 

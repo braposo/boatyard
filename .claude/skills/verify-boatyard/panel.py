@@ -1,4 +1,4 @@
-"""Read or click the Watchbuoy sidebar panel through `orca computer` element actions.
+"""Read or click the Boatyard sidebar panel through `orca computer` element actions.
 
 usage: python -I panel.py front                 is Orca in front, with no input since the run started? (exit 0 yes, 3 no)
        python -I panel.py find <text>           print tree lines that contain <text>

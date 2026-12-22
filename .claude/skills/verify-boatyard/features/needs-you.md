@@ -1,6 +1,6 @@
 # Needs you alert and answering
 
-A status bar count and a desktop notification when an item starts to need you. Watchbuoy cannot answer.
+A status bar count and a desktop notification when an item starts to need you. Boatyard cannot answer.
 
 ## Sub-features
 

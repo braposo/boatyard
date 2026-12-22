@@ -1,18 +1,20 @@
 ---
-name: verify-watchbuoy
-description: "Prove a Watchbuoy feature on the real running Orca plugin: open the sidebar panel, click through it, capture screenshots and Orca's own records. Use before claiming a panel, worker or bot feature works."
+name: verify-boatyard
+description: "Prove a Boatyard feature on the real running Orca plugin: open the sidebar panel, click through it, capture screenshots and Orca's own records. Use before claiming a panel, worker or bot feature works."
 ---
 
-# Verify Watchbuoy
+# Verify Boatyard
 
-Watchbuoy is an Orca plugin with an HTML sidebar panel, a wide board editor and a worker. It reads real bots, items, workers and terminals, and some buttons change them. Read **Safety** before you click anything.
+Boatyard was called Watchbuoy and keeps the plugin id `watchbuoy`, so every `orca plugin` command names `local.watchbuoy`.
+
+Boatyard is an Orca plugin with an HTML sidebar panel, a wide board editor and a worker. It reads real bots, items, workers and terminals, and some buttons change them. Read **Safety** before you click anything.
 
 Feature by feature steps are in [features/README.md](features/README.md).
 
 ## Safety
 
 - Stop, Close, Keep open and skill changes are only tried on throwaway workers and bots that you started for this check.
-- Answering a Needs you question is never tried on a real item. Watchbuoy cannot answer items at all, so do not answer one in Orca to make a check pass.
+- Answering a Needs you question is never tried on a real item. Boatyard cannot answer items at all, so do not answer one in Orca to make a check pass.
 - Do not press Show output, Focus or Open chat on a real row. Output and chats are private.
 - Proof is saved outside Git. Screenshots show private item titles and chat names.
 - Never commit item titles, chat text, email addresses, account details or personal paths.
@@ -48,10 +50,10 @@ Healthy: status running, no log errors, `result.ok` is true, and the shot report
 Click the sidebar panel with element clicks through `orca computer`, using [panel.py](panel.py).
 
 ```
-python -I .claude/skills/verify-watchbuoy/panel.py front
-python -I .claude/skills/verify-watchbuoy/panel.py find "button Stop"
-python -I .claude/skills/verify-watchbuoy/panel.py click "Workers"
-python -I .claude/skills/verify-watchbuoy/panel.py click "Stop <name>" "<model>" "<folder>" "<name>"   # only inside that row
+python -I .claude/skills/verify-boatyard/panel.py front
+python -I .claude/skills/verify-boatyard/panel.py find "button Stop"
+python -I .claude/skills/verify-boatyard/panel.py click "Workers"
+python -I .claude/skills/verify-boatyard/panel.py click "Stop <name>" "<model>" "<folder>" "<name>"   # only inside that row
 ```
 
 Rules:
@@ -73,14 +75,14 @@ Rules:
 | --- | --- |
 | `orca plugin shot --act` on the sidebar panel | Refused: the panel is HTML. |
 | `orca computer` coordinate clicks | Refused in the background on Windows: they need the real mouse. |
-| `orca plugin shot --editor <file.watchbuoy.json> --act` on the wide board | Clicks land, but only while Orca is minimised, and the editor reloads on every call. The tab and any confirm box are gone before the next call, so you cannot read a confirm box and then press Confirm. Do not use it for Stop or Close. |
+| `orca plugin shot --editor <file.boatyard.json> --act` on the wide board | Clicks land, but only while Orca is minimised, and the editor reloads on every call. The tab and any confirm box are gone before the next call, so you cannot read a confirm box and then press Confirm. Do not use it for Stop or Close. |
 | `orca plugin dev request` | Calls the real worker handlers. Good for read checks and refusals, but it clicks nothing and is not panel proof. |
 
 A page rendered outside Orca with made up data is not the real app. Label it as an extra if you make one.
 
 ## Evidence
 
-Write to a folder outside Git, for example `~/orca-watchbuoy-evidence/<task>/`. For each check save:
+Write to a folder outside Git, for example `~/orca-boatyard-evidence/<task>/`. For each check save:
 
 1. A panel screenshot before the action and after it.
 2. The click lines `panel.py` printed, with their times.
