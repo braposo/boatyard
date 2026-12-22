@@ -51,13 +51,19 @@ Click the sidebar panel with element clicks through `orca computer`, using [pane
 python -I .claude/skills/verify-watchbuoy/panel.py front
 python -I .claude/skills/verify-watchbuoy/panel.py find "button Stop"
 python -I .claude/skills/verify-watchbuoy/panel.py click "Workers"
+python -I .claude/skills/verify-watchbuoy/panel.py click "Stop <name>" "<model>" "<folder>" "<name>"   # only inside that row
 ```
 
 Rules:
 
-- **Foreground condition.** Click only while Orca is already the front window. Orca reports these clicks as foreground delivery. `click` checks the front window right before it clicks and does nothing otherwise. If another app is in front, wait, and ask the owner if it stays there. Never raise Orca, never use `--restore-window`, never move the pointer.
+- **Foreground condition.** Click only while Orca is already the front window. `click` checks the front window right before it clicks and does nothing otherwise. If another app is in front, wait, and ask the owner if it stays there. Raise Orca only when the owner says you may. Never move the pointer.
+- **Stop when someone is back.** `panel.state()` returns the front window, the time of the last mouse or keyboard input and the idle seconds. Set `PANEL_INPUT_TICK` to that input time before a run and every later click refuses once anyone types or moves the mouse.
+- **A press can do nothing and still report ok.** Seen on Keep open, Stop and Close: up to three presses had no effect, or Orca answered `Invoke failed`, before one worked. The likely cause is the panel redrawing between the read and the press, which is not confirmed. After every click, check for its effect (the confirm box, or `worker-show`). Before pressing again, repeat your safety checks.
+- **Press Refresh if a row or button is missing.** Twice the Workers tab did not offer a new Close or Stop button for about 30 to 40 seconds until Refresh was pressed.
+- Words after the name limit the click to one row card holding all of them. Use this for every row button.
+- `find` searches the whole Orca window, chat text included. Search for `button <name>`, and do not save other matching lines.
 - Buttons are clicked by their full accessible name, which includes the worker's name, such as `Stop <name>`, `Confirm stopping <name>`, `Close the terminal of <name>`, `Confirm closing <name>` and `Keep <name> open`. `click` refuses when zero or several elements match.
-- The accessibility tree can be empty of web content on the first reads. Read it again. The Windows foreground check in `panel.py` needs PowerShell and has only been run on Windows.
+- The accessibility tree can be empty of web content on the first reads. Read it again. The front window and input checks in `panel.py` use Windows calls and have only been run on Windows.
 - Take screenshots with `orca plugin shot`, never a full window capture.
 - Put the panel back on the Board tab when you finish: `panel.py click "Board"`.
 
@@ -85,7 +91,7 @@ A screenshot alone does not prove a change. Read the result back from Orca.
 
 ## Status of this skill
 
-Proven on the real app: Launch, Doctor, the read checks, a Workers tab click on the sidebar and on the wide board. The Keep open, Stop and Close steps have not been run through the panel yet.
+Proven on the real app: Launch, Doctor, the read checks, tab clicks on the sidebar, a Workers tab click on the wide board, and Keep open, Close and Stop on throwaway workers through the sidebar panel. Not run: the other clicks in the feature map.
 
 ## Cleanup
 

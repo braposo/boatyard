@@ -26,11 +26,19 @@ A worker that belongs to no bot shows as **Supervised worker**, not by its title
 2. Exactly one panel row may carry the name you are about to click (`Supervised worker`, its model and your scratch folder). `panel.py click` refuses when two buttons share a name. Stop if you cannot tie the row to your dispatch id.
 3. `worker-show --dispatch <id> --json` and a shot: the before proof.
 
-Then, by name, where `<name>` is the row's name:
+The confirm box says only the row's name, `Stop "Supervised worker"?`, with no dispatch or terminal id, and the panel is given no id. So the tie is by counting, repeated with the box open:
 
-- Keep open: `click "Keep <name> open"`. Correct: the row shows Kept open, and `worker-show` or `worker-list` says the terminal is `retained`.
-- Stop: `click "Stop <name>"`, read the box with `find "<name>"`, check the text names your title, then `click "Confirm stopping <name>"`. Correct: the flash says Stopped, the row moves to Finished, and `worker-show` says stopped.
-- Close: on the finished row, `click "Close the terminal of <name>"`, read the box, then `click "Confirm closing <name>"`. Correct: the row says Terminal closed and the terminal state is `released`.
+- exactly one dispatch in your scratch folder is not released, and it is yours;
+- exactly one `workers.read` row has that folder, your throwaway's model and the action.
+
+If either count is not one, or the box is not inside that row, press `Cancel, keep <name>` and stop.
+
+Then, by name, where `<name>` is the row's name, adding the model, folder and name after each click so it stays inside that row:
+
+- Keep open: `click "Keep <name> open"`. Correct: `worker-show` says the terminal is `retained` at once and still `retained` after the worker finishes, and the row shows Kept open.
+- Stop: `click "Stop <name>"`, wait for `button Confirm stopping <name>`, read the box, count again, then click it. Correct: the panel says Stopped, the row leaves Running, and `worker-show` says stopped and released.
+- Close: on the finished row, `click "Close the terminal of <name>"`, wait for `button Confirm closing <name>`, read the box, count again, then click it. Correct: `worker-show` says the terminal is `released`.
+- After each action, compare `worker-list` with a copy from before it: no other worker may have changed.
 
 - Proof: shots before, at the confirm box and after, and `worker-show` before and after.
 - Changes anything: yes. Throwaway workers only. Open workspace and Open chat only change what Orca shows.
@@ -38,5 +46,6 @@ Then, by name, where `<name>` is the row's name:
 ## Gotchas
 
 - Click only the row you tied to your throwaway. The list also holds your own session.
+- See SKILL.md: a press can report ok and do nothing, and a new button can need Refresh.
 - Orca releases a finished worker's terminal at once unless it was kept open. Press Keep open while it still runs, and give the task enough time, for example `sleep 600`, so a busy foreground window does not cost you the run.
 - A confirm token works once and expires after 5 minutes.
