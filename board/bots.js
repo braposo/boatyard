@@ -38,13 +38,21 @@ function pill(text, tone) {
 }
 
 /** One bot: health on top, skills below, both in the same card. */
-function botCard({ r, now, onOpen, skillsNode }) {
+function botCard({ r, now, onOpen, onChat, chatError, skillsNode }) {
   const li = el('li', 'bot-card')
   const head = el('div', 'bot-card-head')
   const name = el('h3', 'checkup-name')
   name.append(botDot(r.bot), el('span', 'bot-card-name', r.bot))
-  head.append(name, el('span', 'count', `${r.open} open`))
-  li.append(head)
+  const chatNote = el('p', `form-status chat-status${chatError ? ' error' : ''}`, chatError)
+  chatNote.setAttribute('role', 'status')
+  const chat = el('button', 'btn btn-quiet', 'Open chat')
+  chat.type = 'button'
+  chat.setAttribute('aria-label', `Open chat with ${r.bot}`)
+  chat.addEventListener('click', () => onChat(r.bot, chat))
+  const side = el('div', 'bot-card-side')
+  side.append(el('span', 'count', `${r.open} open`), chat)
+  head.append(name, side)
+  li.append(head, chatNote)
   const line = el('div', 'bot-pills')
   const alerts = []
   if (r.needsYou > 0) alerts.push(pill(`${r.needsYou} Needs you`, 'alert'))
@@ -177,6 +185,21 @@ export function botsView({ data, now, request, openExternal, onOpen, draft = {} 
     return box
   }
 
+  // Errors are kept by bot, so a redraw (skills arriving) does not lose them.
+  const chatErrors = new Map()
+  function openChat(bot, button) {
+    button.disabled = true
+    chatErrors.delete(bot)
+    const failed = (text) => chatErrors.set(bot, text || 'Orca could not open that chat.')
+    return Promise.resolve()
+      .then(() => request('bots.chat', { bot }))
+      .then((a) => (a && a.ok === true ? undefined : failed(a && a.message)), () => failed())
+      .then(() => {
+        button.disabled = false
+        if (chatErrors.has(bot)) drawOverview()
+      })
+  }
+
   function drawOverview() {
     const sec = panels.overview
     sec.replaceChildren()
@@ -190,7 +213,7 @@ export function botsView({ data, now, request, openExternal, onOpen, draft = {} 
         const mine = skills.bots.find((b) => b.name === r.bot) || null
         node = botSkills({ request, bot: mine, library: skills.library, reload, initialNote: lastNote && lastNote.bot === r.bot ? lastNote.text : '' })
       }
-      list.append(botCard({ r, now, onOpen, skillsNode: node }))
+      list.append(botCard({ r, now, onOpen, onChat: openChat, chatError: chatErrors.get(r.bot) ?? '', skillsNode: node }))
     }
     sec.append(list)
   }

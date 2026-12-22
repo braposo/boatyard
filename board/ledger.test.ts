@@ -21,7 +21,8 @@ test('bot work and supervised workers are read with a strict allowlist; paths sh
   assert.equal(s[0].agent, 'claude')
   assert.equal(s[0].model, 'sonnet-x')
   assert.equal(s[0].workspace, 'feature-a')
-  assert.ok(!JSON.stringify(s).includes('someone'))
+  assert.equal(s[0].workspaceId, 'uuid::C:/Users/someone/work/feature-a', 'the full id stays in the worker to find the workspace')
+  assert.ok(!JSON.stringify({ ...s[0], workspaceId: null }).includes('someone'))
   assert.deepEqual(normalizeBotWork({ ok: false }, 'A'), [])
   assert.deepEqual(normalizeSupervised(null), [])
 })
@@ -63,7 +64,7 @@ test('stats count only what Orca reported: no cost, no tokens, unreported models
   ]
   const st = computeStats({ running, finished })
   assert.deepEqual(st.attention, { total: 2, blocked: 1, waiting: 1 })
-  assert.deepEqual(st.working, { count: 1, terminals: 3 })
+  assert.deepEqual(st.working, { count: 1, running: 3, terminals: 0 })
   assert.deepEqual(st.finished, { total: 2, open: 1, settled: 1 })
   assert.equal(st.failed.count, 2, 'failed and stopped')
   assert.deepEqual(st.agents, [['claude', 3], ['codex', 3], ['gemini', 1]])

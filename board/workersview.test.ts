@@ -23,7 +23,7 @@ const settle = () => new Promise((r) => setTimeout(r, 30))
 const button = (root: N, label: string) => root.all((n) => n.tag === 'button' && n.textContent === label)
 
 const row = (over: object = {}) => ({ key: 'k1', name: 'Parser fix', bot: 'Alpha', agent: 'claude', model: 'model-a', workspace: 'feature-a', state: 'working', stateLabel: 'Working', since: 1000, canRead: true, canFocus: true, ...over })
-const stats = (over: object = {}) => ({ attention: { total: 1, blocked: 1, waiting: 0 }, working: { count: 1, terminals: 2 }, finished: { total: 2, open: 1, settled: 1 }, failed: { count: 1 }, agents: [['claude', 2]], models: [['model-a', 1]], modelsUnreported: 1, workspaces: 2, prs: 1, ...over })
+const stats = (over: object = {}) => ({ attention: { total: 1, blocked: 1, waiting: 0 }, working: { count: 1, running: 2, terminals: 2 }, finished: { total: 2, open: 1, settled: 1 }, failed: { count: 1 }, agents: [['claude', 2]], models: [['model-a', 1]], modelsUnreported: 1, workspaces: 2, prs: 1, ...over })
 const fin = (over: object = {}) => ({ key: 'f1', name: 'Done thing', bot: 'Alpha', agent: 'codex', model: null, workspace: 'ws-f', state: 'done', since: 1000, outcome: 'completed', terminalOpen: true, settled: false, pr: { number: 142, url: 'https://github.com/example/repo/pull/142' }, canRead: true, canFocus: true, ...over })
 const list = (running: any[], finished: any[] = []) => ({ ok: true, fetchedAt: 1000 + 125 * 60000, running, finished, stats: stats(), truncated: false, skipped: 0, finishedHidden: 0, ledger: { bots: true, supervised: true } })
 
@@ -99,7 +99,7 @@ test('stats show the four tiles and one quiet breakdown, from reported numbers o
   const v = createWorkersView({ request: async () => list([row({ state: 'blocked', stateLabel: 'Blocked' })], [fin()]) })
   await v.load()
   const t = v.node.textContent
-  for (const part of ['Needs attention', '1 blocked · 0 waiting', 'Working', '2 running terminals', 'Finished', '1 open · 1 settled', 'Failed', 'in recent bot work', 'Agents', 'claude 2', 'Models', 'model-a 1', '1 not reported', '2 workspaces', '1 PR']) assert.ok(t.includes(part), part)
+  for (const part of ['Needs attention', '1 blocked · 0 waiting', 'Working', '2 of 2 with a terminal', 'Finished', '1 open · 1 settled', 'Failed', 'in recent bot work', 'Agents', 'claude 2', 'Models', 'model-a 1', '1 not reported', '2 workspaces', '1 PR']) assert.ok(t.includes(part), part)
   assert.equal(v.node.all((n) => n.className.includes('wk-tile-alert')).length, 1, 'highlighted only when something needs attention')
   assert.ok(!/token|cost|\$/i.test(t))
   const quiet = createWorkersView({ request: async () => ({ ...list([row()]), stats: stats({ attention: { total: 0, blocked: 0, waiting: 0 }, models: [], modelsUnreported: 2 }) }) })

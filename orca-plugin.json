@@ -3,9 +3,9 @@
   "execution": "trusted-worker",
   "id": "watchbuoy",
   "name": "Watchbuoy",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "license": "MIT",
-  "description": "Read-only board of every bot's items, an archive, provider usage, a Bots tab, and a live Workers view of running agents. A status bar count and desktop alerts tell you when something needs you. Local only; nothing is written without your confirm.",
+  "description": "Read-only board of every bot's items, an archive, provider usage, a Bots tab, and a live Workers view of running agents, with open, keep open, stop and close controls. A status bar count and desktop alerts tell you when something needs you. Local only; stopping, closing and file changes wait for your confirm.",
   "engines": {
     "orca": ">=1.4.291"
   },

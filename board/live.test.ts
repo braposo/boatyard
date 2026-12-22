@@ -184,7 +184,7 @@ test('worker list shape: name, agent, model, workspace, status, since; ids stay 
   assert.equal(out.rows.length, 3)
   assert.deepEqual(out.rows.map((x: any) => x.state), ['waiting', 'blocked', 'working'], 'agents needing a person first (longest waiting first), then working')
   const working = out.rows.find((x: any) => x.state === 'working')
-  assert.deepEqual(working, { key: 'k1', name: 'Parser fix', nameIsFallback: false, bot: 'Alpha', agent: 'claude', model: 'model-a', workspace: 'feature-a', state: 'working', stateLabel: 'Working', since: 99000, canRead: true, canFocus: true })
+  assert.deepEqual(working, { key: 'k1', name: 'Parser fix', nameIsFallback: false, bot: 'Alpha', agent: 'claude', model: 'model-a', workspace: 'feature-a', workspaceId: 'w1', state: 'working', stateLabel: 'Working', since: 99000, canRead: true, canFocus: true })
   const waiting = out.rows.find((x: any) => x.state === 'waiting')
   assert.equal(waiting.name, 'codex', 'falls back to the agent kind')
   assert.equal(waiting.model, null, 'two possible matches: nothing is guessed')

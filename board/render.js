@@ -526,7 +526,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
 
   const head = el('header', 'head')
   const info = el('div', 'head-info')
-  const scope = el('p', 'scope', 'All bots · This computer · read-only')
+  const scope = el('p', 'scope', 'All bots · This computer')
   const fresh = el('p', 'fresh')
   fresh.setAttribute('role', 'status')
   info.append(scope, fresh)

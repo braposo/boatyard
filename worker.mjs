@@ -1,19 +1,20 @@
-// Watchbuoy worker: read-only handlers, a pure form check (offer.build), and click-only actions: show a workspace,
-// and (each only after an explicit confirm) copy or move a skill inside a bot's skills folders, save a template.
-// or save a template. The only thing stored is which bot you chose to handle create requests.
+// Watchbuoy worker: read-only handlers, a pure form check (offer.build), and click-only actions: show a workspace
+// or a bot's chat, keep a supervised worker open, and (each only after an explicit confirm) stop a worker, close a
+// finished terminal, copy or move a skill inside a bot's skills folders, or save a template. The only thing stored is which bot you chose to handle create requests.
 // Nothing is logged or polled. Reads come from an open panel or editor, or from Orca's own events
 // (agent status, workspace created or removed), at most once every 5 seconds, to keep the status bar
 // count and the "needs you" alerts current. Alerts and the Workers preview stay on this computer.
 import { pathKey } from './board/normalize.mjs'
 import { readBoard, readItem, readLedger, runCli } from './board/read.mjs'
-import { MAX_FINISHED, computeStats, mergeFinished } from './board/ledger.mjs'
+import { MAX_FINISHED, computeStats, liveWorkers, mergeFinished } from './board/ledger.mjs'
+import { closeSummary, controlsFor, keepResult, pickChat, releaseResult, stopResult, stopSummary } from './board/controls.mjs'
 import { normalizeBots } from './board/normalize.mjs'
 import { createStore } from './board/skillstore.mjs'
 import { randomUUID } from 'node:crypto'
 import { buildOffer, buildCreate } from './board/offer.mjs'
 import { BUILTIN_TEMPLATES } from './board/templates.mjs'
 import { HISTORY_KEY, addSnapshot, analyzeUsage, sanitize, toStored } from './board/history.mjs'
-import { OUTPUT_LINES, buildWorkers, cleanOutput, createAgentAlerts, createThrottle, diffNeedsYou, needsYouNotice, readAgents, statusBarState } from './board/live.mjs'
+import { OUTPUT_LINES, buildWorkers, cleanOutput, createAgentAlerts, createThrottle, diffNeedsYou, needsYouNotice, readAgents, statusBarState, MAX_WORKERS } from './board/live.mjs'
 
 const MESSAGES = {
   cli_missing: 'The Orca command line was not found on this computer.',
@@ -162,51 +163,64 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       }
     })
 
-    // ---- Workers: running agents across workspaces. Terminal ids never leave the worker. ----
-    let keys = new Map() // opaque row key -> terminal id, from the last workers.read
-    const keyOf = new Map() // terminal id -> its key, so a key stays the same while the agent is listed
+    // ---- Workers: running agents across workspaces. Terminal, dispatch and workspace ids never leave the worker. ----
+    let keys = new Map() // opaque row key -> what the worker knows about that row, from the last workers.read
+    const keyOf = new Map() // row identity -> its key, so a key stays the same while the row is listed
     let keySeq = 0
     let workersLast = null
     let workersInflight = null
+    let workersEpoch = 0 // bumped by an action, so a read that started before it is not reused
     orca.panels.handle('workers.read', () => {
       if (workersInflight) return workersInflight
       if (workersLast && now() - workersLast.at < MIN_GAP_MS) return workersLast.result
-      workersInflight = (async () => {
+      const epoch = workersEpoch
+      const reading = (async () => {
         let result
         try {
           const [r, ledger] = await Promise.all([agents(orca.host), readLedger(run)])
-          const fresh = new Map()
           const built = buildWorkers({
             workspaces: r.workspaces,
             agentsByWorkspace: r.agentsByWorkspace,
             board: last && last.result && last.result.ok ? last.result : null,
             now: now(),
-            makeKey: (terminalId) => {
-              let k = keyOf.get(terminalId)
-              if (!k) {
-                keySeq += 1
-                k = `w${keySeq.toString(36)}`
-                keyOf.set(terminalId, k)
-              }
-              fresh.set(k, terminalId)
-              return k
-            }
+            makeKey: (terminalId) => terminalId
           })
-          keys = fresh
-          for (const id of [...keyOf.keys()]) if (!fresh.has(keyOf.get(id))) keyOf.delete(id)
-          // Terminal ids stay in this worker: rows leave with an opaque key only.
-          const strip = ({ terminalId, nameIsFallback, ...row }) => row
-          const merged = mergeFinished({ open: built.done, records: ledger.records, now: now() })
-          const finished = merged.slice(0, MAX_FINISHED).map(strip)
-          const running = built.rows.map(strip)
+          const view = workerRows(built, r.all ?? r.workspaces, ledger.records, last && last.result && last.result.ok ? last.result.items : [])
+          const fresh = new Map()
+          const ids = new Set()
+          // Ids stay in this worker: a row leaves with an opaque key and what it may offer.
+          const publish = (row, finished) => {
+            const { terminalId = null, workspaceId = null, dispatchId = null, terminalState = null, autoReleaseAt, live, nameIsFallback, ...shown } = row
+            const { close, ...offers } = controlsFor(row, { finished })
+            const ident = terminalId ? `t:${terminalId}` : dispatchId ? `d:${dispatchId}` : workspaceId ? `w:${workspaceId}:${row.name}:${row.since}` : null
+            if (!ident) return { ...shown, ...offers, key: null }
+            let key = keyOf.get(ident)
+            if (!key) {
+              keySeq += 1
+              key = `w${keySeq.toString(36)}`
+              keyOf.set(ident, key)
+            }
+            ids.add(ident)
+            fresh.set(key, { terminalId, workspaceId, dispatchId, agentWorkspaceId: row.agentWorkspaceId ?? null, name: row.name, close: close ?? null, ...offers })
+            delete shown.agentWorkspaceId
+            return { ...shown, ...offers, key }
+          }
+          const finished = view.finished.slice(0, MAX_FINISHED).map((w) => publish(w, true))
+          const running = view.running.slice(0, MAX_WORKERS).map((w) => publish(w, false))
+          // Stats read only the plain fields, so the hidden older rows need no key or ids.
+          const hidden = view.finished.slice(MAX_FINISHED).map(({ terminalId, workspaceId, dispatchId, agentWorkspaceId, ...w }) => w)
+          if (epoch === workersEpoch) {
+            keys = fresh
+            for (const id of [...keyOf.keys()]) if (!ids.has(id)) keyOf.delete(id)
+          }
           result = {
             ok: true,
             fetchedAt: now(),
             running,
             finished,
-            finishedHidden: Math.max(0, merged.length - finished.length),
-            stats: computeStats({ running, finished: merged.map(strip) }),
-            truncated: built.truncated || r.truncated,
+            finishedHidden: hidden.length,
+            stats: computeStats({ running, finished: [...finished, ...hidden] }),
+            truncated: built.truncated || r.truncated || view.running.length > MAX_WORKERS,
             skipped: r.skipped,
             ledger: { bots: ledger.botsKnown, supervised: ledger.supervisedKnown }
           }
@@ -214,17 +228,76 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
           orca.log(`workers.read failed: ${e && typeof e.code === 'string' ? e.code : 'error'}`)
           result = { ok: false, fetchedAt: now(), message: 'The running agents could not be read.' }
         }
-        workersLast = { at: now(), result }
+        if (epoch === workersEpoch) workersLast = { at: now(), result }
         return result
       })().finally(() => {
-        workersInflight = null
+        if (workersInflight === reading) workersInflight = null
       })
-      return workersInflight
+      workersInflight = reading
+      return reading
     })
+
+    // Joins the agent panes with supervised workers (by exact terminal id only) and settled work, and
+    // keeps a workspace id only when workspace.list really has that workspace.
+    function workerRows(built, workspaces, records, items) {
+      // Model and workspace the last board read already learned, by dispatch id. No new command.
+      const cached = new Map()
+      for (const it of items) for (const w of it.workers ?? []) if (w.ref) cached.set(w.ref, w)
+      const byId = new Map()
+      const byPath = new Map()
+      for (const w of workspaces) {
+        byId.set(w.id, w)
+        if (typeof w.path === 'string') byPath.set(pathKey(w.path), w)
+      }
+      const findWs = (id) => {
+        if (!id) return null
+        const at = id.indexOf('::')
+        return byId.get(id) ?? (at === -1 ? null : byPath.get(pathKey(id.slice(at + 2)))) ?? null
+      }
+      const running = built.rows.map((w) => ({ ...w, terminalId: w.key, agentWorkspaceId: w.workspaceId }))
+      const done = built.done.map((w) => ({ ...w, agentWorkspaceId: w.workspaceId }))
+      for (const s of liveWorkers(records)) {
+        const ws = findWs(s.workspaceId)
+        const info = s.dispatchId ? cached.get(s.dispatchId) : null
+        const model = s.model ?? info?.model ?? null
+        const extra = { dispatchId: s.dispatchId, live: true, terminalState: s.terminalState, autoReleaseAt: s.autoReleaseAt }
+        const at = s.terminal ? running.findIndex((w) => w.terminalId === s.terminal) : -1
+        if (at !== -1) {
+          const w = running[at]
+          running[at] = { ...w, ...extra, bot: w.bot ?? s.bot, model: w.model ?? model, pr: s.pr, name: s.title && w.nameIsFallback ? s.title : w.name }
+          continue
+        }
+        // Its pane says done but Orca still counts the worker as running: it is listed as running.
+        const i = s.terminal ? done.findIndex((w) => w.terminalId === s.terminal) : -1
+        const pane = i === -1 ? null : done.splice(i, 1)[0]
+        running.push({
+          ...(pane ?? { canRead: false, canFocus: false }),
+          name: s.title && (!pane || pane.nameIsFallback) ? s.title : pane ? pane.name : s.bot ? 'Bot worker' : 'Supervised worker',
+          bot: pane?.bot ?? s.bot,
+          agent: pane?.agent ?? s.agent,
+          model: pane?.model ?? model,
+          workspace: pane?.workspace ?? ws?.name ?? s.workspace ?? info?.workspace ?? null,
+          workspaceId: pane?.workspaceId ?? ws?.id ?? null,
+          state: s.activity ?? 'working',
+          stateLabel: s.activity === 'blocked' ? 'Blocked' : s.activity === 'waiting' ? 'Waiting' : 'Working',
+          since: pane ? pane.since : s.startedAt,
+          sinceKind: pane ? undefined : 'started',
+          pr: s.pr,
+          ...extra
+        })
+      }
+      // Rows that need a person first, as for terminal agents.
+      const order = { blocked: 0, waiting: 0, working: 1 }
+      running.sort((x, y) => order[x.state] - order[y.state])
+      const finished = mergeFinished({ open: done, records, now: now() }).map((w) => ({ ...w, workspaceId: (w.agentWorkspaceId ? byId.get(w.agentWorkspaceId) : findWs(w.workspaceId))?.id ?? null }))
+      return { running, finished }
+    }
+    const rowFor = (input) => (input && typeof input === 'object' && typeof input.key === 'string' ? keys.get(input.key) : null)
+    const GONE = { ok: false, message: 'That agent is not listed any more. Refresh the list.' }
     // Output preview: only on an explicit click, only the last lines, never stored or logged.
     orca.panels.handle('workers.output', async (input) => {
-      const id = input && typeof input === 'object' && typeof input.key === 'string' ? keys.get(input.key) : null
-      if (!id) return { ok: false, message: 'That agent is not listed any more. Refresh the list.' }
+      const id = rowFor(input)?.terminalId
+      if (!id) return GONE
       try {
         const r = await orca.host.call('terminal.read', { terminalId: id, maxLines: OUTPUT_LINES * 2 })
         return { ok: true, lines: cleanOutput(r && r.lines) }
@@ -233,13 +306,126 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       }
     })
     orca.panels.handle('workers.focus', async (input) => {
-      const id = input && typeof input === 'object' && typeof input.key === 'string' ? keys.get(input.key) : null
-      if (!id) return { ok: false, message: 'That agent is not listed any more. Refresh the list.' }
+      const id = rowFor(input)?.terminalId
+      if (!id) return GONE
       try {
         const r = await orca.host.call('terminal.focus', { terminalId: id })
         return r && r.focused === false ? { ok: false, message: 'Orca could not move to that terminal.' } : { ok: true }
       } catch {
         return { ok: false, message: 'Orca could not move to that terminal.' }
+      }
+    })
+    orca.panels.handle('workers.openWorkspace', async (input) => {
+      const id = rowFor(input)?.workspaceId
+      if (!id) return { ok: false, message: 'That workspace could not be found. Refresh the list.' }
+      return showWorkspace(id)
+    })
+    async function showWorkspace(workspaceId) {
+      try {
+        await orca.host.call('workspace.open', { workspaceId })
+        return { ok: true }
+      } catch {
+        return { ok: false, message: 'Orca could not show that workspace.' }
+      }
+    }
+
+    // One fixed CLI command and its JSON result. `unsure` is what to say when Orca did not answer.
+    async function command(args, unsure) {
+      let page
+      try {
+        page = JSON.parse(await run(args))
+      } catch (e) {
+        throw Object.assign(new Error('cli'), { code: e && e.code, userMessage: e && e.code === 'cli_missing' ? MESSAGES.cli_missing : unsure })
+      }
+      if (!page || page.ok !== true || !page.result || typeof page.result !== 'object') throw Object.assign(new Error('cli'), { code: 'bad_output', userMessage: unsure })
+      return page.result
+    }
+    const forgetWorkers = () => {
+      workersEpoch += 1
+      workersLast = null
+      workersInflight = null
+    }
+    const throwUnless = (r) => {
+      if (!r.ok) throw Object.assign(new Error('refused'), { code: 'refused', userMessage: r.message })
+      return r.message
+    }
+
+    // Stop and Close: planned here (nothing runs), run by action.apply with the one-use token.
+    orca.panels.handle('workers.plan', (input) => {
+      const row = rowFor(input)
+      if (!row) return GONE
+      const { dispatchId, terminalId, agentWorkspaceId, name } = row
+      if (input.action === 'stop' && row.canStop) {
+        return {
+          ok: true,
+          summary: stopSummary(name),
+          token: addPending(async () => {
+            try {
+              return throwUnless(stopResult(await command(['orchestration', 'worker-stop', '--dispatch', dispatchId, '--json'], 'Orca could not confirm the stop. Check the list again.'), name))
+            } finally {
+              forgetWorkers()
+            }
+          })
+        }
+      }
+      if (input.action === 'close' && row.canClose) {
+        const release = row.close === 'release'
+        const unsure = 'Orca could not confirm the terminal closed. Check the list again.'
+        return {
+          ok: true,
+          summary: closeSummary(name, { kind: row.close, kept: row.keptOpen }),
+          token: addPending(async () => {
+            try {
+              if (release) return throwUnless(releaseResult(await command(['orchestration', 'worker-release', '--dispatch', dispatchId, '--json'], unsure)))
+              await stillFinished(agentWorkspaceId, terminalId)
+              await command(['terminal', 'close', '--terminal', terminalId, '--json'], unsure)
+              return 'Terminal closed.'
+            } finally {
+              forgetWorkers()
+            }
+          })
+        }
+      }
+      return { ok: false, message: 'That is not available for this worker any more. Refresh the list.' }
+    })
+    // A plain terminal is closed only if its agent is still there and still done at Confirm time.
+    async function stillFinished(workspaceId, terminalId) {
+      const refuse = (userMessage) => Object.assign(new Error('refused'), { code: 'refused', userMessage })
+      let list
+      try {
+        list = (await orca.host.call('agents.list', { workspaceId })).agents
+      } catch {
+        throw refuse('Orca could not check that terminal, so it was not closed.')
+      }
+      const agent = Array.isArray(list) ? list.find((a) => a && a.terminalId === terminalId) : null
+      if (!agent) throw refuse('That terminal is not listed any more, so nothing was closed.')
+      if (agent.state !== 'done') throw refuse('That agent started working again, so it was not closed.')
+    }
+    // Keep open only cancels Orca's automatic release, so it needs no confirm.
+    orca.panels.handle('workers.keepOpen', async (input) => {
+      const row = rowFor(input)
+      if (!row || !row.canKeepOpen) return GONE
+      try {
+        return keepResult(await command(['orchestration', 'worker-keep-open', '--dispatch', row.dispatchId, '--json'], 'Orca did not keep that worker open.'))
+      } catch (e) {
+        return fail('workers.keepOpen', e)
+      } finally {
+        forgetWorkers()
+      }
+    })
+
+    // Opens one bot's Home chat (else its most recent one). The panel names only a bot Orca lists.
+    orca.panels.handle('bots.chat', async (input) => {
+      try {
+        const name = input && typeof input === 'object' ? input.bot : null
+        const bot = (await listBots()).find((b) => b.name === name)
+        if (!bot || bot.name.startsWith('-')) return { ok: false, message: 'That bot is not in your Orca bot list.' }
+        const chat = pickChat(JSON.parse(await run(['bot', 'chats', '--bot', bot.name, '--json'])), bot.name)
+        if (!chat) return { ok: false, message: 'Orca lists no chat to open for this bot.' }
+        await command(['bot', 'chats', 'open', chat, '--bot', bot.name, '--focus', '--json'], 'Orca could not open that chat.')
+        return { ok: true }
+      } catch (e) {
+        return fail('bots.chat', e)
       }
     })
 
@@ -327,16 +513,19 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     orca.panels.handle('action.plan', async (input) => {
       try {
         const p = await store.plan(input)
-        const t = now()
-        for (const [k, v] of pending) if (t - v.at > TOKEN_MS) pending.delete(k)
-        if (pending.size >= 20) pending.clear()
-        const token = randomUUID()
-        pending.set(token, { exec: p.exec, at: t })
-        return { ok: true, token, summary: p.summary }
+        return { ok: true, token: addPending(p.exec), summary: p.summary }
       } catch (e) {
         return fail('action.plan', e)
       }
     })
+    function addPending(exec) {
+      const t = now()
+      for (const [k, v] of pending) if (t - v.at > TOKEN_MS) pending.delete(k)
+      if (pending.size >= 20) pending.clear()
+      const token = randomUUID()
+      pending.set(token, { exec, at: t })
+      return token
+    }
     orca.panels.handle('action.apply', async (input) => {
       const token = input && typeof input === 'object' ? input.token : null
       const p = typeof token === 'string' ? pending.get(token) : null
@@ -358,12 +547,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     orca.panels.handle('workspace.open', async (input) => {
       const id = input && typeof input === 'object' && typeof input.uid === 'string' && typeof input.ref === 'string' ? openable.get(`${input.uid} ${input.ref}`) : null
       if (!id) return { ok: false, message: 'That workspace could not be found. Reopen the item and try again.' }
-      try {
-        await orca.host.call('workspace.open', { workspaceId: id })
-        return { ok: true }
-      } catch {
-        return { ok: false, message: 'Orca could not show that workspace.' }
-      }
+      return showWorkspace(id)
     })
   }
 }

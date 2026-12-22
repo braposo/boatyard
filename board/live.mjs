@@ -174,6 +174,7 @@ export function buildWorkers({ workspaces, agentsByWorkspace, board, now, makeKe
         agent: kind,
         model: hit && hit.model ? hit.model : null,
         workspace: ws.name || wsName,
+        workspaceId: ws.id,
         state: a.state,
         stateLabel: STATE_LABEL[a.state],
         since: Number.isFinite(a.stateStartedAt) && a.stateStartedAt > 0 && a.stateStartedAt <= now ? a.stateStartedAt : null,
@@ -212,5 +213,5 @@ export async function readAgents(host) {
     }
   }
   await Promise.all(Array.from({ length: Math.min(READ_CONCURRENCY, asked.length) }, lane))
-  return { workspaces: asked, agentsByWorkspace, skipped, truncated: Boolean(out && out.truncated) || eligible.length > MAX_WORKSPACES }
+  return { all, workspaces: asked, agentsByWorkspace, skipped, truncated: Boolean(out && out.truncated) || eligible.length > MAX_WORKSPACES }
 }

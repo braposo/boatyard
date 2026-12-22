@@ -290,6 +290,8 @@ textarea.field-input { min-height: 64px; }
 .bot-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .checkup-name { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 600; min-width: 0; }
 .bot-card-name { overflow-wrap: anywhere; }
+.bot-card-side { display: flex; flex: none; align-items: center; gap: 4px 8px; }
+.chat-status:empty { display: none; }
 .bot-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .pill-chip { padding: 1px 9px; border: 1px solid var(--wb-line); border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 1.6; white-space: nowrap; }
 .pill-alert { background: var(--orca-primary, #222); color: var(--orca-primary-foreground, #fff); border-color: transparent; }
@@ -381,6 +383,13 @@ textarea.field-input { min-height: 64px; }
 .wk-pill-done, .wk-pill-stopped { background: var(--orca-muted, #f0f0f0); color: var(--wb-dim); }
 .wk-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .wk-closed { font-size: 12px; color: var(--wb-dim); }
+.wk-pill-kept { background: transparent; color: var(--wb-dim); }
+.wk-confirm { background: var(--orca-background, #fff); }
+.btn-danger { background: var(--wb-danger-bg); color: var(--wb-danger); border-color: var(--wb-danger-line); }
+.btn-danger:hover { background: var(--wb-danger-bg); border-color: var(--wb-danger); }
+.btn:disabled { opacity: .55; cursor: default; }
+.wk-flash { color: var(--orca-foreground, #1a1a1a); }
+.wk-note.wk-error { color: var(--orca-destructive, #b42318); }
 .wk-note { margin: 0; font-size: 12px; color: var(--wb-dim); overflow-wrap: anywhere; }
 .wk-error { color: var(--orca-destructive, #b42318); font-weight: 500; }
 .wk-out { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--wb-line); border-radius: var(--wb-radius); background: var(--orca-muted, #f4f4f4); overflow: hidden; }
@@ -406,7 +415,7 @@ textarea.field-input { min-height: 64px; }
   .wk { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 12px 16px; }
   .wk-main { flex: 1 1 280px; }
   .wk-actions { margin-left: auto; justify-content: flex-end; }
-  .wk-out, .wk-note { flex-basis: 100%; }
+  .wk-out, .wk-note, .wk-confirm { flex-basis: 100%; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .seg-btn, .oldest, .skill-label { transition: background-color .12s, color .12s; }

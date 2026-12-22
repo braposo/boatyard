@@ -1,6 +1,6 @@
-// The Workers view (Calm Ledger): a stats card, the running agents, and the finished ones, read-only. A terminal's output is read
-// only when you press Show output, and the only other action is Focus (Orca moves to that terminal).
-// Nothing is sent to a terminal, and nothing is kept: the output lives in this view's memory.
+// The Workers view (Calm Ledger): a stats card, the running agents, and the finished ones. A terminal's output is read
+// only when you press Show output. Focus, Open workspace and Keep open act on a click; Stop and Close ask you to confirm
+// inside the row first. Nothing is sent to a terminal, and nothing is kept: the output lives in this view's memory.
 import { isGithubPrUrl } from './normalize.mjs'
 const el = (tag, cls, text) => {
   const n = document.createElement(tag)
@@ -43,6 +43,9 @@ export function createWorkersView({ request, openExternal, onChange, timeoutMs =
   let state = { phase: 'idle' } // idle | loading | ok | error
   const open = new Map() // row key -> { phase: loading | ok | error, lines?, message?, at? }
   let notes = new Map() // row key -> a short status line after Focus or a link
+  const confirms = new Map() // row key -> { action: stop | close, phase: planning | ready | applying | error, token?, summary?, message? }
+  const busy = new Set() // row keys with a Keep open on its way
+  let flash = null // { ok, text }: the answer to the last Stop or Close, kept above the lists
   let seq = 0
 
   const call = (name, input) =>
@@ -76,6 +79,8 @@ export function createWorkersView({ request, openExternal, onChange, timeoutMs =
       const keys = new Set(rowsOf(state.data).map((w) => w.key))
       for (const k of [...open.keys()]) if (!keys.has(k)) open.delete(k)
       for (const k of [...notes.keys()]) if (!keys.has(k)) notes.delete(k)
+      // A confirm box goes when its row no longer offers that action.
+      for (const [k, c] of [...confirms]) if (c.phase !== 'applying' && !rowsOf(state.data).some((w) => w.key === k && (c.action === 'stop' ? w.canStop : w.canClose))) confirms.delete(k)
     }
     draw()
     if (onChange) onChange()
@@ -107,6 +112,94 @@ export function createWorkersView({ request, openExternal, onChange, timeoutMs =
     draw(`focus:${w.key}`)
   }
 
+  async function openWorkspace(w) {
+    notes.delete(w.key)
+    let message = ''
+    try {
+      const a = await call('workers.openWorkspace', { key: w.key })
+      if (!a || a.ok !== true) message = (a && a.message) || 'Orca could not show that workspace.'
+    } catch {
+      message = 'Orca could not show that workspace.'
+    }
+    if (message) notes.set(w.key, message)
+    draw(`ws:${w.key}`)
+  }
+
+  async function keepOpen(w) {
+    if (busy.has(w.key)) return
+    busy.add(w.key)
+    notes.set(w.key, 'Keeping it open…')
+    draw()
+    let message = 'Orca did not keep that worker open.'
+    let ok = false
+    try {
+      const a = await call('workers.keepOpen', { key: w.key })
+      ok = Boolean(a && a.ok === true)
+      message = (a && a.message) || message
+    } catch {}
+    busy.delete(w.key)
+    if (ok) {
+      notes.delete(w.key)
+      await load()
+    } else {
+      notes.set(w.key, message)
+      draw(`keep:${w.key}`)
+    }
+  }
+
+  async function plan(w, action) {
+    const box = { action, phase: 'planning' }
+    confirms.set(w.key, box)
+    flash = null
+    draw()
+    let a = null
+    try {
+      a = await call('workers.plan', { key: w.key, action })
+    } catch {}
+    if (confirms.get(w.key) !== box) return
+    if (a && a.ok === true && typeof a.token === 'string') Object.assign(box, { phase: 'ready', token: a.token, summary: a.summary })
+    else Object.assign(box, { phase: 'error', message: (a && a.message) || 'That could not be prepared.' })
+    draw(`cancel:${w.key}`)
+  }
+
+  function cancel(w) {
+    const box = confirms.get(w.key)
+    confirms.delete(w.key)
+    draw(box ? `${box.action}:${w.key}` : null)
+  }
+
+  async function confirm(w) {
+    const box = confirms.get(w.key)
+    if (!box || box.phase !== 'ready') return
+    box.phase = 'applying'
+    draw()
+    let a = null
+    try {
+      a = await call('action.apply', { token: box.token })
+    } catch {}
+    confirms.delete(w.key)
+    flash = { ok: Boolean(a && a.ok === true), text: (a && a.message) || 'Orca did not answer. Check the list again.' }
+    await load()
+  }
+
+  function confirmBox(w, box) {
+    const wrap = el('div', 'confirm wk-confirm')
+    wrap.setAttribute('role', 'group')
+    wrap.setAttribute('aria-label', `${box.action === 'stop' ? 'Stop' : 'Close'} ${w.name}`)
+    const text = box.phase === 'planning' ? 'Preparing…' : box.phase === 'error' ? box.message : box.summary
+    const p = el('p', `confirm-line${box.phase === 'error' ? ' wk-error' : ''}`, text)
+    p.setAttribute('role', 'status')
+    const actions = el('div', 'actions')
+    if (box.phase === 'ready' || box.phase === 'applying') {
+      const yes = button(box.phase === 'applying' ? 'Working…' : 'Confirm', 'btn btn-danger', `confirm:${w.key}`, () => confirm(w), `Confirm ${box.action === 'stop' ? 'stopping' : 'closing'} ${w.name}`)
+      yes.disabled = box.phase === 'applying'
+      actions.append(yes)
+    }
+    if (box.phase !== 'applying') actions.append(button('Cancel', 'btn', `cancel:${w.key}`, () => cancel(w), `Cancel, keep ${w.name}`))
+    wrap.append(p, actions)
+    return wrap
+  }
+
   function button(label, cls, act, onClick, aria) {
     const b = el('button', cls, label)
     b.type = 'button'
@@ -130,7 +223,7 @@ export function createWorkersView({ request, openExternal, onChange, timeoutMs =
   function statePill(w, now) {
     if (w.terminalOpen === undefined) {
       if (!URGENT.has(w.state)) return null
-      return el('span', `wk-pill wk-pill-${w.state}`, `${w.stateLabel}${w.since ? ` · ${age(w.since, now)}` : ''}`)
+      return el('span', `wk-pill wk-pill-${w.state}`, `${w.stateLabel}${w.since && w.sinceKind !== 'started' ? ` · ${age(w.since, now)}` : ''}`)
     }
     if (w.outcome === 'failed') return el('span', 'wk-pill wk-pill-failed', 'Failed')
     if (w.outcome === 'stopped') return el('span', 'wk-pill wk-pill-stopped', 'Stopped')
@@ -139,7 +232,10 @@ export function createWorkersView({ request, openExternal, onChange, timeoutMs =
 
   function timeText(w, now) {
     if (!w.since) return null
-    if (w.terminalOpen === undefined) return URGENT.has(w.state) ? null : `${w.stateLabel} ${age(w.since, now)}`
+    if (w.terminalOpen === undefined) {
+      if (w.sinceKind === 'started') return `Started ${age(w.since, now)} ago`
+      return URGENT.has(w.state) ? null : `${w.stateLabel} ${age(w.since, now)}`
+    }
     return `${w.terminalOpen || w.sinceKind === 'settled' ? 'Finished' : 'Started'} ${age(w.since, now)} ago`
   }
 
@@ -156,6 +252,7 @@ export function createWorkersView({ request, openExternal, onChange, timeoutMs =
     head.append(dot, el('span', 'wk-name', w.name))
     const pill = statePill(w, now)
     if (pill) head.append(pill)
+    if (w.keptOpen) head.append(el('span', 'wk-pill wk-pill-kept', 'Kept open'))
     if (w.bot) head.append(botTag(w.bot))
     const meta = el('p', 'meta-line wk-meta')
     const parts = [[w.agent, w.model].filter(Boolean).join(' '), w.workspace, timeText(w, now)].filter(Boolean)
@@ -173,15 +270,30 @@ export function createWorkersView({ request, openExternal, onChange, timeoutMs =
     const actions = el('div', 'wk-actions')
     if (w.pr) actions.append(prChip(w))
     const o = w.key ? open.get(w.key) : null
-    if (w.key && (w.canRead || w.canFocus)) {
+    const box = w.key ? confirms.get(w.key) : null
+    if (w.key) {
+      if (w.canOpenWorkspace) actions.append(button('Open workspace', 'btn', `ws:${w.key}`, () => openWorkspace(w), `Open the workspace of ${w.name}`))
       if (w.canRead) {
         if (o) actions.append(button('Hide output', 'btn', `hide:${w.key}`, () => (open.delete(w.key), draw(`out:${w.key}`)), `Hide output of ${w.name}`))
         else actions.append(button('Show output', 'btn', `out:${w.key}`, () => showOutput(w), `Show output of ${w.name}`))
       }
       if (w.canFocus) actions.append(button('Focus', urgent ? 'btn btn-primary' : 'btn', `focus:${w.key}`, () => focus(w), `Focus the terminal of ${w.name}`))
-    } else if (finished && !w.terminalOpen) actions.append(el('span', 'wk-closed', 'Terminal closed'))
-    else if (!finished) actions.append(el('span', 'wk-closed', 'Orca gave no terminal for this agent.'))
+      if (w.canKeepOpen) {
+        const keep = button('Keep open', 'btn', `keep:${w.key}`, () => keepOpen(w), `Keep ${w.name} open`)
+        keep.disabled = busy.has(w.key)
+        actions.append(keep)
+      }
+      for (const [action, can, label] of [['stop', w.canStop, 'Stop'], ['close', w.canClose, 'Close']]) {
+        if (!can) continue
+        const b = button(label, 'btn btn-quiet', `${action}:${w.key}`, () => plan(w, action), `${label} ${action === 'close' ? 'the terminal of ' : ''}${w.name}`)
+        b.disabled = Boolean(box)
+        actions.append(b)
+      }
+    }
+    if (finished && !w.terminalOpen) actions.append(el('span', 'wk-closed', 'Terminal closed'))
+    else if (!finished && !w.canRead && !w.canFocus && !w.canStop && !w.canOpenWorkspace) actions.append(el('span', 'wk-closed', 'Orca gave no terminal for this agent.'))
     if (actions.children.length) card.append(actions)
+    if (box) card.append(confirmBox(w, box))
 
     const n = w.key ? notes.get(w.key) : null
     if (n) {
@@ -217,7 +329,7 @@ export function createWorkersView({ request, openExternal, onChange, timeoutMs =
     const tiles = el('dl', 'wk-tiles')
     tiles.append(
       tile('Needs attention', st.attention.total, `${st.attention.blocked} blocked · ${st.attention.waiting} waiting`, st.attention.total > 0 ? 'wk-tile-alert' : ''),
-      tile('Working', st.working.count, plural(st.working.terminals, 'running terminal', 'running terminals')),
+      tile('Working', st.working.count, st.working.running ? `${st.working.terminals} of ${st.working.running} with a terminal` : 'no agents running'),
       tile('Finished', st.finished.total, `${st.finished.open} open · ${st.finished.settled} settled`),
       tile('Failed', st.failed.count, 'in recent bot work')
     )
@@ -289,6 +401,11 @@ export function createWorkersView({ request, openExternal, onChange, timeoutMs =
     if (d.finishedHidden > 0) warn.push(`${d.finishedHidden} older finished workers are not shown.`)
     if (warn.length) {
       const p = el('p', 'wk-note', warn.join(' '))
+      p.setAttribute('role', 'status')
+      root.append(p)
+    }
+    if (flash) {
+      const p = el('p', `wk-note wk-flash${flash.ok ? '' : ' wk-error'}`, flash.text)
       p.setAttribute('role', 'status')
       root.append(p)
     }
