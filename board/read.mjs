@@ -2,9 +2,8 @@
 // network, no writes, no persistence. The only variable arguments come from the CLI's own
 // answers and must match a strict pattern: a bot name, a pagination cursor, a dispatch id.
 import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { launcherPath } from './orcapath.mjs'
 import { normalizeBotWork, normalizeSupervised } from './ledger.mjs'
 import { MAX_PAGES, MAX_WORKERS, applyWorkerInfo, normalizeDetail, isItemRef, workspacePath, isCursor, isDispatchRef, normalizeBots, normalizePages, normalizeUsage, normalizeWorkList, normalizeWorkerInfo } from './normalize.mjs'
 
@@ -14,16 +13,6 @@ function cleanEnv() {
   const env = {}
   for (const k of ENV_KEYS) if (typeof process.env[k] === 'string') env[k] = process.env[k]
   return env
-}
-
-/** Absolute path of the CLI launcher inside the running Orca's own resources folder. A bare
- *  "orca.exe" is wrong here: the worker's cwd is Orca's install folder, where Windows matches the
- *  GUI `Orca.exe` case-insensitively and starts a second app instead of the CLI. */
-function launcherPath() {
-  const resources = process.env.ORCA_APP_RESOURCES_PATH
-  if (typeof resources !== 'string' || resources === '') return null
-  const file = join(resources, 'bin', process.platform === 'win32' ? 'orca.exe' : 'orca')
-  return existsSync(file) ? file : null
 }
 
 /** Real runner: resolves with stdout text, rejects with a coded Error that carries no CLI output. */

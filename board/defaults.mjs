@@ -7,9 +7,10 @@ import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { chmod, mkdir, readFile, readdir, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { TYPES, effective, isRoute, parseModel, pick, readSettings, renderRules, resolveRoute } from '../bundled/pick.mjs'
+import { resourceDirs } from './orcapath.mjs'
 import { writeWhole } from './write.mjs'
 
 export const BUNDLED = fileURLToPath(new URL('../bundled', import.meta.url))
@@ -37,15 +38,17 @@ function runsScripts(program) {
 
 /** Orca runs a plugin's worker on a runtime of its own that takes only Orca's commands, so the program
  *  for the picker may be the app itself, found beside that runtime's `resources` folder. */
-export async function scriptProgram(execPath, probe = runsScripts) {
+export async function scriptProgram(execPath, probe = runsScripts, resources = []) {
   const found = /^(.*)[\\/]resources[\\/]/i.exec(execPath)
   const names = process.platform === 'win32' ? ['Orca.exe'] : process.platform === 'darwin' ? ['MacOS/Orca'] : ['orca-ide', 'orca']
-  const beside = found ? names.map((n) => join(found[1], n)).filter((p) => existsSync(p)) : []
+  // The app is one folder above its resources, also when something else is running this.
+  const roots = [...(found ? [found[1]] : []), ...resources.map((r) => dirname(r))]
+  const beside = [...new Set(roots.flatMap((root) => names.map((n) => join(root, n))))].filter((p) => existsSync(p))
   for (const program of [...beside, execPath]) if (await probe(program)) return program
   return null
 }
 
-export function createDefaults({ home = homedir(), bundled = BUNDLED, execPath = process.execPath, probe } = {}) {
+export function createDefaults({ home = homedir(), bundled = BUNDLED, execPath = process.execPath, resources = execPath === process.execPath ? resourceDirs() : [], probe } = {}) {
   let chosen = null // the program search, made once
   const root = join(home, '.orca', 'boatyard')
   const live = join(root, 'live')
@@ -116,7 +119,7 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, execPath =
   async function write() {
     await mkdir(live, { recursive: true })
     for (const f of COPIED) await put(join(live, f), await readFile(join(bundled, f), 'utf8'))
-    const program = await (chosen ??= scriptProgram(execPath, probe))
+    const program = await (chosen ??= scriptProgram(execPath, probe, resources))
     for (const name of ['pick', 'add-skills']) {
       if (program) await put(join(live, name), shLauncher(program, `${name}.mjs`), 0o755)
       else await rm(join(live, name), { force: true })
