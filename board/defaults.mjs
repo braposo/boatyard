@@ -1,5 +1,6 @@
 // Boatyard's own files under <home>/.orca/boatyard:
-//   settings.json  only what the owner changed; written after a confirm, never by an update
+//   settings.json  only what the owner changed and their own rules; written after a confirm, never by an update
+//   projects/      notes bots share, one folder per project; only a missing index.md is ever written here
 //   live/          the shipped defaults, the picker, the house rules and Shipwright's text, rewritten
 //                  whenever the plugin starts or a setting changes, so bots that read them stay current
 // Nothing else is written, and no account data is ever stored.
@@ -17,7 +18,19 @@ import { writeWhole } from './write.mjs'
 export const BUNDLED = fileURLToPath(new URL('../bundled', import.meta.url))
 export const EXAMPLES = fileURLToPath(new URL('../templates/examples', import.meta.url))
 const CHART_MAX = 2000
-const COPIED = ['defaults.json', 'pick.mjs', 'add-skills.mjs', 'shipwright.md', 'checkup.md']
+const RULE_MAX = 300
+const OWN_RULES_MAX = 30
+const PROJECTS_INDEX = `# Projects
+
+Notes that every bot shares, one folder per project. Bots write these. Boatyard never overwrites them.
+
+- One line per project below: its folder name and what it is. Name the folder after the repository.
+- Each folder has a short \`index.md\` of dated lines. Longer notes go in files beside it, each named in that index.
+- Never put secrets, keys or passwords here.
+
+## Index
+`
+const COPIED = ['defaults.json', 'pick.mjs', 'add-skills.mjs', 'shipwright.md', 'coordinator.md', 'checkup.md']
 export const PACK_LABELS = { core: 'Core, every bot', coding: 'Coding', design: 'Design', review: 'Review', research: 'Research and writing', coordination: 'Coordination' }
 const NAME_RE = /^[A-Za-z0-9._:/-]{1,100}$/
 const refuse = (userMessage) => Object.assign(new Error('refused'), { code: 'refused', userMessage })
@@ -166,6 +179,11 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
   const publish = () => inTurn(root, write)
   async function write() {
     await mkdir(live, { recursive: true })
+    // The shared notes live beside live/, not in it. The index is started once and then left to the bots.
+    await mkdir(join(root, 'projects'), { recursive: true })
+    await writeWhole(join(root, 'projects', 'index.md'), PROJECTS_INDEX, { exclusive: true }).catch((e) => {
+      if (e?.code !== 'EEXIST') throw e
+    })
     for (const f of COPIED) await put(join(live, f), await readFile(join(bundled, f), 'utf8'))
     const program = await (chosen ??= scriptProgram(execPath, probe, resources))
     for (const name of ['pick', 'add-skills']) {
@@ -219,6 +237,7 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
       skillNames: await skillNames(),
       setups: eff.setups.map((x) => ({ id: x.id, name: x.name, chart: x.chart, changed: x.changed })),
       rules: eff.rules.map((r) => ({ id: r.id, text: r.text, coding: r.coding === true, changed: r.changed, fallback: d.rules.find((x) => x.id === r.id).text })),
+      ownRules: eff.ownRules,
       routes: TYPES.map((t) => ({ type: t, list: eff.routes[t], changed: !sameList(eff.routes[t], d.routes[t]), ...standingOf(t, eff, models, usage, now) })),
       choices: choicesOf(d, models),
       waitMinutes: { value: eff.waitMinutes, changed: eff.waitMinutes !== d.waitMinutes },
@@ -253,9 +272,30 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
       if (!rule) throw refuse('That rule does not exist.')
       what = `the rule “${rule.text.slice(0, 60)}”`
       const v = back ? rule.text : typeof value === 'string' ? value.trim() : null
-      if (v === null || v.length > 300 || /[\u0000-\u001f]/.test(v)) throw refuse('A rule is one line of at most 300 characters. Leave it empty to turn it off.')
+      if (v === null || v.length > RULE_MAX || /[\u0000-\u001f]/.test(v)) throw refuse('A rule is one line of at most 300 characters. Leave it empty to turn it off.')
       apply = (next) => inside(next, 'rules', id, v, v === rule.text)
       text = v || '(turned off)'
+    } else if (key === 'ownRule') {
+      // `id` is the rule as it reads now (none to add one), so a change never lands on another rule.
+      const old = typeof id === 'string' ? id : null
+      const v = back ? null : typeof value === 'string' ? value.trim() : ''
+      if (back && old === null) throw refuse('Choose one of your rules.')
+      if (v !== null && (!v || v.length > RULE_MAX || /[\u0000-\u001f\u007f\u2028\u2029]/.test(v))) throw refuse('A rule is one line of 1 to 300 characters.')
+      const change = (list) => {
+        if (old !== null && !list.includes(old)) throw refuse('That rule has changed meanwhile. Open Defaults again.')
+        if (v !== null && v !== old && list.includes(v)) throw refuse('You already have that rule.')
+        if (old === null && list.length >= OWN_RULES_MAX) throw refuse(`Keep at most ${OWN_RULES_MAX} rules of your own.`)
+        if (old === null) return [...list, v]
+        return list.flatMap((r) => (r !== old ? [r] : v === null ? [] : [v]))
+      }
+      change(effective(d, settings().value).ownRules)
+      what = old === null ? 'your own rules by adding' : v === null ? 'your own rules by removing' : 'one of your own rules to'
+      apply = (next) => {
+        const list = change(effective(d, next).ownRules)
+        if (list.length) next.ownRules = list
+        else delete next.ownRules
+      }
+      text = v ?? old
     } else if (key === 'chart') {
       const setup = d.setups.find((x) => x.id === id)
       if (!setup) throw refuse('That setup does not exist.')
@@ -307,7 +347,7 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
       text = value ? 'A checkup will leave it out.' : 'A checkup will include it.'
     } else throw refuse('That setting does not exist.')
     return {
-      summary: [`${back ? 'Put back' : 'Change'} ${what}:`, `  ${text}`, 'Saved on this computer only, in your Boatyard settings.'],
+      summary: [`${back && key !== 'ownRule' ? 'Put back' : 'Change'} ${what}:`, `  ${text}`, 'Saved on this computer only, in your Boatyard settings.'],
       exec: () =>
         inTurn(root, async () => {
           await mkdir(root, { recursive: true })
@@ -317,7 +357,7 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
           apply(next)
           await put(settingsFile, JSON.stringify(next, null, 2) + '\n')
           await write()
-          return back ? 'Put back to the default.' : 'Saved.'
+          return back ? (key === 'ownRule' ? 'Removed.' : 'Put back to the default.') : 'Saved.'
         })
     }
   }

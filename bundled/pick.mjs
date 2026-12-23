@@ -21,7 +21,7 @@ export const isRoute = (s) => typeof s === 'string' && ROUTE_RE.test(s)
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 /** settings.json as it was parsed: usable only as an object whose known entries have the right shape. */
 export const isSettings = (s) =>
-  isObject(s) && ['rules', 'routes', 'packs', 'charts'].every((k) => s[k] === undefined || isObject(s[k])) && ['avoid', 'privateBots'].every((k) => s[k] === undefined || Array.isArray(s[k]))
+  isObject(s) && ['rules', 'routes', 'packs', 'charts'].every((k) => s[k] === undefined || isObject(s[k])) && ['avoid', 'privateBots', 'ownRules'].every((k) => s[k] === undefined || Array.isArray(s[k]))
 export const SETTINGS_WARNING = 'your settings.json could not be read, so the defaults were used. Fix or remove that file'
 
 /** The shipped defaults with the owner's changes on top. `settings` holds only changes. */
@@ -47,7 +47,7 @@ export function effective(defaults, settings) {
   })
   const number = (key) => (Number.isFinite(s[key]) && s[key] >= 0 ? s[key] : defaults[key])
   const list = (key, fallback) => (Array.isArray(s[key]) ? s[key].filter((x) => typeof x === 'string') : fallback)
-  return { rules, routes, packs, setups, waitMinutes: number('waitMinutes'), aheadPoints: number('aheadPoints'), limitPercent: number('limitPercent'), avoid: list('avoid', defaults.avoid), privateBots: list('privateBots', []) }
+  return { rules, routes, packs, setups, waitMinutes: number('waitMinutes'), aheadPoints: number('aheadPoints'), limitPercent: number('limitPercent'), avoid: list('avoid', defaults.avoid), privateBots: list('privateBots', []), ownRules: list('ownRules', []) }
 }
 
 /** The house rules as the text every bot reads. */
@@ -58,6 +58,7 @@ export function renderRules(eff, pickerCommand, addCommand) {
   if (skills.length) lines.push('', '## Core skills, if you have them', '', 'When a line applies, load that skill before going on. Knowing its name is not enough.', '', ...skills.map((r) => `- ${r.text}`))
   const coding = on.filter((r) => r.coding)
   if (coding.length) lines.push('', '## Bots that write code', '', ...coding.map((r) => `- ${r.text}`))
+  if (eff.ownRules.length) lines.push('', '## Your owner’s own rules', '', 'Every bot follows these too.', '', ...eff.ownRules.map((r) => `- ${r}`))
   if (eff.privateBots.length) lines.push('', '## Private bots', '', `Leave these out of any checkup: ${eff.privateBots.join(', ')}.`)
   lines.push('', '## Picking a model', '', '- Before starting a worker, run the model picker and use its agent, model and effort. Say its reason if asked.',
     '- Never use paid overage or a manual usage reset. Change provider at most once in one task.', '', '```sh', pickerCommand, '```', '',

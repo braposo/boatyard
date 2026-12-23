@@ -15,7 +15,7 @@ const SHIPPED = readdirSync(join(BUNDLED, 'skills')).filter((n) => !n.startsWith
 const FACTORY = DEFAULTS.setups[0]
 
 test('every bot in a setup gets a card with the rules, the chart and all its skills, within Orca’s limits', async () => {
-  assert.deepEqual(FACTORY.bots.filter((b: any) => b.start).map((b: any) => b.template), ['engineering-lead', 'verifier'])
+  assert.deepEqual(FACTORY.bots.filter((b: any) => b.start).map((b: any) => b.template), ['coordinator', 'engineering-lead', 'verifier'])
   const home = temp()
   const defaults = createDefaults({ home, execPath: process.execPath, probe: async () => true })
   await defaults.publish()
@@ -37,8 +37,8 @@ test('every bot in a setup gets a card with the rules, the chart and all its ski
   }
   const md = read(join(defaults.paths.live, 'setups.md'))
   assert.ok(md.includes(FACTORY.chart))
-  assert.match(md, /Preselected: Engineering Lead, Verifier\. Can be added later: Bug Fixer, Gardener\./)
-  assert.equal(md.match(/orca bot create --offer/g)!.length, 4)
+  assert.match(md, /Preselected: Coordinator, Engineering Lead, Verifier\. Can be added later: Bug Fixer, Gardener\./)
+  assert.equal(md.match(/orca bot create --offer/g)!.length, 5)
   rmSync(home, { recursive: true, force: true })
 })
 

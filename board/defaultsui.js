@@ -11,7 +11,7 @@ const el = (tag, cls, text) => {
 }
 
 // ---- names people know ----
-const RULE_NAMES = { override: 'Rules come first', small: 'Small choices', restate: 'Restate the goal', done: 'Prove it works', unslop: 'Plain writing', reflect: 'Learning from a chat', ask: 'Ask first', proof: 'Prove coding work', workers: 'How many workers', review: 'Review before a release', chats: 'Short, quiet chats', context: "Context isn't a task", role: 'Stick to your role' }
+const RULE_NAMES = { override: 'Rules come first', small: 'Small choices', restate: 'Restate the goal', done: 'Prove it works', unslop: 'Plain writing', reflect: 'Learning from a chat', ask: 'Ask first', proof: 'Prove coding work', workers: 'How many workers', review: 'Review before a release', chats: 'Short, quiet chats', context: "Context isn't a task", memory: 'Memory and project notes', role: 'Stick to your role' }
 const TYPE_LABELS = { small: 'Small work', normal: 'Normal work', complex: 'Complex work', hard: 'Hard decisions', review: 'Review' }
 const AGENTS = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', cursor: 'Cursor', grok: 'Grok' }
 // family -> [maker's name for it, the agent that is that maker's own]
@@ -197,6 +197,57 @@ export function defaultsPanel({ request }) {
     return s
   }
 
+  /** Rules you add yourself: kept in your settings on this computer, and written into every bot's rules. */
+  function ownRulesCard() {
+    const s = card('Your own rules', 'Every bot follows these too. They stay on this computer.')
+    const field = (form, id, text, label) => {
+      const t = el('textarea', 'field-input')
+      t.rows = 4
+      t.maxLength = 300
+      t.value = text
+      t.setAttribute('aria-label', label)
+      refs.set(`first-${id}`, t)
+      form.append(t)
+      return () => t.value
+    }
+    const mine = data.ownRules ?? []
+    mine.forEach((text, i) => {
+      const id = `own-${i}`
+      const box = el('div', 'default-item')
+      const { host, note, send } = change(id)
+      const row = el('div', 'default-actions')
+      if (editing === id) {
+        const form = el('div', 'default-editor')
+        const value = field(form, id, text, `Your rule ${i + 1}`)
+        form.addEventListener('keydown', (e) => e.key === 'Escape' && close(id))
+        box.append(form)
+        row.append(button('Save', null, () => send('ownRule', value(), text), { cls: 'btn btn-primary' }), button('Cancel', null, () => close(id), { cls: 'btn btn-quiet' }))
+      } else {
+        box.append(textValue(text))
+        row.append(
+          button('Edit', `edit-${id}`, () => show(id, `first-${id}`), { cls: 'link-btn', aria: `Edit your rule ${i + 1}` }),
+          button('Remove', null, () => send('ownRule', null, text), { cls: 'btn btn-quiet', aria: `Remove your rule ${i + 1}` })
+        )
+      }
+      box.append(row, host, note)
+      s.append(box)
+    })
+    const id = 'own-new'
+    const { host, note, send } = change(id)
+    const row = el('div', 'default-actions')
+    if (editing === id) {
+      const form = el('div', 'default-editor')
+      const value = field(form, id, '', 'New rule')
+      form.addEventListener('keydown', (e) => e.key === 'Escape' && close(id))
+      s.append(form)
+      row.append(button('Save', null, () => send('ownRule', value()), { cls: 'btn btn-primary' }), button('Cancel', null, () => close(id), { cls: 'btn btn-quiet' }))
+    } else {
+      row.append(button('Add a rule', `edit-${id}`, () => show(id, `first-${id}`)))
+    }
+    s.append(row, host, note)
+    return s
+  }
+
   function setupsCard() {
     const s = card('Setups', 'What Shipwright offers to set up. The bots in a setup read its chart, so a change reaches them too.')
     for (const x of data.setups ?? []) {
@@ -326,7 +377,7 @@ export function defaultsPanel({ request }) {
       w.setAttribute('role', 'alert')
       wrap.append(w)
     }
-    wrap.append(rulesCard(), setupsCard(), packsCard(), modelsCard(), privateCard(), lessUsedCard())
+    wrap.append(rulesCard(), ownRulesCard(), setupsCard(), packsCard(), modelsCard(), privateCard(), lessUsedCard())
     refs.get(focusId)?.focus?.()
     focusId = null
   }
