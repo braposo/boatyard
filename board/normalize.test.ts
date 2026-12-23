@@ -214,8 +214,18 @@ test('normalizeDetail names bots from the item, reads the wait note and question
   assert.equal(w.events[2].count, 2)
   assert.ok(!JSON.stringify(w).includes('secret') && !JSON.stringify(w).includes('insecure'))
   const q = normalizeDetail({ ok: true, result: { item: { ...base, status: 'needs_you', question: { text: 'Merge now?', options: [{ label: 'Yes', detail: 'ship it' }, 'Wait'] }, wait: { text: 'ignored', at: 1 } }, events: [] } }, 'u1')
-  assert.deepEqual(q.question, { text: 'Merge now?', options: [{ label: 'Yes', detail: 'ship it' }, { label: 'Wait', detail: null }] })
+  const no = { detail: null, recommended: false }
+  assert.deepEqual(q.question, { text: 'Merge now?', decisions: [{ question: null, options: [{ ...no, label: 'Yes', detail: 'ship it' }, { ...no, label: 'Wait' }] }] })
   assert.equal(q.waitNote, null)
+})
+
+test('normalizeDetail reads the question lines and replies Orca stores', async () => {
+  const { normalizeDetail } = await import('./normalize.mjs')
+  const ask = (question: any) => normalizeDetail({ ok: true, result: { item: { uid: 'u1', number: 4, title: 'T', status: 'needs_you', question }, events: [] } }, 'u1').question
+  const stored = { eventId: 'e1', text: 'Synthetic context.', gist: 'Short', decisions: [{ question: 'Which day?', replies: [{ label: 'Tuesday', recommended: true }, { label: 'Thursday' }] }, { question: 'Tell the team?', replies: [] }] }
+  assert.deepEqual(ask(stored), { text: 'Synthetic context.', decisions: [{ question: 'Which day?', options: [{ label: 'Tuesday', detail: null, recommended: true }, { label: 'Thursday', detail: null, recommended: false }] }, { question: 'Tell the team?', options: [] }] })
+  assert.equal(ask({ gist: 'Only a gist', decisions: [{ question: 'Go?', replies: [] }] }).text, 'Only a gist')
+  assert.deepEqual(ask({ question: 'Old ask?' }), { text: 'Old ask?', decisions: [] })
 })
 
 // ---- Proof: only a completed worker's report counts, and only as what the worker said ----

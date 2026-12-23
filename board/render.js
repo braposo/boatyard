@@ -498,6 +498,24 @@ function proofView(d, ctx) {
 }
 
 /** One item's real fields, as read on demand. A field Orca did not give is not shown. */
+/** One question Orca holds: its line and its choices, listed to read, not to press. */
+function decisionView(q, context) {
+  const box = el('div', 'decision')
+  if (q.question && q.question !== context) box.append(el('p', 'decision-question', q.question))
+  if (q.options.length) {
+    const list = el('ol', 'options')
+    for (const o of q.options) {
+      const li = el('li', 'option')
+      li.append(el('span', 'option-label', o.label))
+      if (o.recommended) li.append(el('span', 'badge', 'Recommended'))
+      if (o.detail) li.append(el('span', 'option-detail', o.detail))
+      list.append(li)
+    }
+    box.append(list)
+  }
+  return box
+}
+
 function detailView(d, { openExternal, onNote, onShow, onChat, findItem, openItem }) {
   const now = Date.now()
   const open = (url) =>
@@ -535,6 +553,7 @@ function detailView(d, { openExternal, onNote, onShow, onChat, findItem, openIte
     box.append(el('span', 'standing-label', stand[0]), line)
     if (stand[2]) box.append(el('span', 'standing-at', ago(stand[2], now)))
     if (d.question) {
+      for (const q of d.question.decisions) box.append(decisionView(q, d.question.text))
       const how = el('div', 'standing-how')
       how.append(el('p', 'standing-hint', d.canChat ? 'Boatyard cannot answer for you. Answer in the chat that asked, or on the item in Orca.' : 'Boatyard cannot answer for you. Answer on the item in Orca.'))
       if (d.canChat && onChat) {
@@ -558,16 +577,6 @@ function detailView(d, { openExternal, onNote, onShow, onChat, findItem, openIte
     parent.append(s)
   }
   if (d.doneMeans) block(facts, 'Done means', prose(d.doneMeans, ctx, { cls: 'prose-tight' }), ' callout')
-  if (d.question && d.question.options.length) {
-    const list = el('ol', 'options')
-    d.question.options.forEach((o) => {
-      const li = el('li', 'option')
-      li.append(el('span', 'option-label', o.label))
-      if (o.detail) li.append(el('span', 'option-detail', o.detail))
-      list.append(li)
-    })
-    block(facts, 'Options', list)
-  }
   if (d.workers.length) {
     const list = el('ul', 'detail-list')
     for (const w of d.workers) {

@@ -328,18 +328,28 @@ function urlFrom(l) {
   return { url, host, label: long(l.name, 80) || long(l.title, 80) }
 }
 
-/** The question Orca holds for the owner. Its exact shape is not documented, so read the usual
- *  names and keep only text and short option labels. Null when there is none. */
+/** The question Orca holds for the owner: `text` is the context, and each of `decisions` is one
+ *  question line with its `replies`. A single ask with `options` (also as `questions[]` or a list) is
+ *  still read. Only text and short choice labels are kept. Null when there is none. */
 function questionFrom(raw) {
   const q = Array.isArray(raw) ? raw[0] : raw && typeof raw === 'object' && Array.isArray(raw.questions) ? raw.questions[0] : raw
   if (!q || typeof q !== 'object') return null
-  const text = long(q.text ?? q.question ?? q.ask ?? q.prompt, 300)
+  const held = Array.isArray(q.decisions) ? q.decisions.filter((d) => d && typeof d === 'object') : []
+  const text = long(q.text ?? (held.length ? q.gist : q.question ?? q.ask ?? q.prompt), 300)
+  const decisions = (held.length ? held : [{ options: q.options }])
+    .slice(0, 4)
+    .map((d) => ({ question: long(d.question, 300), options: choicesFrom(Array.isArray(d.replies) ? d.replies : d.options) }))
+    .filter((d) => d.question || d.options.length)
+  return { text, decisions }
+}
+
+function choicesFrom(list) {
   const options = []
-  for (const o of Array.isArray(q.options) ? q.options : []) {
+  for (const o of Array.isArray(list) ? list : []) {
     const name = typeof o === 'string' ? long(o, 120) : o && typeof o === 'object' ? long(o.label ?? o.text ?? o.title, 120) : null
-    if (name && options.length < 6) options.push({ label: name, detail: o && typeof o === 'object' ? long(o.detail ?? o.hint ?? o.description, 200) : null })
+    if (name && options.length < 6) options.push({ label: name, detail: o && typeof o === 'object' ? long(o.detail ?? o.hint ?? o.description, 200) : null, recommended: o?.recommended === true })
   }
-  return { text, options }
+  return options
 }
 
 /** One settled worker's report for the Proof section, or null. */

@@ -420,3 +420,20 @@ test('Open chat on a question opens the chat that asked, and no chat id reaches 
   assert.equal(((await worker.request('item.chat', { uid: 'u1' })) as any).ok, false)
   await worker.deactivate()
 })
+
+test('a question item shows its context, question line and choices, with nothing to press but Open chat', async () => {
+  const show = showAnswer('u2') as any
+  show.result.item = { ...show.result.item, status: 'needs_you', question: { eventId: 'e9', text: 'Synthetic context.', gist: 'Short', decisions: [{ question: 'Synthetic question line?', replies: [{ label: 'Synthetic first', recommended: true }, { label: 'Synthetic second' }] }] } }
+  const run = async (args: string[]) => (args.join(' ').startsWith('bot item show ') ? JSON.stringify(show) : cli(args))
+  const worker = await mountWorker({ default: createActivate({ read: () => readBoard(run), readOne: (uid: string, _r: any, paths: any, asked: any) => readItem(uid, run, paths, asked), run }) }, { host: mockHost({}) })
+  const root = new Node_('div')
+  mount(root as any, (name: string, input?: any) => worker.request(name, input))
+  await settle()
+  root.find((n) => n.tag === 'button' && String(n.attrs['aria-label']).startsWith('Open item 2'))!.click()
+  await settle()
+  const box = root.find((n) => n.className === 'standing')!
+  for (const t of ['Synthetic context.', 'Synthetic question line?', 'Synthetic first', 'Recommended', 'Synthetic second']) assert.ok(box.textContent.includes(t), t)
+  assert.equal(all(box, (n) => n.tag === 'li').length, 2)
+  assert.equal(all(box.find((n) => n.className === 'decision')!, (n) => n.tag === 'button').length, 0)
+  await worker.deactivate()
+})
