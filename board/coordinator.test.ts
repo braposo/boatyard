@@ -49,6 +49,19 @@ test('every bot gets the memory rule, short enough to edit', async () => {
   rmSync(home, { recursive: true, force: true })
 })
 
+test('the sync rule is short, names a published skill, and new bots get the skill', async () => {
+  const home = temp()
+  const d = await start(home)
+  const rule = DEFAULTS.rules.find((r: any) => r.id === 'sync')
+  assert.ok(rule.text.length <= 300 && !rule.coding && !rule.skill)
+  const path = /~\/\.orca\/boatyard\/(live\/\S+SKILL\.md)/.exec(rule.text)![1]
+  const skill = read(join(d.paths.root, path))
+  for (const words of ['at most 30 lines and 4 KB', 'orca bot memory forget --fact', 'archive.md', 'before changing or dropping a decision']) assert.ok(skill.includes(words), words)
+  assert.ok(read(join(d.paths.live, 'coordinator.md')).includes(path))
+  assert.ok(DEFAULTS.packs.core.includes('sync-memory'))
+  rmSync(home, { recursive: true, force: true })
+})
+
 test('your own rules are added, changed and removed after a confirm, and reach every bot', async () => {
   const home = temp()
   const d = await start(home)

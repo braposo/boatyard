@@ -25,7 +25,7 @@ const PROJECTS_INDEX = `# Projects
 Notes that every bot shares, one folder per project. Bots write these. Boatyard never overwrites them.
 
 - One line per project below: its folder name and what it is. Name the folder after the repository.
-- Each folder has a short \`index.md\` of dated lines. Longer notes go in files beside it, each named in that index.
+- Each folder has a short \`index.md\` of dated lines, at most 30 lines and 4 KB. Longer notes go in files beside it, each named in that index. Old lines go in \`archive.md\`.
 - Never put secrets, keys or passwords here.
 
 ## Index
