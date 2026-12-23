@@ -1,5 +1,6 @@
 import { botsView } from './bots.js'
 import { createWorkersView } from './workersview.js'
+import { friendlyModel } from './names.js'
 // Finished items stay in the Done lane for this many days after Orca's completion time (`closedAt`);
 // older ones move to the Archive list. The one place to change it.
 export const DONE_DAYS = 3
@@ -8,7 +9,7 @@ const ARCHIVE_PAGE = 50
 
 const LANES = [
   { id: 'planned', label: 'Planned', empty: 'Nothing planned.' },
-  { id: 'in_progress', label: 'In progress', empty: 'Nothing in progress.' },
+  { id: 'in_progress', label: 'In progress', short: 'Active', empty: 'Nothing in progress.' },
   { id: 'waiting', label: 'Waiting', empty: 'Nothing waiting.' },
   { id: 'needs_you', label: 'Needs you', empty: 'Nothing needs you.' },
   { id: 'done', label: 'Done', empty: `Nothing finished in the last ${DONE_DAYS} days.` }
@@ -55,15 +56,17 @@ function metaLine(parts) {
 }
 const text = (cls, v) => (v ? el('span', cls, v) : null)
 
-/** A worker as one line: state dot, agent and model, state, workspace. */
+/** A worker on two lines: state dot, state and model; then its workspace. */
 function workerLine(w, tag = 'div') {
   const line = el(tag, 'worker')
   const st = String(w.state || '').toLowerCase().replace(/[^a-z0-9]+/g, '-')
   const dot = el('span', `state-dot state-${st || 'none'}`)
   dot.setAttribute('aria-hidden', 'true')
-  line.append(dot)
-  line.append(el('span', 'worker-name', [w.agent, w.model].filter(Boolean).join(' ') || 'Worker'))
-  if (w.state) line.append(el('span', 'worker-state', w.state))
+  const first = el('span', 'worker-first')
+  first.append(dot)
+  if (w.state) first.append(el('span', 'worker-state', w.state.charAt(0).toUpperCase() + w.state.slice(1)))
+  first.append(el('span', 'worker-name', friendlyModel(w.agent, w.model)))
+  line.append(first)
   if (w.workspace) line.append(el('span', 'worker-ws', w.workspace))
   return line
 }
@@ -81,6 +84,13 @@ function openTitle(item, onOpen) {
   return h
 }
 
+/** Title and number share a line, so the number never drops to a line of its own. */
+function cardHead(item, onOpen) {
+  const head = el('div', 'card-head')
+  head.append(openTitle(item, onOpen), el('span', 'id', `#${item.number}`))
+  return head
+}
+
 /** Open work: title first, one meta line (bot, origin, number), then workers. Status is the lane's job. */
 function card(item, onOpen) {
   const asks = item.kind === 'action'
@@ -88,7 +98,7 @@ function card(item, onOpen) {
   c.setAttribute('aria-label', `Item ${item.number}, ${item.statusLabel}`)
   const badge = asks ? text('badge badge-action', 'Question') : null
   if (badge) badge.title = 'Orca holds a question for you on this item'
-  c.append(openTitle(item, onOpen), metaLine([botTag(item.bot), text('origin', item.origin), badge, el('span', 'id', `#${item.number}`)]))
+  c.append(cardHead(item, onOpen), metaLine([botTag(item.bot), text('origin', item.origin), badge]))
   if (item.workers.length) {
     const workers = el('div', 'workers')
     for (const w of item.workers) workers.append(workerLine(w))
@@ -105,7 +115,7 @@ function doneCard(item, onOpen) {
   const c = el('article', 'card card-done')
   c.setAttribute('aria-label', `Item ${item.number}, ${item.outcome}`)
   const cancelled = item.outcome.toLowerCase() === 'cancelled'
-  c.append(openTitle(item, onOpen), metaLine([botTag(item.bot), cancelled ? text('badge', item.outcome) : null, noProofMark(item), text('origin', finishedAt(item.closedAt)), el('span', 'id', `#${item.number}`)]))
+  c.append(cardHead(item, onOpen), metaLine([botTag(item.bot), cancelled ? text('badge', item.outcome) : null, noProofMark(item), text('origin', finishedAt(item.closedAt))]))
   return c
 }
 
@@ -116,7 +126,7 @@ function meter(label, name, w) {
   cell.append(el('p', 'meter-head', label), el('span', 'meter-pct', `${pct}%`))
   const track = el('div', 'meter-track')
   track.setAttribute('role', 'meter')
-  track.setAttribute('aria-label', `${name} ${label.toLowerCase()} used`)
+  track.setAttribute('aria-label', `${name} ${label.toLowerCase()}`)
   track.setAttribute('aria-valuemin', '0')
   track.setAttribute('aria-valuemax', '100')
   track.setAttribute('aria-valuenow', String(pct))
@@ -135,7 +145,8 @@ function trendBlock(name, label, t, perDay) {
   const readings = t && Array.isArray(t.bars) ? t.bars : []
   const real = readings.filter((b) => b !== null).length
   const spark = el('div', 'spark')
-  if (real >= 2) {
+  if (real < 2) spark.className = 'spark spark-empty'
+  else {
     spark.setAttribute('role', 'img')
     spark.setAttribute('aria-label', `${name} ${label.toLowerCase()} used, ${t.label.toLowerCase()}: ${readings.map((b) => (b === null ? 'no reading' : `${b}%`)).join(', ')}`)
     for (const b of readings) {
@@ -150,29 +161,78 @@ function trendBlock(name, label, t, perDay) {
   else if (t && t.verdict === 'steady') line = 'Barely moving this window.'
   else if (t && (t.verdict === 'runs-out' || t.verdict === 'lasts')) {
     const rate = perDay ? t.pace * 24 : t.pace
-    const pace = `About ${rate < 1 ? 'under 1' : Math.round(rate)}% ${perDay ? 'a day' : 'an hour'}.`
+    const pace = `${rate < 1 ? 'Under 1' : `About ${Math.round(rate)}`}% ${perDay ? 'a day' : 'an hour'}.`
     line = t.verdict === 'runs-out' ? `${pace} At this pace it runs out around ${when(t.runsOutAt)}, before it resets ${when(t.resetsAt)}.` : `${pace} At this pace it lasts until it resets.`
   }
   text.textContent = line
-  if (real >= 2) box.append(el('p', 'trend-label', t.label), spark)
-  box.append(text)
+  // The label and bar space are always there, so providers line up side by side.
+  box.append(el('p', 'trend-label', (t && t.label) || (perDay ? 'Last 14 days' : 'Last 24 hours')), spark, text)
   return box
 }
 
-/** A strip with one block per provider Orca reports; not tied to any item. */
-function usageSection(usage, trend = []) {
+const HIGH_PCT = 90
+const percent = (w) => Math.max(0, Math.min(100, Math.round(w.usedPercent)))
+
+/** The narrow view: one line per provider, and a note only when a limit is nearly used. */
+function usageBrief(usage) {
+  const table = el('table', 'usage-brief')
+  const head = el('tr')
+  for (const t of ['Provider', 'Session used', 'Week used']) {
+    const th = el('th', t === 'Provider' ? 'sr-only' : 'usage-num', t)
+    th.setAttribute('scope', 'col')
+    head.append(th)
+  }
+  table.append(head)
+  for (const u of usage) {
+    const tr = el('tr')
+    const name = el('th', 'usage-name', u.provider)
+    name.setAttribute('scope', 'row')
+    tr.append(name)
+    const notes = []
+    for (const [w, label] of [[u.session, 'Session'], [u.weekly, 'Weekly']]) {
+      const high = w && percent(w) >= HIGH_PCT
+      tr.append(el('td', `usage-num${high ? ' usage-high' : ''}`, w ? `${percent(w)}%` : '–'))
+      if (high) notes.push(`${label} limit ${percent(w) >= 100 ? 'used up' : 'nearly used'}.${w.resetsAt ? ` Resets ${when(w.resetsAt)}.` : ''}`)
+    }
+    table.append(tr)
+    if (notes.length) {
+      const row = el('tr')
+      const td = el('td', 'usage-note', notes.join(' '))
+      td.colSpan = 3
+      row.append(td)
+      table.append(row)
+    }
+  }
+  return table
+}
+
+/** A strip with one block per provider Orca reports; not tied to any item. `state.open` remembers
+ *  whether the narrow view shows the full blocks. */
+function usageSection(usage, trend = [], state = {}) {
   const sec = el('section', 'usage')
   sec.setAttribute('aria-labelledby', 'usage-head')
   const h = el('h2', 'section-head', 'Usage')
   h.id = 'usage-head'
-  sec.append(h)
+  const toggle = el('button', 'link-btn usage-toggle')
+  toggle.type = 'button'
+  const show = () => {
+    sec.className = state.open ? 'usage usage-open' : 'usage'
+    toggle.textContent = state.open ? 'Hide trends and reset times' : 'Show trends and reset times'
+    toggle.setAttribute('aria-expanded', String(Boolean(state.open)))
+  }
+  toggle.addEventListener('click', () => {
+    state.open = !state.open
+    show()
+  })
+  show()
+  sec.append(h, usageBrief(usage), toggle)
   const list = el('ul', 'usage-list')
   for (const u of usage) {
     const li = el('li', 'usage-row')
     li.append(el('span', 'usage-name', u.provider))
     const meters = el('div', 'meters')
-    if (u.session) meters.append(meter('Session', u.provider, u.session))
-    if (u.weekly) meters.append(meter('Weekly', u.provider, u.weekly))
+    if (u.session) meters.append(meter('Session used', u.provider, u.session))
+    if (u.weekly) meters.append(meter('Week used', u.provider, u.weekly))
     li.append(meters)
     const tr = Array.isArray(trend) ? trend.find((x) => x && x.provider === u.provider) : null
     const trends = el('div', 'trends')
@@ -335,7 +395,7 @@ function commentEntry(e, ctx, bot) {
   const li = el('li', `event event-comment${owner ? ' event-owner' : ''}`)
   const head = el('div', 'entry-head')
   const name = e.actorName || (e.actor === 'bot' ? 'Another bot' : 'Someone')
-  head.append(owner ? el('span', 'avatar', 'Y') : botDot(e.actorName || bot), el('strong', 'entry-name', name), el('span', 'entry-role', owner ? 'owner' : 'bot'), el('time', 'entry-at', clock(e.at)))
+  head.append(owner ? el('span', 'avatar', 'Y') : botDot(e.actorName || bot), el('strong', 'entry-name', name), ...(owner || e.actorName || e.actor !== 'bot' ? [el('span', 'entry-role', owner ? 'owner' : 'bot')] : []), el('time', 'entry-at', clock(e.at)))
   li.append(head, prose(e.text, ctx))
   return li
 }
@@ -417,7 +477,8 @@ function proofView(d, ctx) {
   for (const r of reports) {
     const ok = r.kind === 'report'
     const li = el('li', ok ? 'proof-entry' : 'proof-entry proof-bad')
-    const who = [r.title || 'Worker', r.agent, (d.workers.find((w) => w.ref === r.ref) || {}).model].filter(Boolean).join(' · ')
+    const model = (d.workers.find((w) => w.ref === r.ref) || {}).model
+    const who = [r.title || 'Worker', r.agent || model ? friendlyModel(r.agent, model) : null].filter(Boolean).join(' · ')
     li.append(el('span', 'proof-kind', r.kind === 'silent' ? silentLabel(r.state) : PROOF_KINDS[r.kind]))
     const head = el('p', 'meta-line')
     head.append(el('span', 'origin', who))
@@ -437,7 +498,7 @@ function proofView(d, ctx) {
 }
 
 /** One item's real fields, as read on demand. A field Orca did not give is not shown. */
-function detailView(d, { openExternal, onNote, onShow, findItem, openItem }) {
+function detailView(d, { openExternal, onNote, onShow, onChat, findItem, openItem }) {
   const now = Date.now()
   const open = (url) =>
     Promise.resolve()
@@ -473,6 +534,17 @@ function detailView(d, { openExternal, onNote, onShow, findItem, openItem }) {
     line.append(...linkify(stand[1], ctx))
     box.append(el('span', 'standing-label', stand[0]), line)
     if (stand[2]) box.append(el('span', 'standing-at', ago(stand[2], now)))
+    if (d.question) {
+      const how = el('div', 'standing-how')
+      how.append(el('p', 'standing-hint', d.canChat ? 'Boatyard cannot answer for you. Answer in the chat that asked, or on the item in Orca.' : 'Boatyard cannot answer for you. Answer on the item in Orca.'))
+      if (d.canChat && onChat) {
+        const b = el('button', 'btn btn-primary', 'Open chat')
+        b.type = 'button'
+        b.addEventListener('click', onChat)
+        how.append(b)
+      }
+      box.append(how)
+    }
     head.append(box)
   }
   sec.append(head)
@@ -541,6 +613,22 @@ function detailView(d, { openExternal, onNote, onShow, findItem, openItem }) {
   return sec
 }
 
+/** With no bots at all: what this is and the one next step, in place of five empty lanes. */
+function welcome(onStart) {
+  const box = el('section', 'welcome')
+  const go = el('button', 'btn btn-primary', 'Get Shipwright')
+  go.type = 'button'
+  go.addEventListener('click', onStart)
+  box.append(
+    el('h2', 'welcome-title', 'No bots yet'),
+    el('p', '', 'Boatyard shows what your Orca bots are working on.'),
+    el('p', '', 'Start with Shipwright, the bot that designs your other bots.'),
+    go,
+    el('p', 'welcome-note', 'Items appear here when a bot starts tracking work.')
+  )
+  return box
+}
+
 /** True while a text field in the page has focus: an event refresh must not redraw under someone typing. */
 function typing(root) {
   const a = typeof document !== 'undefined' ? document.activeElement : null
@@ -572,6 +660,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   let detail = null // { item, phase: loading | ok | error, data?, message?, note? } while one item is open
   let state = { phase: 'loading' } // loading | ok | error
   const draft = {} // Design a bot form text, kept in memory between redraws
+  const usageState = { open: false }
 
   const head = el('header', 'head')
   const info = el('div', 'head-info')
@@ -691,7 +780,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       note.hidden = !t
       detail.note = t
     }
-    detailBox.replaceChildren(note, detailView(detail.data, { openExternal, onShow: (ref) => Promise.resolve().then(() => request('workspace.open', { uid: detail.item.id, ref })).then((a) => setNote(a && a.ok === true ? '' : (a && a.message) || 'The workspace could not be shown.'), () => setNote('The workspace could not be shown.')), onNote: setNote, findItem: (n) => [...state.data.items, ...state.data.finished].find((i) => i.number === n) || null, openItem: (it) => openItem(it, detail.trigger, detail) }))
+    detailBox.replaceChildren(note, detailView(detail.data, { openExternal, onShow: (ref) => Promise.resolve().then(() => request('workspace.open', { uid: detail.item.id, ref })).then((a) => setNote(a && a.ok === true ? '' : (a && a.message) || 'The workspace could not be shown.'), () => setNote('The workspace could not be shown.')), onChat: () => Promise.resolve().then(() => request('item.chat', { uid: detail.item.id })).then((a) => setNote(a && a.ok === true ? '' : (a && a.message) || 'Orca could not open that chat.'), () => setNote('Orca could not open that chat.')), onNote: setNote, findItem: (n) => [...state.data.items, ...state.data.finished].find((i) => i.number === n) || null, openItem: (it) => openItem(it, detail.trigger, detail) }))
     if (typeof back.focus === 'function') back.focus()
   }
 
@@ -747,7 +836,8 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       notice.hidden = false
     }
     if (data.usage.length && view !== 'bots') {
-      usage.replaceChildren(usageSection(data.usage, data.usageTrend))
+      usage.dataset.view = view
+      usage.replaceChildren(usageSection(data.usage, data.usageTrend, usageState))
       usage.hidden = false
     }
     if (view === 'bots') {
@@ -758,6 +848,18 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     if (view === 'archive') {
       archive.replaceChildren(archiveView(older, openItem, data.fetchedAt))
       archive.hidden = false
+      return
+    }
+
+    if (data.bots === 0 && !data.skippedBots && !data.items.length && !data.finished.length) {
+      board.replaceChildren(
+        welcome(() => {
+          view = 'bots'
+          draft.sub = 'overview'
+          draw()
+        })
+      )
+      board.hidden = false
       return
     }
 
@@ -773,7 +875,8 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       btn.id = `tab-${lane.id}`
       btn.setAttribute('role', 'tab')
       btn.setAttribute('aria-controls', `lane-${lane.id}`)
-      btn.append(el('span', 'tab-label', lane.label), el('span', `count${lane.id === 'needs_you' && items.length > 0 ? ' count-alert' : ''}`, String(items.length)))
+      btn.setAttribute('aria-label', `${lane.label}, ${items.length}`)
+      btn.append(el('span', lane.short ? 'tab-label tab-full' : 'tab-label', lane.label), ...(lane.short ? [el('span', 'tab-label tab-short', lane.short)] : []), el('span', `count${lane.id === 'needs_you' && items.length > 0 ? ' count-alert' : ''}`, String(items.length)))
       btn.addEventListener('click', () => select(lane.id))
       btn.addEventListener('keydown', (e) => {
         const i = lanes.findIndex((l) => l.id === lane.id)

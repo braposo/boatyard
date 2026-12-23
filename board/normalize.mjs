@@ -3,6 +3,8 @@
 // or report text: of a report it keeps only that one exists. One item's detail, read on demand, also
 // carries bounded text, worker reports included. Chat titles, emails and full paths are never kept.
 
+import { CHAT_ID_RE } from './controls.mjs'
+
 export const MAX_PAGES = 10
 export const MAX_BOTS = 20
 export const MAX_WORKERS = 60
@@ -417,6 +419,19 @@ export function normalizeDetail(page, uid) {
     events: all.slice(0, MAX_EVENTS),
     eventsTotal: all.length
   }
+}
+
+/** Which chat a held question was asked from, for the worker only: the chat of the newest ask
+ *  event, else the item's own chat. Null without an exact chat id and bot id. */
+export function askedFrom(page) {
+  const r = page && page.result
+  const item = r && r.item
+  if (!item || typeof item !== 'object') return null
+  let ask = null
+  for (const e of Array.isArray(r.events) ? r.events : []) if (e?.data?.ask && Number.isFinite(e.at) && (!ask || e.at >= ask.at)) ask = e
+  const chat = ask?.actor?.chatId ?? item.chat?.id
+  const botId = ask?.actor?.botId ?? item.owner?.botId
+  return typeof chat === 'string' && CHAT_ID_RE.test(chat) && typeof botId === 'string' ? { chat, botId } : null
 }
 
 /** The full workspace path worker-show gives for a dispatch, for the worker only: it is matched

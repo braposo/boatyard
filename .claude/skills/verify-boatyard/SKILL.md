@@ -15,7 +15,7 @@ Feature by feature steps are in [features/README.md](features/README.md).
 
 - Stop, Close, Keep open and skill changes are only tried on throwaway workers and bots that you started for this check.
 - Answering a Needs you question is never tried on a real item. Boatyard cannot answer items at all, so do not answer one in Orca to make a check pass.
-- Do not press Show output, Focus or Open chat on a real row. Output and chats are private.
+- Do not press Output, Go to terminal or Open chat on a real row. Output and chats are private.
 - Proof is saved outside Git. Screenshots show private item titles and chat names.
 - Never commit item titles, chat text, email addresses, account details or personal paths.
 - The owner approves plugin access. Never pass `--approve`.

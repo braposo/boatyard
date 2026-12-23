@@ -1,6 +1,6 @@
 # Worker and bot controls
 
-Open workspace, Stop, Close, Keep open and Open chat.
+Workspace, Stop, Close, Keep open and Open chat.
 
 ## Sub-features
 
@@ -41,7 +41,7 @@ Then, by name, where `<name>` is the row's name, adding the model, folder and na
 - After each action, compare `worker-list` with a copy from before it: no other worker may have changed.
 
 - Proof: shots before, at the confirm box and after, and `worker-show` before and after.
-- Changes anything: yes. Throwaway workers only. Open workspace and Open chat only change what Orca shows.
+- Changes anything: yes. Throwaway workers only. Workspace and Open chat only change what Orca shows.
 
 ## Gotchas
 

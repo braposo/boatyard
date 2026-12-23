@@ -2,6 +2,7 @@
 // only when you press Show output. Focus, Open workspace and Keep open act on a click; Stop and Close ask you to confirm
 // inside the row first. Nothing is sent to a terminal, and nothing is kept: the output lives in this view's memory.
 import { isGithubPrUrl } from './normalize.mjs'
+import { friendlyModel } from './names.js'
 const el = (tag, cls, text) => {
   const n = document.createElement(tag)
   if (cls) n.className = cls
@@ -255,7 +256,7 @@ export function createWorkersView({ request, openExternal, onChange, timeoutMs =
     if (w.keptOpen) head.append(el('span', 'wk-pill wk-pill-kept', 'Kept open'))
     if (w.bot) head.append(botTag(w.bot))
     const meta = el('p', 'meta-line wk-meta')
-    const parts = [[w.agent, w.model].filter(Boolean).join(' '), w.workspace, timeText(w, now)].filter(Boolean)
+    const parts = [w.agent || w.model ? friendlyModel(w.agent, w.model) : '', w.workspace, timeText(w, now)].filter(Boolean)
     parts.forEach((p, i) => {
       if (i > 0) {
         const sep = el('span', 'wk-sep', '·')
@@ -272,12 +273,12 @@ export function createWorkersView({ request, openExternal, onChange, timeoutMs =
     const o = w.key ? open.get(w.key) : null
     const box = w.key ? confirms.get(w.key) : null
     if (w.key) {
-      if (w.canOpenWorkspace) actions.append(button('Open workspace', 'btn', `ws:${w.key}`, () => openWorkspace(w), `Open the workspace of ${w.name}`))
+      if (w.canOpenWorkspace) actions.append(button('Workspace', 'btn', `ws:${w.key}`, () => openWorkspace(w), `Open the workspace of ${w.name}`))
       if (w.canRead) {
         if (o) actions.append(button('Hide output', 'btn', `hide:${w.key}`, () => (open.delete(w.key), draw(`out:${w.key}`)), `Hide output of ${w.name}`))
-        else actions.append(button('Show output', 'btn', `out:${w.key}`, () => showOutput(w), `Show output of ${w.name}`))
+        else actions.append(button('Output', 'btn', `out:${w.key}`, () => showOutput(w), `Show output of ${w.name}`))
       }
-      if (w.canFocus) actions.append(button('Focus', urgent ? 'btn btn-primary' : 'btn', `focus:${w.key}`, () => focus(w), `Focus the terminal of ${w.name}`))
+      if (w.canFocus) actions.append(button('Go to terminal', urgent ? 'btn btn-primary' : 'btn', `focus:${w.key}`, () => focus(w), `Go to the terminal of ${w.name}`))
       if (w.canKeepOpen) {
         const keep = button('Keep open', 'btn', `keep:${w.key}`, () => keepOpen(w), `Keep ${w.name} open`)
         keep.disabled = busy.has(w.key)
@@ -327,11 +328,12 @@ export function createWorkersView({ request, openExternal, onChange, timeoutMs =
     const card = el('section', 'wk-stats')
     card.setAttribute('aria-label', 'Worker stats')
     const tiles = el('dl', 'wk-tiles')
+    // Three tiles that add up to the two lists below. "Blocked" is not the Board's "Needs you".
+    const running = d.running.length
     tiles.append(
-      tile('Needs attention', st.attention.total, `${st.attention.blocked} blocked · ${st.attention.waiting} waiting`, st.attention.total > 0 ? 'wk-tile-alert' : ''),
-      tile('Working', st.working.count, st.working.running ? `${st.working.terminals} of ${st.working.running} with a terminal` : 'no agents running'),
-      tile('Finished', st.finished.total, `${st.finished.open} open · ${st.finished.settled} settled`),
-      tile('Failed', st.failed.count, 'in recent bot work')
+      tile('Blocked', st.attention.total, st.attention.total ? `${st.attention.blocked} blocked · ${st.attention.waiting} waiting` : 'none held up', st.attention.total > 0 ? 'wk-tile-alert' : ''),
+      tile('Running', running, running ? `${st.working.count} working · ${st.working.terminals} with a terminal` : 'no agents running'),
+      tile('Finished', st.finished.total + st.failed.count, `${st.finished.open} still open · ${st.failed.count} failed`)
     )
     card.append(tiles)
     const bd = el('p', 'wk-breakdown')
@@ -350,7 +352,7 @@ export function createWorkersView({ request, openExternal, onChange, timeoutMs =
       bd.append(g)
     }
     group('Agents', st.agents.map(([n, c]) => `${n} ${c}`))
-    group('Models', [...st.models.map(([n, c]) => `${n} ${c}`), ...(st.models.length && st.modelsUnreported ? [`${st.modelsUnreported} not reported`] : [])])
+    group('Models', [...st.models.map(([n, c]) => `${friendlyModel(null, n)}: ${c}`), ...(st.models.length && st.modelsUnreported ? [`${st.modelsUnreported} not reported`] : [])])
     group('Scope', [plural(st.workspaces, 'workspace', 'workspaces'), plural(st.prs, 'PR', 'PRs')])
     if (bd.children.length) card.append(bd)
     return card

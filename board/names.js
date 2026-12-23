@@ -1,0 +1,17 @@
+// How a worker's model reads on screen: "claude-sonnet-5-6" is "Claude Sonnet 5.6". A name this does
+// not recognise is shown as Orca gave it, after the agent.
+const AGENTS = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', cursor: 'Cursor', grok: 'Grok' }
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1)
+
+export function friendlyModel(agent, model) {
+  const from = agent ? AGENTS[agent] ?? cap(agent) : ''
+  if (!model) return from || 'Worker'
+  let m = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?:-\d{6,})?$/.exec(model)
+  if (m) return `Claude ${cap(m[1])} ${m[2]}${m[3] ? `.${m[3]}` : ''}`
+  if (/^(haiku|sonnet|opus|fable)$/.test(model)) return `Claude ${cap(model)}`
+  m = /^gpt-(\d+(?:\.\d+)*)-([a-z]+)$/.exec(model)
+  if (m) return `GPT-${m[1]} ${cap(m[2])}`
+  m = /^gemini-(\d+(?:\.\d+)*)-([a-z]+)$/.exec(model)
+  if (m) return `Gemini ${m[1]} ${cap(m[2])}`
+  return [from, model].filter(Boolean).join(' ')
+}

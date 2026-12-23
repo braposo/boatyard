@@ -65,7 +65,7 @@ export function keepResult(r) {
   return { ok: false, message: 'Orca did not keep that worker open.' }
 }
 
-const CHAT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+export const CHAT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 /** From `orca bot chats --bot <name> --json`: the Home chat, else the most recent listed one.
  *  Null when there is no chat whose id has the exact expected shape. */
