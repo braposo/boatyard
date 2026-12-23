@@ -1,0 +1,22 @@
+# pstack-orca skills bundled with Boatyard
+
+- Source: https://github.com/posaune0423/pstack-orca at commit 9ac4d83cc82c9ee13b793c83dbbd06aab3d52485 (v0.1.6).
+- Authors: pstack by Lauren Tan, Orca packaging by Asuma Yamada, both MIT (see LICENSE here).
+- No auto-update.
+
+## Files left out
+
+- `poteto-mode/scripts/bootstrap.ts`: installs software (bun install)
+- `poteto-mode/scripts/package.json`: only for the bun pull request watcher
+- `poteto-mode/scripts/bun.lock`: only for the bun pull request watcher
+- `poteto-mode/scripts/watch-pr/`: bun pull request watcher, not used (not read, not installed)
+- `poteto-mode/playbooks/worktree-cleanup.md`: deletes files outside its own folder (worktrees, simulators, caches)
+- `poteto-mode/scripts/worktree-audit.sh`: only serves the left out worktree cleanup playbook
+- `poteto-mode/scripts/resolve-models.ts`, `setup-pstack/model-defaults.json`: fixed model choices, replaced by the Boatyard picker.
+
+## Changes to the originals
+
+- Links that left the skill folders point at copies in `_pstack/`.
+- Model roles, in poteto-mode, arena, swarm, setup-pstack and the harness adapters, point at the Boatyard model picker (`_pstack/models.md`) instead of fixed models.
+- The adapter tells every skill to read and follow the Boatyard house rules.
+- Install, update and formal verification sections that need files left out were removed.
