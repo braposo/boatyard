@@ -1,15 +1,20 @@
 // Adds skills Boatyard ships to the bot whose folder this is run in. A new bot runs it once, with the
 // names its creation card listed. It takes skill names only, never a path, and it writes nothing
-// outside that bot's skills folder. It never overwrites, and it never runs twice for one bot.
+// outside that bot's skills folder. It never overwrites, and once it has finished it never runs again
+// for that bot. A run that failed part way can be run again.
 import { copyFile, lstat, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { realpathSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 
 export const MARKER = '.boatyard-added'
 const SHARED = '_pstack'
 const HIDDEN = 'disable-model-invocation: true'
+const FINISHED = 'finished'
+// The one sentence a creation card writes (skillsLine in board/offer.mjs), ending its line.
+const CARD_LINE = /Add these skills once, before other work(?: \([a-z0-9-]+(?:, [a-z0-9-]+)*\))?: ~\/\.orca\/boatyard\/live\/add-skills((?: [a-z0-9-]+)+)\.?[ \t]*\r?$/gm
 
 /** The listed skills and, followed all the way down, the ones they read. */
 export function closure(listed, needs) {
@@ -73,10 +78,14 @@ async function botHome(cwd, home) {
 }
 
 /** The names the bot's own instructions give this command. A bot whose instructions give none gets nothing. */
-async function named(dir) {
+async function named(dir, shipped) {
   const soul = await readFile(join(dir, 'SOUL.md'), 'utf8').catch(() => '')
   const out = new Set()
-  for (const m of soul.matchAll(/add-skills((?:[ \t]+[a-z0-9-]+)+)/g)) for (const n of m[1].trim().split(/[ \t]+/)) out.add(n)
+  for (const m of soul.matchAll(CARD_LINE)) {
+    // A sentence that runs on after the command has words in it that are not skills.
+    const names = m[1].trim().split(' ')
+    if (names.every((n) => shipped.includes(n))) for (const n of names) out.add(n)
+  }
   return out
 }
 
@@ -96,6 +105,21 @@ async function usesShared(dir) {
   return false
 }
 
+/** Copies a folder into place in one step. False if something else put it there first. */
+async function place(src, dest, prepare) {
+  const tmp = join(dirname(dest), `.tmp-${randomUUID().slice(0, 8)}`)
+  try {
+    await copyTree(src, tmp)
+    await prepare?.(tmp)
+    await rename(tmp, dest)
+    return true
+  } catch (e) {
+    await rm(tmp, { recursive: true, force: true }).catch(() => {})
+    if (await exists(dest)) return false
+    throw e
+  }
+}
+
 /** names -> what was added. `source` holds skills.json (what ships and what each reads) and skills/. */
 export async function addSkills(names, { cwd = process.cwd(), home = homedir(), source = dirname(fileURLToPath(import.meta.url)) } = {}) {
   const shipped = JSON.parse(await readFile(join(source, 'skills.json'), 'utf8'))
@@ -103,48 +127,41 @@ export async function addSkills(names, { cwd = process.cwd(), home = homedir(), 
   if (!listed.length) throw stop('Give the skill names your instructions list. Nothing was changed.')
   if (!listed.every((n) => shipped.names.includes(n))) throw stop('Only skills Boatyard ships can be added, by name. Nothing was changed.')
   const bot = await botHome(cwd, home)
-  const allowed = await named(bot.dir)
+  const allowed = await named(bot.dir, shipped.names)
   if (!listed.every((n) => allowed.has(n))) throw stop('Your instructions (SOUL.md) do not ask for those skills. Nothing was changed.')
+  // The marker says `finished` only once everything is in. From then on nothing is added again, so a
+  // skill you remove later does not come back.
   const marker = join(bot.skills, MARKER)
-  try {
-    // Written first and never again: a skill you remove later must not come back.
-    await writeFile(marker, `${listed.join('\n')}\n`, { flag: 'wx' })
-  } catch (e) {
-    if (e.code === 'EEXIST') return { already: true, added: [], kept: [] }
-    throw e
+  const before = await readFile(marker, 'utf8').catch(() => '')
+  if (before.split('\n').includes(FINISHED)) return { already: true, added: [], kept: [] }
+  await writeFile(marker, `${listed.join('\n')}\n`)
+  const wanted = closure(listed, shipped.needs).filter((n) => shipped.names.includes(n))
+  // The shared pages go in first, so no skill is ever there without them.
+  const sharedDest = join(bot.skills, SHARED)
+  for (const name of wanted) {
+    if ((await exists(sharedDest)) || !(await usesShared(join(source, 'skills', name)))) continue
+    await place(join(source, 'skills', SHARED), sharedDest)
   }
   const added = []
   const kept = []
-  let shared = false
-  for (const name of closure(listed, shipped.needs)) {
-    if (!shipped.names.includes(name)) continue
+  for (const name of wanted) {
     const dest = join(bot.skills, name)
-    if ((await exists(dest)) || (await exists(join(bot.dir, 'skills-disabled', name)))) {
-      kept.push(name)
-      continue
-    }
-    const from = join(source, 'skills', name)
-    const tmp = join(bot.skills, `.tmp-${randomUUID().slice(0, 8)}`)
-    try {
-      await copyTree(from, tmp)
-      await setListed(tmp, listed.includes(name))
-      await rename(tmp, dest)
-    } catch (e) {
-      await rm(tmp, { recursive: true, force: true }).catch(() => {})
-      throw e
-    }
-    added.push(name)
-    shared ||= await usesShared(from)
+    const there = (await exists(dest)) || (await exists(join(bot.dir, 'skills-disabled', name)))
+    if (!there && (await place(join(source, 'skills', name), dest, (tmp) => setListed(tmp, listed.includes(name))))) added.push(name)
+    else kept.push(name)
   }
-  if (shared && !(await exists(join(bot.skills, SHARED)))) {
-    const tmp = join(bot.skills, `.tmp-${randomUUID().slice(0, 8)}`)
-    await copyTree(join(source, 'skills', SHARED), tmp)
-    await rename(tmp, join(bot.skills, SHARED))
-  }
+  await writeFile(marker, `${listed.join('\n')}\n${FINISHED}\n`)
   return { already: false, added, kept }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+const invoked = (() => {
+  try {
+    return Boolean(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
+  } catch {
+    return false
+  }
+})()
+if (invoked) {
   try {
     const r = await addSkills(process.argv.slice(2))
     console.log(r.already ? 'Skills were already added once for this bot. Nothing was changed.' : `Added: ${r.added.join(', ') || 'nothing'}.${r.kept.length ? ` Already there, left alone: ${r.kept.join(', ')}.` : ''} They are usable from your next turn.`)

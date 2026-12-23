@@ -3,7 +3,7 @@
   "execution": "trusted-worker",
   "id": "watchbuoy",
   "name": "Boatyard",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "license": "MIT",
   "icon": "icon.png",
   "description": "Read-only board of every bot's items, an archive, provider usage, a Bots tab, and a live Workers view of running agents, with open, keep open, stop and close controls. A status bar count and desktop alerts tell you when something needs you. Local only; stopping, closing and file changes wait for your confirm.",

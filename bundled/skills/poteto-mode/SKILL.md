@@ -77,9 +77,9 @@ Read the leaf skill in full for any principle you apply. Each entry names when i
 
 **Just do it.** Use any MCP tool. Reversible work proceeds without asking. Merges, deploys, outside messages, spending and new plugin access need the owner's approval.
 
-**Always pause** for irreversible writes: force-push to shared branches, deploys, data deletion, customer messages.
+**Always pause** for the operator's approval before merging, deploying, sending anything outside, spending money, adding access, force-pushing a shared branch or deleting data.
 
-**Session overrides:** "Don't stop" / "going to bed" / "run until done" / "be fully autonomous" → keep going.
+**Session overrides:** "Don't stop" / "going to bed" / "run until done" / "be fully autonomous" → keep going. The pauses above still apply.
 
 **No is an acceptable answer.** Asked whether to do something, invited to add scope, or shown an approach, reply with your real judgment. Decline, push back, or say "this doesn't earn its place" when true. A recommendation is a judgment, not a validation. Agreement is not the default, candor over sycophancy.
 
@@ -88,6 +88,8 @@ Read the leaf skill in full for any principle you apply. Each entry names when i
 **Pick the model before each spawn.** Follow [model roles](../_pstack/models.md). For a worker on another provider, use Orca: `orca orchestration worker-start --agent <agent> --model <model> --effort <effort>`, omitting a flag the picker did not print. An explicit restriction on delegation still applies.
 
 **Use `subagent_type: "poteto-agent"` for any subagent you spawn directly inside a playbook step.** The chat that receives `/poteto-mode` runs the playbook itself. Routed workflow skills (`interrogate`, `swarm`) set their own `subagent_type`. Respect it.
+
+Use one worker by default and never more than three at once.
 
 **Defaults for every subagent spawn.** `run_in_background: true`, an agent that may edit (a read-only agent loses MCP), file pointers not inlined context, and a model from the picker, Orca workers included.
 

@@ -26,7 +26,7 @@ Open a todolist with one entry per phase before launching anything.
 
 ## Phase B: Fan out
 
-Spawn all N workers in one message with `subagent_type: "general-purpose"`, `isolation: "worktree"`, `run_in_background: true`, and the step 3 model, left unset for `auto` or `inherit-parent`. Leave the isolation out only when the worker has to act on this checkout itself.
+Use one worker unless the user asked for a swarm, and never more than three at once; queue the rest. Spawn each batch in one message with `subagent_type: "general-purpose"`, `isolation: "worktree"`, `run_in_background: true`, and the step 3 model, left unset for `auto` or `inherit-parent`. Leave the isolation out only when the worker has to act on this checkout itself.
 
 When a worker must start from a non-default pushed branch, tell the worker to check out that branch first.
 

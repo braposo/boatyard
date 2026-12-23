@@ -1,4 +1,5 @@
 {
+  "arena": ["principle-laziness-protocol", "principle-prove-it-works", "principle-redesign-from-first-principles", "principle-separate-before-serializing-shared-state"],
   "architect": ["arena"],
   "blast-radius": ["arena", "how", "unslop", "why"],
   "figure-it-out": ["architect", "arena", "poteto-mode", "show-me-your-work"],

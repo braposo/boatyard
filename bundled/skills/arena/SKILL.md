@@ -16,7 +16,7 @@ Every candidate gets the same prompt, so the prompt is the contract.
 
 1. State the artifact each candidate is producing.
 2. Derive the rubric, 3-6 concrete gradeable criteria for what success looks like on *this* task. It is the picker's tool in Phase D. Candidates only see the task.
-3. Pick at least two runners with [model roles](../_pstack/models.md), from different providers where more than one is usable. If a subagent tool rejects a model, drop the seat, keep at least two runners, and say so. Spawn more for multiple design directions.
+3. Pick at least two runners with [model roles](../_pstack/models.md), from different providers where more than one is usable. If a subagent tool rejects a model, drop the seat, keep at least two runners, and say so. Spawn more for multiple design directions, never more than three at once.
 4. Give each candidate its own output location (a git worktree where possible, otherwise `/tmp/arena-<slug>/candidate-<n>/`), per the **separate-before-serializing-shared-state** principle skill.
 
 ## Phase B: Fan out

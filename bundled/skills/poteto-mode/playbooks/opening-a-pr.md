@@ -1,6 +1,6 @@
 ### Opening a PR
 
-Invoked at the end of every other playbook.
+Invoked at the end of every other playbook. Pushing and opening a PR send work outside, so do them only when the operator asked for a PR or approved it.
 
 Work from a git worktree off trunk, and keep unrelated work out of it. Rebase into small, landable commits. Run `/deslop`, when installed, over the diff before commit.
 

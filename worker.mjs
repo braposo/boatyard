@@ -59,7 +59,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       const chosen = bots.find((b) => b.id === saved) ?? bots.find((b) => b.name === 'Shipwright') ?? (bots.length === 1 ? bots[0] : null)
       return { bots, chosen }
     }
-    const store = createStore({ home, examples, listBots, getHandler: async () => (await handlerState()).chosen })
+    const store = createStore({ home, examples, listBots, getHandler: async () => (await handlerState()).chosen, packs: async () => (await own.read()).packs })
     const pending = new Map() // token -> { exec, at }; one use, memory only, five minutes
 
     // Usage history: each board read that has usage records one snapshot per provider in the plugin's

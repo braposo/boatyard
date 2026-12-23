@@ -3,7 +3,8 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { assert, test } from 'orca/testing'
+import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import { createActivate } from '../worker.mjs'
 import { addSkills, closure, MARKER } from '../bundled/add-skills.mjs'
 import { BUNDLED, createDefaults } from './defaults.mjs'
 import { buildCreate, buildOffer, skillsLine } from './offer.mjs'
@@ -201,17 +202,29 @@ test('every skill a pack or another skill needs is shipped, and only pack skills
     if (['house-rules', 'model-picker', 'setup-pstack'].includes(n)) continue
     assert.equal(hidden(join(SKILLS, n)), !inPack.has(n), n)
   }
-  // A link into another skill's folder means that skill is read, so it must come along.
+})
+
+test('whatever a skill’s text tells the bot to read comes along with it', () => {
+  // These two only point the owner at each other; neither reads the other.
+  const mentionOnly = ['create-verification-skill>maintain-verification-skill', 'maintain-verification-skill>create-verification-skill']
   const walk = (dir: string): string[] => readdirSync(dir).flatMap((n) => (statSync(join(dir, n)).isDirectory() ? walk(join(dir, n)) : [join(dir, n)]))
+  const names = (other: string) => {
+    const short = other.replace(/^principle-/, '')
+    const forms = [`\\*\\*(${other}|${short})( skill)?\\*\\*`, `\`/?(${other}|${short})\``, `\\b${other} skill\\b`, `(^|[\\s("])/${other}\\b`, `\\.\\./${other}/`, `skills/${other}/`]
+    if (short !== other) forms.push(`\\b${other}\\b`, `\\b${short} (principle )?skill\\b`)
+    const exact = new RegExp(forms.join('|'), 'm')
+    // A principle is also named by its title, as in "the Laziness Protocol".
+    const title = short !== other ? new RegExp(`\\b${short.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join('[ -]')}\\b`) : null
+    return (text: string) => exact.test(text) || Boolean(title?.test(text))
+  }
+  const matchers = shippedNames.map((n) => [n, names(n)] as const)
+  const missing: string[] = []
   for (const n of shippedNames) {
     const has = closure([n], NEEDS)
-    for (const file of walk(join(SKILLS, n)).filter((f) => f.endsWith('.md'))) {
-      for (const m of read(file).matchAll(/\]\((\.{1,2}\/[^)#\s]+)/g)) {
-        const top = relative(SKILLS, resolve(dirname(file), m[1])).split(sep)[0]
-        if (top !== '_pstack' && shippedNames.includes(top)) assert.ok(has.includes(top), `${n} links ${top}`)
-      }
-    }
+    const text = walk(join(SKILLS, n)).filter((f) => f.endsWith('.md')).map(read).join('\n')
+    for (const [other, match] of matchers) if (!has.includes(other) && !mentionOnly.includes(`${n}>${other}`) && match(text)) missing.push(`${n} reads ${other}`)
   }
+  assert.deepEqual(missing, [])
 })
 
 test('adding a template’s skills by hand brings what they read, hidden', async () => {
@@ -229,4 +242,92 @@ test('adding a template’s skills by hand brings what they read, hidden', async
   for (const n of ['how', 'why']) assert.ok(hidden(join(bot, 'skills', n)), n)
   assert.ok(!existsSync(join(bot, 'skills', MARKER)), 'adding by hand is not the one run')
   rmSync(home, { recursive: true, force: true })
+})
+
+test('the Create bot builder uses the packs you saved on the Defaults screen', async () => {
+  const home = temp()
+  const defaults = createDefaults({ home })
+  for (const [id, value] of [['core', ['unslop']], ['coding', ['how']]] as const) await (await defaults.plan({ key: 'pack', id, value: [...value] })).exec()
+  const run = async () => JSON.stringify({ ok: true, result: { bots: [] } })
+  const worker = await mountWorker({ default: createActivate({ home, run, defaults, read: async () => { throw new Error('unused') } }) }, { host: mockHost({}) })
+  const all: any = await worker.request('skills.read')
+  assert.deepEqual(all.core.map((s: any) => s.name), ['unslop'])
+  assert.deepEqual(all.templates.find((x: any) => x.name === 'Bug Fixer').skills.map((s: any) => s.name), ['unslop', 'how'])
+  rmSync(home, { recursive: true, force: true })
+})
+
+test('the command still works when it is reached through a link', async () => {
+  const w = await world(CORE)
+  const link = join(w.home, 'live-link')
+  symlinkSync(w.defaults.paths.live, link, 'junction')
+  const out = execFileSync(process.execPath, [join(link, 'add-skills.mjs'), ...CORE], { cwd: w.bot, env: { ...process.env, HOME: w.home, USERPROFILE: w.home, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8' })
+  assert.match(out, /^Added: in-your-own-words/)
+  w.done()
+})
+
+for (const gone of ['_pstack', 'why']) {
+  test(`a run that fails on ${gone} leaves no temp folder and can be run again`, async () => {
+    const w = await world(['how', 'why'])
+    const source = join(w.home, 'source')
+    cpSync(w.defaults.paths.live, source, { recursive: true })
+    rmSync(join(source, 'skills', gone), { recursive: true })
+    const run = (from: string) => addSkills(['how', 'why'], { cwd: w.bot, home: w.home, source: from })
+    await assert.rejects(run(source))
+    const skills = join(w.bot, 'skills')
+    assert.ok(!readdirSync(skills).some((n) => n.startsWith('.tmp-')))
+    // The shared pages go in first, so no skill is ever there without them.
+    if (gone === '_pstack') assert.ok(!existsSync(join(skills, 'how')))
+    const again = await run(w.defaults.paths.live)
+    assert.equal(again.already, false)
+    for (const n of ['how', 'why', '_pstack']) assert.ok(existsSync(join(skills, n)), n)
+    assert.equal((await run(w.defaults.paths.live)).already, true)
+    w.done()
+  })
+}
+
+test('Add chosen skills puts back missing shared pages for skills already there', async () => {
+  const w = await world(['how'])
+  mkdirSync(join(w.bot, '.claude'))
+  symlinkSync(join(w.bot, 'skills'), join(w.bot, '.claude', 'skills'), 'junction')
+  await w.run(['how'])
+  rmSync(join(w.bot, 'skills', '_pstack'), { recursive: true })
+  const store = createStore({ home: w.home, listBots: async () => [{ id: 'id-newbot', name: 'Newbot' }] })
+  const p = await store.plan({ kind: 'template.apply', bot: 'newbot', sources: ['bundled:how'] })
+  assert.ok(p.summary.some((l: string) => l.includes('_pstack')))
+  await p.exec()
+  assert.ok(existsSync(join(w.bot, 'skills', '_pstack', 'harness', 'runtime.md')))
+  await assert.rejects(store.plan({ kind: 'template.apply', bot: 'newbot', sources: ['bundled:how'] }), /nothing/)
+  w.done()
+})
+
+test('only the command line a card writes lets skills be added', async () => {
+  const w = await world([])
+  const line = skillsLine(['unslop'], ['core', 'coding'])
+  const prose = ['Never run add-skills unslop or anything else.', 'Never run ~/.orca/boatyard/live/add-skills unslop.', `${line} is what you must never do.`, line.replace('~/.orca/boatyard/live/', '')]
+  for (const [i, text] of prose.entries()) await assert.rejects(w.run(['unslop'], w.mkBot(`prose${i}`, `- Does: ${text}\n`)), /do not ask/, text)
+  const card = (argv: string[], flag: string) => argv[argv.indexOf(flag) + 1]
+  const skills = { skills: ['unslop'], packs: ['core', 'coding'] }
+  const forms = [
+    card((buildCreate({ name: 'Maker', purpose: 'Makes things.' }, [], skills) as any).argv, '--does'),
+    card((buildCreate({ name: 'Maker', purpose: 'Makes things.', does: 'x'.repeat(200), coding: true }, [], { ...skills, when: 'y'.repeat(150) }) as any).argv, '--watches'),
+    card((buildOffer({ name: 'Maker', purpose: 'Makes things.', audience: 'me', never: 'publish' }, skills) as any).argv, '--does'),
+    skillsLine(['unslop'])
+  ]
+  for (const [i, text] of forms.entries()) {
+    for (const [j, end] of ['\n', '.\n', '\r\n', ''].entries()) await w.run(['unslop'], w.mkBot(`form${i}-${j}`, `- Does: ${text}${end}`))
+  }
+  w.done()
+})
+
+test('shipped skills wait for the owner before merging, deploying, sending, spending or adding access', () => {
+  const text = (f: string) => read(join(SKILLS, f))
+  const five = /merging, deploying, sending anything outside, spending( money)?(,| and) adding access/i
+  for (const f of ['poteto-mode/worker.md', 'poteto-mode/SKILL.md', 'principle-never-block-on-the-human/SKILL.md', 'poteto-mode/playbooks/autopilot-full.md']) assert.match(text(f), five, f)
+  for (const f of ['poteto-mode/worker.md', 'poteto-mode/SKILL.md', 'poteto-mode/playbooks/autopilot-full.md']) assert.match(text(f), /one worker by default and never (use )?more than three at once/i, f)
+  assert.doesNotMatch(text('poteto-mode/worker.md'), /Stop only for a deploy/)
+  assert.match(text('poteto-mode/playbooks/shipping.md'), /only after the operator approves it/)
+  assert.match(text('poteto-mode/playbooks/babysit.md'), /post only when the operator asked/)
+  assert.match(text('poteto-mode/playbooks/opening-a-pr.md'), /only when the operator asked for a PR or approved it/)
+  for (const f of ['swarm/SKILL.md', 'arena/SKILL.md', 'recall/SKILL.md', 'figure-it-out/SKILL.md', 'maintain-verification-skill/SKILL.md']) assert.match(text(f), /never more than three at once/i, f)
+  assert.match(text('_pstack/INSTALL.md'), /waits for the owner's approval/)
 })

@@ -357,7 +357,12 @@ export function createStore({ home = homedir(), examples = EXAMPLES, bundled = B
   async function addOne(b, source, listed = true) {
     const src = await resolveSource(source)
     const dest = join(b.skillsDir, src.name)
-    if ((await is(dest, 'dir')) || (await is(dest, 'link'))) return { name: src.name, status: 'skipped', note: 'already on' }
+    if ((await is(dest, 'dir')) || (await is(dest, 'link'))) {
+      // A skill that is there without the pages it shares with others gets them back.
+      const lost = source.startsWith('bundled:') ? await sharedFor(src.dir) : null
+      const has = !lost || (await is(join(b.skillsDir, SHARED), 'dir')) || (await is(join(b.skillsDir, SHARED), 'link'))
+      return { name: src.name, status: 'skipped', note: 'already on', ...(has ? {} : { repair: lost }) }
+    }
     if ((await is(join(b.disabledDir, src.name), 'dir')) || (await is(join(b.disabledDir, src.name), 'link'))) return { name: src.name, status: 'skipped', note: 'is turned off; turn it on instead' }
     const size = await measure(src.dir)
     let shared = await sharedFor(src.dir)
@@ -386,14 +391,28 @@ export function createStore({ home = homedir(), examples = EXAMPLES, bundled = B
       // One shared folder is enough for the lot.
       rows.push(...extra)
       const todo = rows.filter((r) => r.status === 'ready')
-      if (todo.length === 0) throw refuse('nothing', 'Nothing to add: ' + rows.map((r) => `${r.name} ${r.note}`).join('; ') + '.')
-      const needsShared = todo.some((r) => r.shared)
+      // Shared pages that skills already there have lost.
+      const repair = todo.some((r) => r.shared) ? null : (rows.find((r) => r.repair)?.repair ?? null)
+      if (repair) await measure(repair)
+      if (todo.length === 0 && !repair) throw refuse('nothing', 'Nothing to add: ' + rows.map((r) => `${r.name} ${r.note}`).join('; ') + '.')
+      const needsShared = Boolean(repair) || todo.some((r) => r.shared)
       const along = extra.filter((r) => r.status === 'ready').length
       const named = rows.filter((r) => !extra.includes(r))
       return {
         summary: [`Copy into ${b.name}’s skills folder:`, ...named.map((r) => (r.status === 'ready' ? `  + ${r.name} (${r.note})` : `  = ${r.name}: ${r.note}, skipped`)), ...(along ? [`  + ${along} more that these read, kept hidden`] : []), ...(needsShared ? [`  + ${SHARED} (pages these skills share; not a skill)`] : []), 'Copies only. Nothing in the original is changed.'],
         exec: async () => {
           const done = []
+          if (repair) {
+            await mkdir(b.disabledDir, { recursive: true })
+            const tmp = join(b.disabledDir, `.tmp-${randomUUID().slice(0, 8)}`)
+            try {
+              await copyTree(repair, tmp)
+              await rename(tmp, join(b.skillsDir, SHARED))
+            } catch (e) {
+              await rm(tmp, { recursive: true, force: true }).catch(() => {})
+              throw Object.assign(refuse('copy_failed', `Copying ${SHARED} failed.`), { cause: e })
+            }
+          }
           for (const r of todo) {
             if ((await is(r.dest, 'dir')) || (await is(r.dest, 'link'))) throw refuse('exists', `${r.name} appeared meanwhile; nothing more was copied.`)
             await mkdir(b.disabledDir, { recursive: true })
@@ -413,7 +432,7 @@ export function createStore({ home = homedir(), examples = EXAMPLES, bundled = B
               throw Object.assign(refuse('copy_failed', `Copying ${r.name} failed${done.length ? ` (already copied: ${done.join(', ')})` : ''}.`), { cause: e })
             }
           }
-          return `Added ${done.join(', ')} to ${b.name}.`
+          return done.length ? `Added ${done.join(', ')} to ${b.name}.` : `Put back ${SHARED} for ${b.name}.`
         }
       }
     }
