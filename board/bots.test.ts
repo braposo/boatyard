@@ -34,19 +34,40 @@ const DAY = 86400000
 const data = { botNames: ['Alpha', 'Idle'], items: [{ id: 'u1', number: 1, bot: 'Alpha', title: 'Old one', status: 'waiting', createdAt: NOW - 9 * DAY, waitingSince: NOW - 5 * DAY, failedAt: [], workers: [] }] }
 const btn = (root: N, label: string) => root.find((n) => n.tag === 'button' && n.textContent === label)!
 
-test('overview: one card per bot with the bot dot, alert pills, inline counts and an openable oldest item', () => {
+test('overview: one card per bot with the bot dot, alert pills, inline counts and all open items grouped by status', () => {
   let opened: any = null
-  const root = botsView({ data, now: NOW, request: async () => ({}), openExternal: async () => ({}), onOpen: (i: any) => (opened = i) }) as any as N
+  const richData = {
+    botNames: ['Alpha', 'Idle'],
+    items: [
+      { id: 'u1', number: 1, bot: 'Alpha', title: 'Old one', status: 'waiting', statusLabel: 'Waiting', createdAt: NOW - 9 * DAY, waitingSince: NOW - 5 * DAY, failedAt: [], workers: [] },
+      { id: 'u2', number: 2, bot: 'Alpha', title: 'Question item', status: 'needs_you', statusLabel: 'Needs you', kind: 'action', createdAt: NOW - 2 * DAY, waitingSince: NOW - 2 * DAY, failedAt: [], workers: [] },
+      { id: 'u3', number: 3, bot: 'Alpha', title: 'Active task', status: 'in_progress', statusLabel: 'In progress', createdAt: NOW - 1 * DAY, waitingSince: NOW - 1 * DAY, failedAt: [], workers: [] },
+      { id: 'u4', number: 4, bot: 'Alpha', title: 'No date planned', status: 'planned', statusLabel: 'Planned', createdAt: null, waitingSince: null, failedAt: [], workers: [] },
+      { id: 'u5', number: 5, bot: 'Alpha', title: 'Later waiting', status: 'waiting', statusLabel: 'Waiting', createdAt: NOW - 1 * DAY, waitingSince: NOW - 1 * DAY, failedAt: [], workers: [] }
+    ]
+  }
+  const root = botsView({ data: richData, now: NOW, request: async () => ({}), openExternal: async () => ({}), onOpen: (i: any) => (opened = i) }) as any as N
   const text = root.textContent
   assert.ok(text.includes('Alpha') && text.includes('Idle') && text.includes('Old one') && text.includes('9d'))
-  assert.ok(text.includes('1 Waiting >3d'), 'a non-zero alert is a pill')
-  assert.ok(text.includes('0 planned · 0 in progress · 1 waiting'))
+  assert.ok(text.includes('Question item') && text.includes('Active task') && text.includes('No date planned') && text.includes('Later waiting'))
+  assert.ok(text.includes('Question'))
+  assert.ok(text.includes('1 Needs you') && text.includes('1 Waiting >3d'), 'non-zero alerts are pills')
+  assert.ok(text.includes('1 planned · 1 in progress · 2 waiting'))
   assert.ok(!text.includes('Waiting over 3 days'), 'no grid of zero boxes any more')
   assert.equal(root.all((n) => n.className === 'bot-card').length, 2)
   assert.equal(root.all((n) => n.className === 'bot-dot').length, 2)
   assert.equal(root.all((n) => n.className.includes('pill-quiet') && n.textContent === 'Idle').length, 1)
-  root.find((n) => n.tag === 'button' && n.attrs['aria-label'] === 'Open item 1: Old one')!.fire('click')
-  assert.equal(opened.id, 'u1')
+  const alphaCard = root.all((n) => n.className === 'bot-card')[0]
+  const groups = alphaCard.all((n) => n.className === 'bot-item-group')
+  assert.deepEqual(groups.map((g) => g.dataset.status), ['needs_you', 'in_progress', 'waiting', 'planned'])
+  assert.deepEqual(
+    groups[2].all((n) => n.className === 'bot-item-btn').map((b) => b.attrs['aria-label']),
+    ['Open item 1: Old one', 'Open item 5: Later waiting']
+  )
+  const idleCard = root.all((n) => n.className === 'bot-card')[1]
+  assert.equal(idleCard.all((n) => n.className === 'bot-item-group').length, 0)
+  root.find((n) => n.tag === 'button' && n.attrs['aria-label'] === 'Open item 4: No date planned')!.fire('click')
+  assert.equal(opened.id, 'u4')
   assert.ok(text.includes('Reading skills…'), 'each card keeps a stable placeholder until skills are read')
 })
 

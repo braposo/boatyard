@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { checkup } from './checkup.mjs'
+import { checkup, groupItemsByStatus } from './checkup.mjs'
 import { TEMPLATES, isTemplateLink } from './templates.mjs'
 import { normalizeItem } from './normalize.mjs'
 
@@ -27,6 +27,20 @@ test('counts per bot: statuses, needs you, oldest, stale waiting, recent failure
   assert.equal(a.failed, 1) // the 5 day old one is outside the window, the unknown time is never guessed
   assert.equal((rows[1] as any).oldest, null)
   assert.equal((rows[2] as any).open, 0)
+  assert.deepEqual(a.items.map((i: any) => i.number), [1, 2, 3, 4, 5])
+  assert.deepEqual(
+    groupItemsByStatus(a.items).map((g: any) => [g.status, g.label, g.items.map((i: any) => i.number)]),
+    [
+      ['needs_you', 'Needs you', [5]],
+      ['in_progress', 'In progress', [2]],
+      ['waiting', 'Waiting', [3, 4]],
+      ['planned', 'Planned', [1]]
+    ]
+  )
+  assert.deepEqual(
+    groupItemsByStatus([it(7, 'Alpha', 'custom', { statusLabel: 'Custom' })]).map((g: any) => [g.status, g.label, g.items.length]),
+    [['custom', 'Custom', 1]]
+  )
 })
 
 test('reads real times from an item and never guesses a missing one', () => {

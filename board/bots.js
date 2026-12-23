@@ -2,7 +2,7 @@
 // bot's checkup and skills into one card. Create bot is one builder that shows the exact command and
 // runs nothing. Templates lists examples and the community ones, whose buttons open Orca's own link.
 // Kept apart from render.js on purpose.
-import { checkup, CHECKUP_DAYS } from './checkup.mjs'
+import { checkup, CHECKUP_DAYS, groupItemsByStatus } from './checkup.mjs'
 import { TEMPLATES, isTemplateLink } from './templates.mjs'
 import { botSkills, createBuilder, shipwrightStart } from './skillsui.js'
 import { defaultsPanel } from './defaultsui.js'
@@ -39,8 +39,43 @@ function pill(text, tone) {
   return el('span', `pill-chip pill-${tone}`, text)
 }
 
-/** One bot: health on top, skills below, both in the same card. */
-function botCard({ r, now, onOpen, onChat, chatError, skillsNode }) {
+/** Every open item for one bot, grouped by status. */
+function botItemGroups({ items, now, onOpen, idPrefix }) {
+  const box = el('div', 'bot-items')
+  for (const g of groupItemsByStatus(items)) {
+    const sec = el('section', 'bot-item-group')
+    sec.dataset.status = g.status
+    const headId = `${idPrefix}-${g.status}`
+    sec.setAttribute('aria-labelledby', headId)
+    const head = el('h4', 'bot-item-group-head')
+    head.id = headId
+    head.append(el('span', 'bot-item-group-label', g.label), el('span', `count${g.status === 'needs_you' ? ' count-alert' : ''}`, String(g.items.length)))
+    const ul = el('ul', 'bot-item-list')
+    for (const item of g.items) {
+      const li = el('li', 'bot-item')
+      const b = el('button', 'bot-item-btn')
+      b.type = 'button'
+      b.title = item.title
+      b.setAttribute('aria-label', `Open item ${item.number}: ${item.title}`)
+      b.append(el('span', 'bot-item-num', `#${item.number}`), el('span', 'bot-item-title', item.title))
+      if (item.kind === 'action') {
+        const badge = el('span', 'badge badge-action', 'Question')
+        badge.title = 'Orca holds a question for you on this item'
+        b.append(badge)
+      }
+      if (item.createdAt !== null) b.append(el('span', 'bot-item-age', shortAge(item.createdAt, now)))
+      b.addEventListener('click', () => onOpen(item, b))
+      li.append(b)
+      ul.append(li)
+    }
+    sec.append(head, ul)
+    box.append(sec)
+  }
+  return box
+}
+
+/** One bot: health on top, open items grouped by status, skills below, all in the same card. */
+function botCard({ r, now, onOpen, onChat, chatError, skillsNode, idPrefix }) {
   const li = el('li', 'bot-card')
   const head = el('div', 'bot-card-head')
   const name = el('h3', 'checkup-name')
@@ -64,17 +99,7 @@ function botCard({ r, now, onOpen, onChat, chatError, skillsNode }) {
   else line.append(pill(r.open === 0 ? 'Idle' : 'Nothing overdue', 'quiet'))
   line.append(el('span', 'bot-counts', r.open === 0 ? 'No open items.' : `${r.byStatus.planned} planned · ${r.byStatus.in_progress} in progress · ${r.byStatus.waiting} waiting`))
   li.append(line)
-  if (r.oldest) {
-    const b = el('button', 'oldest')
-    b.type = 'button'
-    b.title = r.oldest.title
-    b.setAttribute('aria-label', `Open item ${r.oldest.number}: ${r.oldest.title}`)
-    b.append(el('span', 'oldest-label', 'Oldest'), el('span', 'oldest-title', `#${r.oldest.number} ${r.oldest.title}`), el('span', 'oldest-age', `· ${shortAge(r.oldest.createdAt, now)}`))
-    b.addEventListener('click', () => onOpen(r.oldest, b))
-    li.append(b)
-  } else if (r.open > 0) {
-    li.append(el('p', 'oldest-none', 'No creation time reported for its open items.'))
-  }
+  if (r.items.length > 0) li.append(botItemGroups({ items: r.items, now, onOpen, idPrefix }))
   li.append(skillsNode)
   return li
 }
@@ -211,6 +236,7 @@ export function botsView({ data, now, request, openExternal, onOpen, draft = {} 
     if (rows.length === 0) return sec.append(el('p', 'lane-empty', 'No bots to check.'))
     if (failure) sec.append(el('p', 'form-status error', failure))
     const list = el('ul', 'bot-grid')
+    let idx = 0
     for (const r of rows) {
       let node
       if (!skills) node = skeleton()
@@ -218,7 +244,8 @@ export function botsView({ data, now, request, openExternal, onOpen, draft = {} 
         const mine = skills.bots.find((b) => b.name === r.bot) || null
         node = botSkills({ request, bot: mine, library: skills.library, reload, openSet: (draft.skillsOpen ??= new Set()), initialNote: lastNote && lastNote.bot === r.bot ? lastNote.text : '' })
       }
-      list.append(botCard({ r, now, onOpen, onChat: openChat, chatError: chatErrors.get(r.bot) ?? '', skillsNode: node }))
+      list.append(botCard({ r, now, onOpen, onChat: openChat, chatError: chatErrors.get(r.bot) ?? '', skillsNode: node, idPrefix: `bot-${idx}` }))
+      idx += 1
     }
     sec.append(list)
   }
