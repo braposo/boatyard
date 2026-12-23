@@ -86,7 +86,7 @@ if cmd == "find":
             print(line.strip()[:400])
 if cmd == "click":
     name = sys.argv[2]
-    pat = re.compile(r"\s*(\d+) (?:toggle )?button " + re.escape(name) + r"(?:, (?:Value|Secondary Actions).*)?$")
+    pat = re.compile(r"\s*(\d+) (?:(?:toggle )?button|switch) " + re.escape(name) + r"(?:, (?:Value|Secondary Actions).*)?$")
     lines = tree()
     hits = [(i, m.group(1)) for i, m in enumerate(pat.match(line) for line in lines) if m]
     if len(hits) != 1:
