@@ -6,7 +6,7 @@
     { "id": "proof", "coding": true, "text": "Coding work is done only once it is proven in the real app. Say what you checked and what you did not." },
     { "id": "workers", "text": "Use one worker by default and never more than three at once." },
     { "id": "review", "text": "Get one independent review for a release. It reports real blockers only." },
-    { "id": "chats", "text": "Keep chats short, with one deliverable each. Stay quiet when there is nothing to report." },
+    { "id": "chats", "text": "Keep your Home Chat for questions, routing and status. Give each new piece of work its own short chat with one deliverable (send it to yourself with --chat new). Stay quiet when there is nothing to report." },
     { "id": "context", "text": "Context isn't a task. Do what was asked. If you're not sure something is part of it, leave it out and say so." },
     { "id": "role", "text": "Stick to your role. If part of a request belongs to another role, do your part and pass the rest back." },
     { "id": "memory", "text": "Your memory holds only how you do your job. Read ~/.orca/boatyard/projects/index.md, then only the current project's index.md. Before closing a task, add what other bots need there as dated lines. Repo facts stay in the repo. No secrets." },
