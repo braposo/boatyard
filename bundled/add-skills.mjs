@@ -52,6 +52,22 @@ export async function setListed(dir, listed) {
   }
 }
 
+const LIST = /^list-[0-9a-f]{16}$/
+/** The same fingerprint Boatyard names a list file by, so a list cannot change under an approved card. */
+function fingerprint(text) {
+  let h = 0xcbf29ce484222325n
+  for (let i = 0; i < text.length; i++) h = BigInt.asUintN(64, (h ^ BigInt(text.charCodeAt(i))) * 0x100000001b3n)
+  return h.toString(16).padStart(16, '0')
+}
+
+/** A name, or the names in a list file Boatyard wrote. */
+async function expand(name, source) {
+  if (!LIST.test(name)) return [name]
+  const text = await readFile(join(source, 'lists', `${name}.txt`), 'utf8').catch(() => '')
+  if (`list-${fingerprint(text)}` !== name) throw stop('The skill list your instructions name is missing or has changed. Nothing was changed.')
+  return text.split('\n').filter(Boolean)
+}
+
 const exists = async (p) => Boolean(await lstat(p).catch(() => null))
 const within = (child, root) => {
   const r = relative(root, child)
@@ -84,7 +100,7 @@ async function named(dir, shipped) {
   for (const m of soul.matchAll(CARD_LINE)) {
     // A sentence that runs on after the command has words in it that are not skills.
     const names = m[1].trim().split(' ')
-    if (names.every((n) => shipped.includes(n))) for (const n of names) out.add(n)
+    if (names.every((n) => shipped.includes(n) || LIST.test(n))) for (const n of names) out.add(n)
   }
   return out
 }
@@ -150,12 +166,14 @@ async function place(src, dest, prepare) {
 /** names -> what was added. `source` holds skills.json (what ships and what each reads) and skills/. */
 export async function addSkills(names, { cwd = process.cwd(), home = homedir(), source = dirname(fileURLToPath(import.meta.url)) } = {}) {
   const shipped = JSON.parse(await readFile(join(source, 'skills.json'), 'utf8'))
-  const listed = [...new Set(names)]
-  if (!listed.length) throw stop('Give the skill names your instructions list. Nothing was changed.')
-  if (!listed.every((n) => shipped.names.includes(n))) throw stop('Only skills Boatyard ships can be added, by name. Nothing was changed.')
+  const given = [...new Set(names)]
+  if (!given.length) throw stop('Give the skill names your instructions list. Nothing was changed.')
+  if (!given.every((n) => shipped.names.includes(n) || LIST.test(n))) throw stop('Only skills Boatyard ships can be added, by name. Nothing was changed.')
   const bot = await botHome(cwd, home)
   const allowed = await named(bot.dir, shipped.names)
-  if (!listed.every((n) => allowed.has(n))) throw stop('Your instructions (SOUL.md) do not ask for those skills. Nothing was changed.')
+  if (!given.every((n) => allowed.has(n))) throw stop('Your instructions (SOUL.md) do not ask for those skills. Nothing was changed.')
+  const listed = [...new Set((await Promise.all(given.map((n) => expand(n, source)))).flat())]
+  if (!listed.every((n) => shipped.names.includes(n))) throw stop('Only skills Boatyard ships can be added, by name. Nothing was changed.')
   // The marker says `finished` only once everything is in. From then on nothing is added again, so a
   // skill you remove later does not come back.
   const marker = join(bot.skills, MARKER)

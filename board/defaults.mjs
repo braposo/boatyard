@@ -10,7 +10,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { TYPES, effective, isRoute, parseModel, pick, readSettings, renderRules, resolveRoute } from '../bundled/pick.mjs'
-import { buildCreate } from './offer.mjs'
+import { buildCreate, skillList } from './offer.mjs'
 import { resourceDirs } from './orcapath.mjs'
 import { writeWhole } from './write.mjs'
 
@@ -28,11 +28,8 @@ const BROKEN = 'Your Boatyard settings.json could not be read, so the defaults a
  *  Agent, model and effort are left for Shipwright to take from the picker at the time. */
 export function setupCard(template, packs, shipped) {
   const skills = [...new Set(['core', ...(template.packs ?? [])].flatMap((p) => packs[p] ?? []).concat(template.skills ?? []))].filter((n) => shipped.includes(n))
-  const form = { ...template, template: '', reports: `${template.reports}. Reads ~/.orca/boatyard/live/setups.md for its place in the team` }
-  const extra = { skills, packs: ['core', ...(template.packs ?? [])], when: template.when }
-  const card = buildCreate(form, null, extra)
-  // The line on when to use the skills is dropped before the skills are.
-  return !card.ok || card.skillsOnCard || !skills.length ? card : buildCreate(form, null, { ...extra, when: '' })
+  const team = 'Reads ~/.orca/boatyard/live/setups.md for its place in the team'
+  return buildCreate({ ...template, template: '' }, null, { skills, packs: ['core', ...(template.packs ?? [])], when: template.when, team })
 }
 
 // One write at a time for each Boatyard folder, whoever asks, so a change is read and saved in one step.
@@ -97,6 +94,14 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
     }
   }
 
+  /** Writes the files a card names. Their names fix their text, so one is never changed once written. */
+  async function keep(files = []) {
+    for (const f of files) {
+      await mkdir(join(live, f.dir), { recursive: true })
+      await put(join(live, f.dir, f.name), f.text)
+    }
+  }
+
   /** The skills a new bot adds for itself, with what each one reads, and the packs Shipwright offers. */
   async function writeSkills(eff) {
     const names = await skillNames()
@@ -104,7 +109,13 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
     await copyFiles(join(bundled, 'skills'), join(live, 'skills'))
     const needs = JSON.parse(await readFile(join(bundled, 'needs.json'), 'utf8'))
     await put(join(live, 'skills.json'), JSON.stringify({ names, needs }, null, 2) + '\n')
-    const rows = Object.entries(eff.packs).map(([id, list]) => `- ${id} (${PACK_LABELS[id] ?? id}): ${list.filter((n) => names.includes(n)).join(' ') || 'nothing'}`)
+    const rows = []
+    for (const [id, list] of Object.entries(eff.packs)) {
+      const known = list.filter((n) => names.includes(n))
+      const short = known.length ? skillList(known) : null
+      if (short) await keep([short.file])
+      rows.push(`- ${id} (${PACK_LABELS[id] ?? id}): ${known.join(' ') || 'nothing'}${short ? ` [short name: ${short.token}]` : ''}`)
+    }
     await put(join(live, 'packs.md'), `# Skill packs\n\nWritten by Boatyard. Change them in Boatyard, Bots, Defaults.\n\n${rows.join('\n')}\n`)
   }
 
@@ -117,13 +128,15 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
       for (const bot of setup.bots) {
         const template = await json(join(examples, bot.template, 'template.json')).catch(() => null)
         const card = template && setupCard(template, eff.packs, shipped)
-        if (card?.ok) bots.push({ ...bot, name: template.name, card })
+        if (card?.ok) {
+          await keep(card.files)
+          bots.push({ ...bot, name: template.name, card })
+        }
       }
       const named = (list) => list.map((b) => b.name).join(', ') || 'none'
       out.push('', `## ${setup.name}`, '', '```text', setup.chart, '```', '', `Preselected: ${named(bots.filter((b) => b.start))}. Can be added later: ${named(bots.filter((b) => !b.start))}.`)
       for (const b of bots) {
         out.push('', `### ${b.name}`, '', `Picker type: \`${b.type}\``, '', '```sh', b.card.command, '```')
-        if (!b.card.skillsOnCard) out.push('', 'Its skills do not fit on the card. After it is created, the owner adds them in Boatyard, Bots.')
       }
     }
     await put(join(live, 'setups.md'), out.join('\n') + '\n')
@@ -309,5 +322,5 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
     }
   }
 
-  return { publish, view, plan, read, skillNames, paths: { root, live, settingsFile } }
+  return { publish, keep, view, plan, read, skillNames, paths: { root, live, settingsFile } }
 }

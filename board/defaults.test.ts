@@ -125,8 +125,8 @@ test('a card carries the rules, the proof requirement for code, and a suggestion
   assert.ok(!plain.command.includes(RULES_LINE))
   const r: any = buildCreate({ ...form, coding: true }, [], { suggestion: { agent: 'claude', model: 'claude-sonnet-5-6', effort: null } })
   const arg = (flag: string) => r.argv[r.argv.indexOf(flag) + 1]
-  assert.equal(arg('--does'), `Takes one bug. ${PROOF_LINE}`)
-  assert.equal(arg('--reports'), RULES_LINE)
+  assert.equal(arg('--does'), `Takes one bug. ${PROOF_LINE}. ${RULES_LINE}`)
+  assert.ok(!r.argv.includes('--reports'))
   assert.equal(arg('--agent'), 'claude')
   assert.equal(arg('--model'), 'claude-sonnet-5-6')
   assert.ok(!r.argv.includes('--effort'))

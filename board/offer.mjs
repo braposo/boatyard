@@ -23,6 +23,44 @@ function check(field, raw) {
   return { ok: true, value: v }
 }
 
+/** Orca's own limits on a card's fields (its bot-proposal schema). A card over any of them is refused. */
+export const CARD_LIMITS = { name: 64, purpose: 1000, watches: 300, does: 500, reports: 200 }
+
+/** A short fingerprint of a text, so the name of a file written for a card fixes what is in it. */
+export function fingerprint(text) {
+  let h = 0xcbf29ce484222325n
+  for (let i = 0; i < text.length; i++) h = BigInt.asUintN(64, (h ^ BigInt(text.charCodeAt(i))) * 0x100000001b3n)
+  return h.toString(16).padStart(16, '0')
+}
+
+/** Skill names kept in a file, for a card too short to name them all. */
+export function skillList(names) {
+  const text = `${names.join('\n')}\n`
+  const token = `list-${fingerprint(text)}`
+  return { token, file: { dir: 'lists', name: `${token}.txt`, text } }
+}
+
+/** Joins a card's `does`: the bot's own job, Boatyard's standing lines, then the skills sentence, which
+ *  must come last. Lines that do not fit go to a notes file the card names, and skill names that still do
+ *  not fit go to a list file. Nothing is left out and nothing goes into another field.
+ *  -> { text, files } */
+function fitDoes(job, lines, skills, packs) {
+  const join = (parts) => parts.filter(Boolean).reduce((all, part) => (all ? andThen(all, part) : part), '')
+  let sentence = skillsLine(skills, packs)
+  let text = join([job, ...lines, sentence])
+  const files = []
+  if (text.length <= CARD_LIMITS.does) return { text, files }
+  const notes = `# Notes for this bot\n\nWritten by Boatyard for its creation card. Follow all of these.\n\n${lines.map((l) => `- ${l}`).join('\n')}\n`
+  const name = `card-${fingerprint(notes)}.md`
+  const pointer = `Before any work, reads ~/.orca/boatyard/live/cards/${name} and follows it`
+  files.push({ dir: 'cards', name, text: notes })
+  text = join([job, pointer, sentence])
+  if (text.length <= CARD_LIMITS.does) return { text, files }
+  const list = skillList(skills)
+  files.push(list.file)
+  return { text: join([job, pointer, skillsLine([list.token], packs)]), files }
+}
+
 const quote = (a) => (/^[A-Za-z0-9_./:=-]+$/.test(a) ? a : `'${a}'`)
 
 /** form -> { ok: true, argv, command, message } or { ok: false, field, code, message }.
@@ -35,14 +73,13 @@ export function buildOffer(form, extra = null) {
     if (!r.ok) return r
     v[field] = r.value
   }
-  const add = skillsLine(extra?.skills, extra?.packs)
-  const does = add && andThen(`Never: ${v.never}`, add).length <= CARD.does ? andThen(`Never: ${v.never}`, add) : `Never: ${v.never}`
-  const argv = ['bot', 'create', '--offer', '--name', v.name, '--purpose', v.purpose, '--does', does, '--reports', extra ? `Reports to ${v.audience.replace(/[.\s]+$/, '')}. ${RULES_LINE}` : `Reports to ${v.audience}`]
+  const fitted = extra ? fitDoes(`Never: ${v.never}`, [RULES_LINE], extra.skills, extra.packs) : { text: `Never: ${v.never}`, files: [] }
+  const argv = ['bot', 'create', '--offer', '--name', v.name, '--purpose', v.purpose, '--does', fitted.text, '--reports', `Reports to ${v.audience}`]
   const s = extra?.suggestion
   if (s && SUGGESTED.test(s.agent ?? '') && SUGGESTED.test(s.model ?? '')) argv.push('--agent', s.agent, '--model', s.model, ...(s.effort && SUGGESTED.test(s.effort) ? ['--effort', s.effort] : []))
   const command = `orca ${argv.map(quote).join(' ')}`
   const message = `Please propose a new bot to me. Run exactly this command and nothing else, then tell me to accept or decline the offer card in Orca:\n\n${command}`
-  return { ok: true, argv, command, message }
+  return { ok: true, argv, command, message, files: fitted.files }
 }
 
 // ---- Create from a template ----
@@ -58,8 +95,6 @@ export const RULES_LINE = 'Reads ~/.orca/boatyard/live/rules.md before starting 
 export const PROOF_LINE = 'Proves coding work in the real app before calling it done'
 const andThen = (text, line) => (text ? `${text.replace(/[.\s]+$/, '')}. ${line}` : line)
 
-// Orca's own limits on a card.
-const CARD = { does: 500, watches: 300 }
 const SKILL = /^[a-z0-9-]{1,64}$/
 /** The sentence that lists a new bot's skills and has it add them itself; accepting the card approves it. */
 export function skillsLine(names, packs = []) {
@@ -68,10 +103,12 @@ export function skillsLine(names, packs = []) {
   return list.length ? `Add these skills once, before other work${from.length ? ` (${from.join(', ')})` : ''}: ~/.orca/boatyard/live/add-skills ${list.join(' ')}` : ''
 }
 
-/** `extra` ({ suggestion?: { agent, model, effort }, skills?, packs?, when? }) adds the house rules, the
- *  proof requirement for a bot that writes code, a suggested agent, model and effort, and the skills the
- *  new bot adds for itself with the line saying when to use them. `skillsOnCard` says whether they fit.
- *  Without it the form is used as it is. */
+/** `extra` ({ suggestion?: { agent, model, effort }, skills?, packs?, when?, team? }) adds the house rules,
+ *  the proof requirement for a bot that writes code, a suggested agent, model and effort, the skills the
+ *  new bot adds for itself with the line saying when to use them, and where its team chart is. All of
+ *  Boatyard's text goes in `does`; `watches` and `reports` keep only the form's own words. The files the
+ *  card names come back as `files`, to be written before the card is used. `skillsOnCard` says whether the
+ *  card has the bot add its skills. Without `extra` the form is used as it is. */
 export function buildCreate(form, builtinIds = null, extra = null) {
   if (!form || typeof form !== 'object') return refuse('name', 'empty', 'Fill in the form first.')
   const values = {}
@@ -98,24 +135,23 @@ export function buildCreate(form, builtinIds = null, extra = null) {
   else values.template = t
   let { watches, does, reports } = values
   let skillsOnCard = false
+  let files = []
   if (extra) {
-    // A built-in template fills the fields left empty, so the proof line must not replace its job text.
-    const proofInDoes = form.coding === true && (does || !values.template)
-    if (proofInDoes) does = andThen(does, PROOF_LINE)
-    reports = andThen(reports || (values.template ? 'Reports to you' : ''), form.coding === true && !proofInDoes ? `${PROOF_LINE}. ${RULES_LINE}` : RULES_LINE)
-    const add = skillsLine(extra.skills, extra.packs)
-    if (add) {
-      // As with the proof line, a built-in template's own text must not be replaced.
+    const proof = form.coding === true ? PROOF_LINE : ''
+    if (values.template && !does) {
+      // Orca fills an empty field from its template, so writing `does` here would replace the template's
+      // job. The standing lines go with the reporting line instead, and no skills go on the card.
+      reports = [reports || 'Reports to you', proof, RULES_LINE].filter(Boolean).reduce(andThen)
+      if (reports.length > CARD_LIMITS.reports) return refuse('reports', 'too_long', 'Shorten “Who it reports to”, or fill in “What it does”, so the house rules fit on the card.')
+    } else {
+      const add = skillsLine(extra.skills, extra.packs)
       const when = typeof extra.when === 'string' ? extra.when.trim() : ''
-      const usable = when && when.length <= 200 && !when.startsWith('-') && !BAD_TEXT.test(when)
-      const all = usable ? `${when.replace(/[.\s]+$/, '')}. ${add}` : add
-      if ((does || !values.template) && andThen(does, all).length <= CARD.does) {
-        does = andThen(does, all)
-        skillsOnCard = true
-      } else if (!watches && !values.template && all.length <= CARD.watches) {
-        watches = all
-        skillsOnCard = true
-      }
+      const usable = add && when && when.length <= 200 && !when.startsWith('-') && !BAD_TEXT.test(when)
+      const lines = [proof, RULES_LINE, extra.team, usable ? when : ''].filter(Boolean)
+      const fitted = fitDoes(does, lines, extra.skills, extra.packs)
+      does = fitted.text
+      files = fitted.files
+      skillsOnCard = Boolean(add)
     }
   }
   const argv = ['bot', 'create', '--offer', '--name', values.name, '--purpose', values.purpose]
@@ -129,5 +165,5 @@ export function buildCreate(form, builtinIds = null, extra = null) {
   if (does) argv.push('--does', does)
   if (reports) argv.push('--reports', reports)
   const command = `orca ${argv.map(quote).join(' ')}`
-  return { ok: true, values, argv, command, skillsOnCard }
+  return { ok: true, values, argv, command, skillsOnCard, files }
 }

@@ -629,13 +629,19 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       }
     }
 
+    // A card may name files. They are written before the card is shown; the panel never needs them.
+    async function written({ files, ...card }) {
+      await own.keep(files)
+      return card
+    }
+
     // Design a bot: checks the form and returns the exact `orca bot create --offer` command. It runs
     // nothing; `bot create --offer` works only from a bot's chat, so you give the text to a bot.
     orca.panels.handle('offer.build', async (input) => {
       const first = buildOffer(input)
       if (!first.ok) return first
       const core = (await own.read()).packs?.core ?? []
-      return buildOffer(input, await extraFor(false, { skills: core, packs: ['core'] }))
+      return written(buildOffer(input, await extraFor(false, { skills: core, packs: ['core'] })))
     })
 
     // Create from a template: the same pure check, returning the exact command. Runs nothing.
@@ -643,7 +649,8 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       const ids = BUILTIN_TEMPLATES.map((t) => t.id)
       const first = buildCreate(input, ids)
       if (!first.ok) return first
-      return { ok: true, command: buildCreate(input, ids, await extraFor(input.coding === true, input)).command }
+      const card = await written(buildCreate(input, ids, await extraFor(input.coding === true, input)))
+      return card.ok ? { ok: true, command: card.command } : card
     })
 
     // Skills, templates and the handler bot: one read for the whole Bots tab.
@@ -668,6 +675,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       }
       const core = (await own.read()).packs?.core ?? []
       const r = buildCreate(form, null, { suggestion: await suggest('complex'), skills: core, packs: ['core'] })
+      await own.keep(r.files)
       return { hasBot, text: `Please propose a new bot to me. Run exactly this command in this chat, changing nothing, then tell me to press Create bot on the card Orca shows:\n\n${r.command}` }
     }
 
@@ -684,7 +692,9 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
 
     orca.panels.handle('handoff.build', async (input) => {
       try {
-        return { ok: true, ...(await store.handoff(input, await extraFor(input?.form?.coding === true, input?.form))) }
+        const { files, ...handed } = await store.handoff(input, await extraFor(input?.form?.coding === true, input?.form))
+        await own.keep(files)
+        return { ok: true, ...handed }
       } catch (e) {
         return fail('handoff.build', e)
       }

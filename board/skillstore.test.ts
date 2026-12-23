@@ -286,10 +286,12 @@ test('Bug Fixer, Verifier and Gardener ship with their bundled skills, the defau
     assert.ok(built.ok, `${name}: ${(built as any).message}`)
     assert.equal((built as any).skillsOnCard, true, name)
     const arg = (flag: string) => (built as any).argv[(built as any).argv.indexOf(flag) + 1]
-    assert.equal(arg('--does').includes(PROOF_LINE), coding, name)
+    const all = [arg('--does'), ...(built as any).files.map((f: any) => f.text)].join(' ')
+    assert.equal(all.includes(PROOF_LINE), coding, name)
     assert.ok(arg('--does').length <= 500, `${name}: ${arg('--does').length}`)
-    assert.ok(arg('--does').includes(t.when) && arg('--does').endsWith(`add-skills ${names.join(' ')}`), name)
-    assert.ok(arg('--reports').endsWith(RULES_LINE), name)
+    assert.ok(all.includes(t.when) && arg('--does').endsWith(`add-skills ${names.join(' ')}`), name)
+    assert.ok(all.includes(RULES_LINE), name)
+    assert.equal(arg('--reports'), t.reports, name)
   }
   rmSync(home, { recursive: true, force: true })
 })
