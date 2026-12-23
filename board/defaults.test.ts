@@ -1,0 +1,173 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { mockHost, mountWorker } from 'orca/testing'
+import { createActivate } from '../worker.mjs'
+import { BUNDLED, createDefaults } from './defaults.mjs'
+import { createStore } from './skillstore.mjs'
+import { buildCreate, PROOF_LINE, RULES_LINE } from './offer.mjs'
+
+// All names and data here are invented.
+const temp = () => mkdtempSync(join(tmpdir(), 'bd-'))
+const readText = (p: string) => readFileSync(p, 'utf8')
+const tree = (dir: string): string => readdirSync(dir).map((n) => (statSync(join(dir, n)).isDirectory() ? tree(join(dir, n)) : readText(join(dir, n)))).join('\n')
+
+test('publishing writes the live files; nothing is stored until you change something', async () => {
+  const home = temp()
+  const d = createDefaults({ home, execPath: '/opt/Orca app/orca' })
+  await d.publish()
+  const live = d.paths.live
+  for (const f of ['defaults.json', 'pick.mjs', 'pick', 'rules.md', 'shipwright.md', 'checkup.md']) assert.ok(existsSync(join(live, f)), f)
+  assert.match(readText(join(live, 'rules.md')), /Ask the owner before merging/)
+  assert.match(readText(join(live, 'pick')), /ELECTRON_RUN_AS_NODE=1 exec '\/opt\/Orca app\/orca'/)
+  assert.ok(!existsSync(d.paths.settingsFile))
+  assert.ok((await d.view()).rules.every((r: any) => !r.changed))
+  rmSync(home, { recursive: true, force: true })
+})
+
+test('a changed default survives a plugin update, and an unchanged one takes the new value', async () => {
+  const home = temp()
+  const shipped = temp()
+  cpSync(BUNDLED, shipped, { recursive: true, filter: (p) => !p.includes('skills') })
+  const before = createDefaults({ home, bundled: shipped })
+  await before.publish()
+  await (await before.plan({ key: 'rule', id: 'chats', value: 'My own chat rule.' })).exec()
+  await (await before.plan({ key: 'route', id: 'small', value: ['claude:haiku'] })).exec()
+  assert.deepEqual(JSON.parse(readText(before.paths.settingsFile)), { rules: { chats: 'My own chat rule.' }, routes: { small: ['claude:haiku'] } })
+
+  // The update: new text for two rules and two orders.
+  const next = JSON.parse(readText(join(shipped, 'defaults.json')))
+  for (const r of next.rules) if (r.id === 'chats' || r.id === 'ask') r.text = `Improved ${r.id}.`
+  next.routes.small = ['codex:luna']
+  next.routes.normal = ['claude:sonnet']
+  writeFileSync(join(shipped, 'defaults.json'), JSON.stringify(next))
+
+  const after = createDefaults({ home, bundled: shipped })
+  await after.publish()
+  const view: any = await after.view()
+  const rule = (id: string) => view.rules.find((r: any) => r.id === id)
+  assert.equal(rule('chats').text, 'My own chat rule.')
+  assert.equal(rule('chats').changed, true)
+  assert.equal(rule('ask').text, 'Improved ask.')
+  const route = (t: string) => view.routes.find((r: any) => r.type === t)
+  assert.deepEqual(route('small').list, ['claude:haiku'])
+  assert.deepEqual(route('normal').list, ['claude:sonnet'])
+  // An existing bot reads this file, so it has the new rule and keeps yours.
+  const rules = readText(join(after.paths.live, 'rules.md'))
+  assert.ok(rules.includes('Improved ask.') && rules.includes('My own chat rule.') && !rules.includes('Improved chats.'))
+  // Put back: the change is forgotten and the shipped value returns.
+  await (await after.plan({ key: 'rule', id: 'chats', value: null })).exec()
+  assert.equal((await after.view()).rules.find((r: any) => r.id === 'chats').text, 'Improved chats.')
+  assert.ok(!('chats' in (JSON.parse(readText(after.paths.settingsFile)).rules ?? {})))
+  rmSync(home, { recursive: true, force: true })
+  rmSync(shipped, { recursive: true, force: true })
+})
+
+test('bad settings are refused and private bots must be real ones', async () => {
+  const home = temp()
+  const d = createDefaults({ home })
+  for (const bad of [{ key: 'rule', id: 'nope', value: 'x' }, { key: 'route', id: 'small', value: ['not a route'] }, { key: 'waitMinutes', value: -1 }, { key: 'privateBots', id: 'Ghost', value: true }, { key: 'other', value: 1 }]) {
+    await assert.rejects(d.plan(bad, ['Alpha']), (e: any) => typeof e.userMessage === 'string')
+  }
+  await (await d.plan({ key: 'privateBots', id: 'Alpha', value: true }, ['Alpha'])).exec()
+  assert.match(readText(join(d.paths.live, 'rules.md')), /Leave these out of any checkup: Alpha/)
+  rmSync(home, { recursive: true, force: true })
+})
+
+test('a card carries the rules, the proof requirement for code, and a suggestion', () => {
+  const form = { name: 'Fixer', purpose: 'Fixes invented bugs.', does: 'Takes one bug.', reports: '', template: '' }
+  const plain: any = buildCreate(form, [])
+  assert.ok(!plain.command.includes(RULES_LINE))
+  const r: any = buildCreate({ ...form, coding: true }, [], { suggestion: { agent: 'claude', model: 'claude-sonnet-5-6', effort: null } })
+  const arg = (flag: string) => r.argv[r.argv.indexOf(flag) + 1]
+  assert.equal(arg('--does'), `Takes one bug. ${PROOF_LINE}`)
+  assert.equal(arg('--reports'), RULES_LINE)
+  assert.equal(arg('--agent'), 'claude')
+  assert.equal(arg('--model'), 'claude-sonnet-5-6')
+  assert.ok(!r.argv.includes('--effort'))
+  // A built-in template keeps its own job text: the proof line goes with the reports instead.
+  const t: any = buildCreate({ ...form, does: '', template: 'release', coding: true }, ['release'], {})
+  assert.ok(!t.argv.includes('--does'))
+  assert.equal(t.argv[t.argv.indexOf('--reports') + 1], `Reports to you. ${PROOF_LINE}. ${RULES_LINE}`)
+})
+
+test('a bundled skill brings its shared pages, which never show as a skill', async () => {
+  const home = temp()
+  const bot = join(home, '.orca', 'bots', 'alpha')
+  mkdirSync(join(bot, 'skills'), { recursive: true })
+  mkdirSync(join(bot, '.claude'))
+  symlinkSync(join(bot, 'skills'), join(bot, '.claude', 'skills'), 'junction')
+  writeFileSync(join(bot, 'bot.json'), JSON.stringify({ id: 'id-a' }))
+  const store = createStore({ home, listBots: async () => [{ id: 'id-a', name: 'Alpha' }] })
+  const library = (await store.readAll()).library
+  assert.ok(library.some((l: any) => l.id === 'bundled:poteto-mode'))
+  assert.ok(library.some((l: any) => l.id === 'bundled:house-rules'))
+  assert.ok(!library.some((l: any) => l.name === '_pstack'))
+  const p = await store.plan({ kind: 'skill.add', bot: 'alpha', source: 'bundled:poteto-mode' })
+  assert.ok(p.summary.some((l: string) => l.includes('_pstack')))
+  await p.exec()
+  assert.ok(existsSync(join(bot, 'skills', '_pstack', 'LICENSE')))
+  assert.deepEqual((await store.readAll()).bots[0].on.map((s: any) => s.name), ['poteto-mode'])
+  const lone = await store.plan({ kind: 'skill.add', bot: 'alpha', source: 'bundled:house-rules' })
+  assert.ok(!lone.summary.some((l: string) => l.includes('_pstack')))
+  rmSync(home, { recursive: true, force: true })
+})
+
+test('every link in the bundled skills leads to a file', () => {
+  const root = fileURLToPath(new URL('../bundled/skills', import.meta.url))
+  const broken: string[] = []
+  const walk = (dir: string) => {
+    for (const n of readdirSync(dir)) {
+      const p = join(dir, n)
+      if (statSync(p).isDirectory()) walk(p)
+      else if (n.endsWith('.md')) for (const m of readText(p).matchAll(/\]\((\.{1,2}\/[^)#\s]+)/g)) if (!existsSync(join(dir, m[1]))) broken.push(`${p}: ${m[1]}`)
+    }
+  }
+  walk(root)
+  assert.deepEqual(broken, [])
+})
+
+test('the plugin publishes when it starts, offers Shipwright, and makes it the handler once it exists', async () => {
+  const home = temp()
+  const SECRET = 'person@sample.invalid'
+  let bots = [{ id: 'id-a', name: 'Alpha' }, { id: 'id-b', name: 'Beta' }]
+  const run = async (args: string[]) => {
+    const wrap = (result: any) => JSON.stringify({ ok: true, result })
+    if (args[0] === 'bot') return JSON.stringify({ ok: true, result: { bots } })
+    if (args[0] === 'agent') return wrap([{ agent: 'claude', error: null, models: [{ id: 'claude-sonnet-5-6', isDefault: true, efforts: [] }] }])
+    if (args[0] === 'account') return wrap({ claude: { accounts: [{ email: SECRET }] }, rateLimits: { claude: { provider: 'claude', status: 'ok', updatedAt: Date.now(), accountEmail: SECRET } } })
+    throw new Error('unused')
+  }
+  const host = mockHost({})
+  const defaults = createDefaults({ home })
+  const worker = await mountWorker({ default: createActivate({ home, run, defaults, read: async () => { throw new Error('unused') } }) }, { host })
+  const all: any = await worker.request('skills.read')
+  assert.equal(all.handler.chosen, null)
+  assert.equal(all.shipwright.hasBot, true)
+  assert.match(all.shipwright.text, /bot create --offer --name Shipwright/)
+  assert.match(all.shipwright.text, /--agent claude --model claude-sonnet-5-6/)
+  const built: any = await worker.request('create.build', { name: 'Fixer', purpose: 'Fixes invented bugs.', coding: true })
+  assert.ok(built.command.includes(RULES_LINE) && built.command.includes(PROOF_LINE))
+
+  bots = [...bots, { id: 'id-s', name: 'Shipwright' }]
+  const later: any = await worker.request('skills.read')
+  assert.equal(later.handler.chosen, 'id-s')
+  assert.equal(later.shipwright, null)
+  const hand: any = await worker.request('handoff.build', { form: { name: 'Fixer', purpose: 'Fixes invented bugs.' }, skillNames: [] })
+  assert.equal(hand.handler, 'Shipwright')
+  assert.match(hand.text, /live\/shipwright\.md/)
+
+  const view: any = await worker.request('defaults.read')
+  assert.equal(view.ok, true)
+  assert.ok(existsSync(join(defaults.paths.live, 'rules.md')))
+  const plan: any = await worker.request('action.plan', { kind: 'setting', key: 'waitMinutes', value: 10 })
+  assert.ok(!existsSync(defaults.paths.settingsFile))
+  const applied: any = await worker.request('action.apply', { token: plan.token })
+  assert.equal(applied.ok, true)
+  assert.deepEqual(JSON.parse(readText(defaults.paths.settingsFile)), { waitMinutes: 10 })
+  for (const text of [JSON.stringify([all, built, later, hand, view, plan, applied]), tree(join(home, '.orca', 'boatyard'))]) assert.ok(!text.includes(SECRET))
+  rmSync(home, { recursive: true, force: true })
+})

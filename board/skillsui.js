@@ -32,7 +32,7 @@ const FIELDS = [
 ]
 
 /** Plan, show, and on Confirm apply. `done` runs after a successful apply (to reload). */
-function confirmFlow({ request, input, host, note, done }) {
+export function confirmFlow({ request, input, host, note, done }) {
   host.replaceChildren()
   say(note, 'Checking…')
   return Promise.resolve()
@@ -71,6 +71,33 @@ function confirmFlow({ request, input, host, note, done }) {
       host.append(box)
     }, () => say(note, 'That could not be planned.', true))
 }
+
+/** With no Shipwright yet: the one thing to do first, and the text to paste. */
+export function shipwrightStart(start) {
+  const box = el('section', 'builder-card shipwright-start')
+  box.setAttribute('aria-label', 'Get Shipwright')
+  box.append(el('h3', 'sub-head', 'First, get Shipwright, the bot that designs your bots'))
+  box.append(el('p', 'confirm-line', start.hasBot ? 'Paste this into any bot’s chat, then press Create bot on the card Orca shows.' : 'In Orca, make a new bot and call it Shipwright. Then paste this as its first message.'))
+  const ta = el('textarea', 'offer-text')
+  ta.readOnly = true
+  ta.rows = start.hasBot ? 7 : 3
+  ta.value = start.text
+  ta.setAttribute('aria-label', 'Text to get Shipwright')
+  const note = status()
+  const copy = button('Copy', 'btn', () => {
+    Promise.resolve()
+      .then(() => navigator.clipboard.writeText(start.text))
+      .then(() => say(note, 'Copied.'), () => {
+        if (typeof ta.select === 'function') ta.select()
+        say(note, 'Could not copy. The text is selected; copy it yourself.', true)
+      })
+  })
+  box.append(ta, copy, note)
+  return box
+}
+
+// Built-in templates whose bots write code, so the box starts ticked for them.
+const CODING_TEMPLATES = new Set(['pr-review', 'bug-investigation', 'ci-failures', 'release', 'dependency-updates', 'security-check'])
 
 /** A skill row: name, one-line description, and a switch. */
 function skillRow({ name, description, label, checked, disabled, onToggle, id }) {
@@ -238,6 +265,19 @@ export function createBuilder({ request, skills, draft, reload }) {
     wrap2.append(lab, input)
     tplBox.append(wrap2)
   }
+  const codingLabel = el('label', 'skill-label')
+  const coding = el('input', 'skill-check coding-check')
+  coding.type = 'checkbox'
+  coding.id = 'tpl-coding'
+  coding.setAttribute('role', 'switch')
+  const codes = () => t.coding ?? CODING_TEMPLATES.has(current()?.builtin)
+  coding.checked = codes()
+  coding.addEventListener('change', () => {
+    t.coding = coding.checked
+    preview()
+  })
+  codingLabel.append(el('span', 'skill-name', 'This bot writes code'), coding)
+  tplBox.append(codingLabel)
   const skillBox = el('div', 'tpl-skills')
   tplBox.append(skillBox)
 
@@ -294,7 +334,7 @@ export function createBuilder({ request, skills, draft, reload }) {
   }
   const formBody = () => {
     const cur = current()
-    return { name: inputs.name.value, purpose: inputs.purpose.value, watches: inputs.watches.value, does: inputs.does.value, reports: inputs.reports.value, template: cur ? cur.builtin || '' : '' }
+    return { name: inputs.name.value, purpose: inputs.purpose.value, watches: inputs.watches.value, does: inputs.does.value, reports: inputs.reports.value, template: cur ? cur.builtin || '' : '', coding: codes() }
   }
   const customBody = () => ({ name: cin.name.value, purpose: cin.purpose.value, audience: cin.audience.value, never: cin.never.value })
 
@@ -365,6 +405,8 @@ export function createBuilder({ request, skills, draft, reload }) {
     t.sel = pick.value
     t.skills = {}
     t.extra = {}
+    delete t.coding
+    coding.checked = codes()
     const cur = current()
     for (const [id] of FIELDS) {
       t.form[id] = cur ? cur[id] || '' : ''

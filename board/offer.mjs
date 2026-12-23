@@ -27,7 +27,7 @@ const quote = (a) => (/^[A-Za-z0-9_./:=-]+$/.test(a) ? a : `'${a}'`)
 
 /** form -> { ok: true, argv, command, message } or { ok: false, field, code, message }.
  *  argv is the exact argument list after `orca`; nothing else is ever run. */
-export function buildOffer(form) {
+export function buildOffer(form, extra = null) {
   if (!form || typeof form !== 'object') return refuse('name', 'empty', 'Fill in the form first.')
   const v = {}
   for (const field of Object.keys(LIMITS)) {
@@ -35,7 +35,9 @@ export function buildOffer(form) {
     if (!r.ok) return r
     v[field] = r.value
   }
-  const argv = ['bot', 'create', '--offer', '--name', v.name, '--purpose', v.purpose, '--does', `Never: ${v.never}`, '--reports', `Reports to ${v.audience}`]
+  const argv = ['bot', 'create', '--offer', '--name', v.name, '--purpose', v.purpose, '--does', `Never: ${v.never}`, '--reports', extra ? `Reports to ${v.audience.replace(/[.\s]+$/, '')}. ${RULES_LINE}` : `Reports to ${v.audience}`]
+  const s = extra?.suggestion
+  if (s && SUGGESTED.test(s.agent ?? '') && SUGGESTED.test(s.model ?? '')) argv.push('--agent', s.agent, '--model', s.model, ...(s.effort && SUGGESTED.test(s.effort) ? ['--effort', s.effort] : []))
   const command = `orca ${argv.map(quote).join(' ')}`
   const message = `Please propose a new bot to me. Run exactly this command and nothing else, then tell me to accept or decline the offer card in Orca:\n\n${command}`
   return { ok: true, argv, command, message }
@@ -47,8 +49,16 @@ export function buildOffer(form) {
 const OPTIONAL = { watches: 200, does: 200, reports: 200 }
 export const CREATE_LIMITS = { name: LIMITS.name, purpose: LIMITS.purpose, ...OPTIONAL }
 const BUILTIN_ID = /^[a-z][a-z-]{0,39}$/
+const SUGGESTED = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,100}$/
 
-export function buildCreate(form, builtinIds = null) {
+/** What Boatyard adds to every card it builds, so the bot carries the house rules from its first turn. */
+export const RULES_LINE = 'Follows the house rules in ~/.orca/boatyard/live/rules.md'
+export const PROOF_LINE = 'Proves coding work in the real app before calling it done'
+const andThen = (text, line) => (text ? `${text.replace(/[.\s]+$/, '')}. ${line}` : line)
+
+/** `extra` ({ suggestion?: { agent, model, effort } }) adds the house rules, the proof requirement for
+ *  a bot that writes code, and a suggested agent, model and effort. Without it the form is used as it is. */
+export function buildCreate(form, builtinIds = null, extra = null) {
   if (!form || typeof form !== 'object') return refuse('name', 'empty', 'Fill in the form first.')
   const values = {}
   for (const f of ['name', 'purpose']) {
@@ -72,11 +82,23 @@ export function buildCreate(form, builtinIds = null) {
   if (t === undefined || t === null || t === '') values.template = ''
   else if (typeof t !== 'string' || !BUILTIN_ID.test(t) || (builtinIds && !builtinIds.includes(t))) return refuse('template', 'bad_template', 'That is not one of Orca’s built-in templates.')
   else values.template = t
+  let { does, reports } = values
+  if (extra) {
+    // A built-in template fills the fields left empty, so the proof line must not replace its job text.
+    const proofInDoes = form.coding === true && (does || !values.template)
+    if (proofInDoes) does = andThen(does, PROOF_LINE)
+    reports = andThen(reports || (values.template ? 'Reports to you' : ''), form.coding === true && !proofInDoes ? `${PROOF_LINE}. ${RULES_LINE}` : RULES_LINE)
+  }
   const argv = ['bot', 'create', '--offer', '--name', values.name, '--purpose', values.purpose]
+  const s = extra?.suggestion
+  if (s && SUGGESTED.test(s.agent ?? '') && SUGGESTED.test(s.model ?? '')) {
+    argv.push('--agent', s.agent, '--model', s.model)
+    if (s.effort && SUGGESTED.test(s.effort)) argv.push('--effort', s.effort)
+  }
   if (values.template) argv.push('--template', values.template)
   if (values.watches) argv.push('--watches', values.watches)
-  if (values.does) argv.push('--does', values.does)
-  if (values.reports) argv.push('--reports', values.reports)
+  if (does) argv.push('--does', does)
+  if (reports) argv.push('--reports', reports)
   const command = `orca ${argv.map(quote).join(' ')}`
   return { ok: true, values, argv, command }
 }

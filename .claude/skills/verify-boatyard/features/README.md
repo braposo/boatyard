@@ -12,5 +12,8 @@ Do Launch and Doctor from [the skill](../SKILL.md) first. Each file says how to 
 | Template picker | [templates.md](templates.md) | No, unless you press Save as my template or Add chosen skills |
 | Workers tab | [workers-tab.md](workers-tab.md) | No |
 | Worker and bot controls | [controls.md](controls.md) | Yes. Throwaway workers only. |
+| Defaults | [defaults.md](defaults.md) | No, unless you press Confirm |
+| Shipwright and card contents | [shipwright.md](shipwright.md) | No. Cards are never sent. |
+| Model picker | [model-picker.md](model-picker.md) | No |
 | Usage history | [usage-history.md](usage-history.md) | No beyond the Board read |
 | Live refresh | [live-refresh.md](live-refresh.md) | No |

@@ -1,0 +1,20 @@
+{
+  "rules": [
+    { "id": "ask", "text": "Ask the owner before merging, deploying, sending anything outside, spending money or adding access." },
+    { "id": "proof", "coding": true, "text": "Coding work is done only once it is proven in the real app. Say what you checked and what you did not." },
+    { "id": "workers", "text": "Use one worker by default and never more than three at once." },
+    { "id": "review", "text": "Get one independent review for a release. It reports real blockers only." },
+    { "id": "chats", "text": "Keep chats short, with one deliverable each. Stay quiet when there is nothing to report." }
+  ],
+  "routes": {
+    "small": ["antigravity:hydrogen", "codex:luna", "claude:haiku", "codex:sol", "claude:sonnet", "cursor:*", "grok:*"],
+    "normal": ["codex:sol", "claude:sonnet", "antigravity:sonnet", "antigravity:hydrogen", "codex:astra", "claude:opus", "cursor:*", "grok:*"],
+    "complex": ["claude:sonnet", "codex:sol@high", "antigravity:sonnet", "claude:opus@medium", "codex:astra", "antigravity:neon", "cursor:*", "grok:*"],
+    "hard": ["claude:opus@medium", "codex:astra", "antigravity:opus", "claude:sonnet@high", "codex:sol@high", "antigravity:neon", "cursor:*", "grok:*"],
+    "review": ["codex:astra", "claude:opus@medium", "antigravity:opus", "codex:sol@high", "claude:sonnet", "antigravity:neon", "cursor:*", "grok:*"]
+  },
+  "waitMinutes": 45,
+  "aheadPoints": 10,
+  "limitPercent": 98,
+  "avoid": []
+}

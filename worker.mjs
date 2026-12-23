@@ -12,6 +12,8 @@ import { normalizeBots } from './board/normalize.mjs'
 import { createStore } from './board/skillstore.mjs'
 import { randomUUID } from 'node:crypto'
 import { buildOffer, buildCreate } from './board/offer.mjs'
+import { createDefaults } from './board/defaults.mjs'
+import { pick, readModels, readUsage } from './bundled/pick.mjs'
 import { BUILTIN_TEMPLATES } from './board/templates.mjs'
 import { HISTORY_KEY, addSnapshot, analyzeUsage, sanitize, toStored } from './board/history.mjs'
 import { OUTPUT_LINES, buildWorkers, cleanOutput, createAgentAlerts, createThrottle, diffNeedsYou, needsYouNotice, readAgents, statusBarState, MAX_WORKERS } from './board/live.mjs'
@@ -33,8 +35,12 @@ const FAIL = { cli_missing: MESSAGES.cli_missing, timeout: 'The Orca command lin
 
 const KEY_RE = /^[A-Za-z0-9._-]{1,80}$/
 
-export function createActivate({ read = readBoard, readOne = readItem, now = () => Date.now(), run = runCli, home, examples, agents = readAgents, timers } = {}) {
+export function createActivate({ read = readBoard, readOne = readItem, now = () => Date.now(), run = runCli, home, examples, agents = readAgents, timers, defaults } = {}) {
   return function activate(orca) {
+    // Only the real plugin is given `defaults`, so only it writes the live files when it starts.
+    const own = defaults ?? createDefaults({ home })
+    const publish = () => own.publish().catch((e) => orca.log(`defaults.publish failed: ${e && typeof e.code === 'string' ? e.code : 'error'}`))
+    if (defaults) void publish()
     let inflight = null
     let last = null // { at, result } held in memory only, to absorb repeated clicks
     const openable = new Map() // `${uid} ${ref}` -> workspace id, from the last item.read; memory only
@@ -50,7 +56,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
         const v = await orca.storage.get(HANDLER_KEY)
         if (typeof v === 'string') saved = v
       } catch {}
-      const chosen = bots.find((b) => b.id === saved) ?? (bots.length === 1 ? bots[0] : null)
+      const chosen = bots.find((b) => b.id === saved) ?? bots.find((b) => b.name === 'Shipwright') ?? (bots.length === 1 ? bots[0] : null)
       return { bots, chosen }
     }
     const store = createStore({ home, examples, listBots, getHandler: async () => (await handlerState()).chosen })
@@ -470,14 +476,48 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       }
     })
 
+    // The suggested agent, model and effort for a new bot's card, from the same picker every bot uses.
+    // Model and usage lists are read at most once a minute, so typing in the form stays quick.
+    let listed = null // { at, value }
+    const lists = () => {
+      if (listed && now() - listed.at < 60_000) return listed.value
+      const one = async (args) => {
+        try {
+          const page = JSON.parse(await run(args))
+          return page && page.ok === true ? page.result : null
+        } catch {
+          return null
+        }
+      }
+      // Usage is reduced to percentages, reset times and status before anything is kept.
+      const value = Promise.all([one(['agent', 'models', '--json']), one(['account', 'list', '--json'])]).then(([m, a]) => ({ models: readModels(m), usage: a ? readUsage(a) : {} }))
+      listed = { at: now(), value }
+      return value
+    }
+    async function suggest(type) {
+      try {
+        const { models, usage } = await lists()
+        const r = pick({ type, models, usage, eff: await own.read(), now: now() })
+        return r.ok ? { agent: r.agent, model: r.model, effort: r.effort } : null
+      } catch {
+        return null
+      }
+    }
+    const extraFor = async (coding) => ({ suggestion: await suggest(coding ? 'complex' : 'normal') })
+
     // Design a bot: checks the form and returns the exact `orca bot create --offer` command. It runs
     // nothing; `bot create --offer` works only from a bot's chat, so you give the text to a bot.
-    orca.panels.handle('offer.build', (input) => buildOffer(input))
+    orca.panels.handle('offer.build', async (input) => {
+      const first = buildOffer(input)
+      return first.ok ? buildOffer(input, await extraFor(false)) : first
+    })
 
     // Create from a template: the same pure check, returning the exact command. Runs nothing.
-    orca.panels.handle('create.build', (input) => {
-      const r = buildCreate(input, BUILTIN_TEMPLATES.map((t) => t.id))
-      return r.ok ? { ok: true, command: r.command } : r
+    orca.panels.handle('create.build', async (input) => {
+      const ids = BUILTIN_TEMPLATES.map((t) => t.id)
+      const first = buildCreate(input, ids)
+      if (!first.ok) return first
+      return { ok: true, command: buildCreate(input, ids, await extraFor(input.coding === true)).command }
     })
 
     // Skills, templates and the handler bot: one read for the whole Bots tab.
@@ -485,14 +525,39 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       try {
         const { bots, chosen } = await handlerState()
         const all = await store.readAll()
-        return { ok: true, ...all, handler: { chosen: chosen ? chosen.id : null, choices: bots.map((b) => ({ id: b.id, name: b.name })) } }
+        const shipwright = bots.some((b) => b.name === 'Shipwright') ? null : await shipwrightStart(bots.length > 0)
+        return { ok: true, ...all, handler: { chosen: chosen ? chosen.id : null, choices: bots.map((b) => ({ id: b.id, name: b.name })) }, shipwright }
       } catch (e) {
         return fail('skills.read', e)
       }
     })
+    // With no Shipwright yet: the one thing to paste. Orca makes a bot only when you accept its card,
+    // and the command for a card runs only in a bot's chat, so someone with no bot makes it in Orca.
+    async function shipwrightStart(hasBot) {
+      if (!hasBot) return { hasBot, text: 'Read ~/.orca/boatyard/live/shipwright.md and follow it. Read it again before every request for a bot.' }
+      const form = {
+        name: 'Shipwright',
+        purpose: 'Designs new bots and helps me decide whether I need one',
+        does: 'Before any request, reads ~/.orca/boatyard/live/shipwright.md and follows it'
+      }
+      const r = buildCreate(form, null, { suggestion: await suggest('complex') })
+      return { hasBot, text: `Please propose a new bot to me. Run exactly this command in this chat, changing nothing, then tell me to press Create bot on the card Orca shows:\n\n${r.command}` }
+    }
+
+    // ---- Defaults: what Boatyard ships, and what you changed ----
+    orca.panels.handle('defaults.read', async () => {
+      try {
+        await publish()
+        const { models, usage } = await lists()
+        return { ok: true, ...(await own.view({ models, usage, now: now() })), botNames: (await listBots()).map((b) => b.name) }
+      } catch (e) {
+        return fail('defaults.read', e)
+      }
+    })
+
     orca.panels.handle('handoff.build', async (input) => {
       try {
-        return { ok: true, ...(await store.handoff(input)) }
+        return { ok: true, ...(await store.handoff(input, await extraFor(input?.form?.coding === true))) }
       } catch (e) {
         return fail('handoff.build', e)
       }
@@ -512,7 +577,8 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     // and apply (only with that token, from the confirm button).
     orca.panels.handle('action.plan', async (input) => {
       try {
-        const p = await store.plan(input)
+        const p = input && input.kind === 'setting' ? await own.plan(input, (await listBots()).map((b) => b.name)) : await store.plan(input)
+        listed = null
         return { ok: true, token: addPending(p.exec), summary: p.summary }
       } catch (e) {
         return fail('action.plan', e)
@@ -552,4 +618,4 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
   }
 }
 
-export default createActivate()
+export default createActivate({ defaults: createDefaults() })

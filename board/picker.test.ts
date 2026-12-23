@@ -1,0 +1,147 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, copyFileSync, rmSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { effective, main, pick, readModels, readUsage, resolveRoute } from '../bundled/pick.mjs'
+
+// All data here is invented.
+const defaults = JSON.parse(readFileSync(new URL('../bundled/defaults.json', import.meta.url), 'utf8'))
+const eff = effective(defaults, {})
+const NOW = 1_800_000_000_000
+const H = 3_600_000
+const DAY = 24 * H
+const WEEK = 10080
+
+const row = (agent: string, ids: string[], error: any = null) => ({ agent, error, models: ids.map((id, i) => ({ id, isDefault: i === 0, efforts: [{ value: 'medium' }, { value: 'high' }] })) })
+const CLAUDE = row('claude', ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'sonnet', 'opus'])
+const CODEX = row('codex', ['gpt-6.2-sol', 'gpt-6.3-astra', 'gpt-5.6-luna'])
+const AG = row('antigravity', ['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-hydrogen', 'claude-opus-5-5', 'claude-sonnet-5-5'])
+const ALL = readModels([CLAUDE, CODEX, AG])
+
+const weekly = (used: number, resetsIn: number) => ({ usedPercent: used, resetsAt: NOW + resetsIn, windowMinutes: WEEK })
+const session = (used: number, resetsIn: number) => ({ usedPercent: used, resetsAt: NOW + resetsIn, windowMinutes: 300 })
+const limits = (provider: string, more: any) => ({ provider, status: 'ok', updatedAt: NOW - 60_000, ...more })
+const usageOf = (rateLimits: any) => readUsage({ rateLimits })
+const ask = (type: string, more: any = {}) => pick({ type, models: ALL, usage: {}, eff, now: NOW, ...more })
+
+test('a quota about to reset is used and one far ahead of the clock is saved for later', () => {
+  const usage = usageOf({ claude: limits('claude', { weekly: weekly(73, 7 * H) }), codex: limits('codex', { weekly: weekly(92, 4 * DAY) }) })
+  const models = readModels([CLAUDE, CODEX])
+  const r: any = ask('normal', { models, usage })
+  assert.equal(r.agent, 'claude') // codex is first in the order, but saved
+  assert.equal(r.model, 'claude-sonnet-5-6')
+  assert.match(r.reason, /claude weekly 73% used, resets in 7 h/)
+  assert.match(r.reason, /codex: weekly 92% used, resets in 4 d, saved for later/)
+})
+
+test('with one provider it chooses between its smaller and larger models', () => {
+  const models = readModels([CLAUDE])
+  assert.equal((ask('small', { models }) as any).model, 'claude-haiku-5-5')
+  assert.equal((ask('normal', { models }) as any).model, 'claude-sonnet-5-6')
+  assert.equal((ask('hard', { models }) as any).model, 'claude-opus-5-6')
+  const review: any = ask('review', { models, author: { agent: 'claude', model: 'claude-opus-5-6' } })
+  assert.equal(review.agent, 'claude')
+  assert.notEqual(review.model, 'claude-opus-5-6')
+  assert.match(review.reason, /same provider as the author, a different model/)
+})
+
+test('a review never goes to the author’s provider or maker when another is usable', () => {
+  for (const author of [{ agent: 'claude' }, { agent: 'claude', model: 'claude-sonnet-5-6' }]) {
+    const r: any = ask('review', { author })
+    assert.notEqual(r.agent, 'claude')
+    assert.doesNotMatch(r.model, /^claude/) // not the same maker through another door
+  }
+  assert.notEqual((ask('review', { author: { agent: 'codex' } }) as any).agent, 'codex')
+  // Even when the other provider is saved for later.
+  const usage = usageOf({ codex: limits('codex', { weekly: weekly(92, 4 * DAY) }) })
+  assert.equal((ask('review', { models: readModels([CLAUDE, CODEX]), usage, author: { agent: 'claude' } }) as any).agent, 'codex')
+})
+
+test('at a limit: a short wait is waited for, a long one is skipped', () => {
+  const models = readModels([CLAUDE])
+  const short: any = ask('normal', { models, usage: usageOf({ claude: limits('claude', { session: session(100, 30 * 60_000) }) }) })
+  assert.equal(short.ok, true)
+  assert.equal(short.waitUntil, NOW + 30 * 60_000)
+  assert.match(short.reason, /wait 30 min first/)
+  const long: any = ask('normal', { models, usage: usageOf({ claude: limits('claude', { session: session(100, 3 * H) }) }) })
+  assert.equal(long.ok, false)
+  assert.equal(long.availableAt, NOW + 3 * H)
+  const other: any = ask('normal', { usage: usageOf({ claude: limits('claude', { session: session(100, 3 * H) }), codex: limits('codex', { session: session(10, H) }) }) })
+  assert.equal(other.agent, 'codex')
+})
+
+test('everything at its limit says so and when the first one is back', () => {
+  const usage = usageOf({ claude: limits('claude', { weekly: weekly(100, 2 * DAY) }), codex: limits('codex', { weekly: weekly(100, DAY) }) })
+  const r: any = ask('complex', { models: readModels([CLAUDE, CODEX]), usage })
+  assert.equal(r.ok, false)
+  assert.equal(r.availableAt, NOW + DAY)
+  assert.match(r.reason, /Every usable model is at its limit/)
+})
+
+test('usage missing or stale: chosen on fit, said so, and no percentage guessed', () => {
+  for (const usage of [{}, usageOf({ codex: { ...limits('codex', { weekly: weekly(100, DAY) }), updatedAt: NOW - 3 * H } }), usageOf({ codex: { provider: 'codex', status: 'error', updatedAt: NOW } })]) {
+    const r: any = ask('normal', { models: readModels([CODEX]), usage })
+    assert.equal(r.model, 'gpt-6.2-sol')
+    assert.match(r.reason, /no current usage data, so chosen on fit alone/)
+    assert.doesNotMatch(r.reason, /\d+%/)
+  }
+})
+
+test('an installed agent that is signed out is not picked, and the reason says it', () => {
+  const usage = usageOf({ codex: { provider: 'codex', status: 'error', updatedAt: NOW, usageMetadata: { failureKind: 'missing-credentials' } } })
+  const r: any = ask('normal', { models: readModels([CLAUDE, CODEX]), usage })
+  assert.equal(r.agent, 'claude')
+  assert.match(r.reason, /codex: signed out/)
+  const none: any = ask('normal', { models: readModels([row('claude', ['x'], 'not installed')]) })
+  assert.equal(none.ok, false)
+})
+
+test('model names newer than any known are matched by family, newest first', () => {
+  const models = readModels([row('claude', ['claude-sonnet-5-6', 'claude-sonnet-9-1', 'sonnet']), row('codex', ['gpt-6.2-sol', 'gpt-11.4-sol'])])
+  assert.equal(resolveRoute('claude:sonnet', models)?.model, 'claude-sonnet-9-1')
+  assert.equal(resolveRoute('codex:sol', models)?.model, 'gpt-11.4-sol')
+  // Nothing in the order matches: the agent's own default, labelled.
+  const r: any = ask('normal', { models: readModels([row('hermes', ['totally-new-model'])]) })
+  assert.equal(r.model, 'totally-new-model')
+  assert.match(r.reason, /not in your model order/)
+})
+
+test('carbon and orchestrator models are never picked by default', () => {
+  const models = readModels([row('antigravity', ['gemini-4-carbon', 'gemini-pro-orchestrator'])])
+  for (const type of ['small', 'normal', 'complex', 'hard', 'review']) assert.equal((ask(type, { models }) as any).ok, false, type)
+})
+
+test('a task that already changed provider stays or stops', () => {
+  const usage = usageOf({ claude: limits('claude', { session: session(100, 3 * H) }) })
+  assert.equal((ask('normal', { usage, current: 'claude' }) as any).agent, 'codex')
+  assert.equal((ask('normal', { usage, current: 'claude', switched: true }) as any).ok, false)
+})
+
+test('no email, id or organisation name from the account list reaches any output or error', async () => {
+  const SECRETS = ['person@sample.invalid', 'acct-9f3b', 'Sample Organisation Ltd', 'org-77aa']
+  const account = { id: SECRETS[1], email: SECRETS[0], organizationName: SECRETS[2], organizationUuid: SECRETS[3] }
+  const accounts = {
+    claude: { accounts: [account], activeAccountId: SECRETS[1] },
+    codex: { accounts: [account], systemDefault: { hasAuth: true, email: SECRETS[0] } },
+    rateLimits: { claude: limits('claude', { weekly: weekly(40, DAY), email: SECRETS[0], accountId: SECRETS[1], usageMetadata: { organizationName: SECRETS[2] } }), codex: { provider: 'codex', status: 'error', updatedAt: NOW, error: `failed for ${SECRETS[0]} in ${SECRETS[2]}` } }
+  }
+  const clean = (text: string) => {
+    for (const s of SECRETS) assert.ok(!text.includes(s), `leaked ${s}`)
+  }
+  clean(JSON.stringify(readUsage(accounts)))
+  const dir = mkdtempSync(join(tmpdir(), 'pick-'))
+  const live = join(dir, 'live')
+  mkdirSync(live)
+  copyFileSync(new URL('../bundled/defaults.json', import.meta.url), join(live, 'defaults.json'))
+  const fake = (mode: string) => (_cmd: string, args: string[], _o: any, done: any) => {
+    if (args[0] === 'agent') return done(null, JSON.stringify({ ok: true, result: [CLAUDE, CODEX] }))
+    if (mode === 'fails') return done(new Error(`boom ${SECRETS[0]}`), JSON.stringify(accounts))
+    if (mode === 'garbled') return done(null, `{ ${SECRETS[0]} ${SECRETS[1]}`)
+    return done(null, JSON.stringify({ ok: true, result: accounts }))
+  }
+  for (const mode of ['ok', 'fails', 'garbled']) {
+    for (const argv of [['normal'], ['review', '--author-provider', 'claude', '--json'], ['nonsense']]) clean((await main(argv, { run: fake(mode) as any, dir: live, now: NOW })).text)
+  }
+  rmSync(dir, { recursive: true, force: true })
+})

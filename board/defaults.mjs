@@ -1,0 +1,200 @@
+// Boatyard's own files under <home>/.orca/boatyard:
+//   settings.json  only what the owner changed; written after a confirm, never by an update
+//   live/          the shipped defaults, the picker, the house rules and Shipwright's text, rewritten
+//                  whenever the plugin starts or a setting changes, so bots that read them stay current
+// Nothing else is written, and no account data is ever stored.
+import { chmod, mkdir, readFile, rm } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { TYPES, effective, isRoute, parseModel, pick, readSettings, renderRules, resolveRoute } from '../bundled/pick.mjs'
+import { writeWhole } from './write.mjs'
+
+export const BUNDLED = fileURLToPath(new URL('../bundled', import.meta.url))
+const COPIED = ['defaults.json', 'pick.mjs', 'shipwright.md', 'checkup.md']
+const NAME_RE = /^[A-Za-z0-9._:/-]{1,100}$/
+const refuse = (userMessage) => Object.assign(new Error('refused'), { code: 'refused', userMessage })
+const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i])
+const BROKEN = 'Your Boatyard settings.json could not be read, so the defaults are used. Fix or remove that file; Boatyard will not overwrite it.'
+
+// One write at a time for each Boatyard folder, whoever asks, so a change is read and saved in one step.
+const queues = new Map()
+function inTurn(key, job) {
+  const next = (queues.get(key) ?? Promise.resolve()).then(job, job)
+  queues.set(key, next.catch(() => {}))
+  return next
+}
+
+export function createDefaults({ home = homedir(), bundled = BUNDLED, execPath = process.execPath } = {}) {
+  const root = join(home, '.orca', 'boatyard')
+  const live = join(root, 'live')
+  const settingsFile = join(root, 'settings.json')
+
+  const json = async (path) => JSON.parse(await readFile(path, 'utf8'))
+  const shipped = () => json(join(bundled, 'defaults.json'))
+  const settings = () => readSettings(settingsFile)
+  const read = async () => effective(await shipped(), settings().value)
+
+  async function put(path, text, mode) {
+    let old = null
+    try {
+      old = await readFile(path, 'utf8')
+    } catch {}
+    if (old === text) return false
+    await writeWhole(path, text, { mode })
+    if (mode) await chmod(path, mode).catch(() => {})
+    return true
+  }
+
+  /** The commands a bot runs. Orca's own program runs the picker, so nothing else needs installing.
+   *  On Windows there is no batch file: cmd.exe would read a model name such as `a&b` as a command. */
+  const shLauncher = () => `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec '${execPath.replaceAll("'", "'\\''")}' "$(dirname "$0")/pick.mjs" "$@"\n`
+  function commands() {
+    const sh = '~/.orca/boatyard/live/pick <type>'
+    if (process.platform !== 'win32') return sh
+    // PowerShell starts Orca's program itself; the pipe makes it wait. Single quotes, curly ones too, are doubled.
+    const ps = execPath.replace(/['\u2018\u2019\u201a\u201b]/g, '$&$&')
+    const underHome = execPath.toLowerCase().startsWith(`${home.toLowerCase()}\\`)
+    const forCmd = underHome ? `%USERPROFILE%${execPath.slice(home.length)}` : execPath
+    return [
+      sh,
+      '# PowerShell:',
+      `$env:ELECTRON_RUN_AS_NODE=1; & '${ps}' "$HOME\\.orca\\boatyard\\live\\pick.mjs" <type> | Write-Output; $env:ELECTRON_RUN_AS_NODE=$null`,
+      '# cmd:',
+      `set "ELECTRON_RUN_AS_NODE=1" && "${forCmd}" "%USERPROFILE%\\.orca\\boatyard\\live\\pick.mjs" <type>`
+    ].join('\n')
+  }
+
+  /** Writes live/. Safe to run again and again; only changed files are touched. */
+  const publish = () => inTurn(root, write)
+  async function write() {
+    await mkdir(live, { recursive: true })
+    for (const f of COPIED) await put(join(live, f), await readFile(join(bundled, f), 'utf8'))
+    await put(join(live, 'pick'), shLauncher(), 0o755)
+    await rm(join(live, 'pick.cmd'), { force: true })
+    const mine = settings()
+    // With a broken settings file the rules last written stay: they still name your private bots.
+    const rules = join(live, 'rules.md')
+    if (!mine.broken || !(await readFile(rules, 'utf8').catch(() => null))) await put(rules, renderRules(effective(await shipped(), mine.value), commands()))
+    return live
+  }
+
+  /** For one order on this computer: which entries it has, and which one the picker would take now. */
+  function standingOf(type, eff, models, usage, now) {
+    if (!models) return { here: null, used: null }
+    const found = eff.routes[type].map((e) => resolveRoute(e, models))
+    const here = found.map((c) => Boolean(c) && !usage[c.agent]?.signedOut && !eff.avoid.some((a) => a === c.agent || a === c.model || a === `${c.agent}:${c.family}`))
+    const best = pick({ type, models, usage, eff, now })
+    const used = best.ok ? found.findIndex((c, i) => here[i] && c.agent === best.agent && c.model === best.model) : -1
+    return { here, used: used === -1 ? null : used }
+  }
+
+  /** What can be added to a list without typing: every shipped entry, and each model family listed here. */
+  function choicesOf(d, models) {
+    const out = new Set(Object.values(d.routes).flat())
+    for (const [agent, list] of Object.entries(models ?? {})) {
+      for (const m of list) {
+        const family = parseModel(m.id).family
+        if (family && family !== 'orchestrator') out.add(`${agent}:${family}`)
+      }
+    }
+    return [...out].filter(isRoute)
+  }
+
+  /** Everything the Defaults view shows: each default, its value now, and whether you changed it. */
+  async function view({ models = null, usage = {}, now = Date.now() } = {}) {
+    const d = await shipped()
+    const mine = settings()
+    const eff = effective(d, mine.value)
+    return {
+      warning: mine.broken ? BROKEN : null,
+      rules: eff.rules.map((r) => ({ id: r.id, text: r.text, coding: r.coding === true, changed: r.changed, fallback: d.rules.find((x) => x.id === r.id).text })),
+      routes: TYPES.map((t) => ({ type: t, list: eff.routes[t], changed: !sameList(eff.routes[t], d.routes[t]), ...standingOf(t, eff, models, usage, now) })),
+      choices: choicesOf(d, models),
+      waitMinutes: { value: eff.waitMinutes, changed: eff.waitMinutes !== d.waitMinutes },
+      avoid: { list: eff.avoid, changed: !sameList(eff.avoid, d.avoid) },
+      privateBots: eff.privateBots
+    }
+  }
+
+  /** One change, or (value null) one default put back. Only differences from the defaults are stored.
+   *  Nothing is read for the save until the confirm, so each confirm changes only its own entry. */
+  async function plan({ key, id, value } = {}, botNames = []) {
+    const d = await shipped()
+    if (settings().broken) throw refuse(BROKEN)
+    const back = value === null
+    let what
+    let text
+    let apply // (settings as they are now) -> changes them in place
+    const set = (next, name, v, fallback) => {
+      if (v === fallback) delete next[name]
+      else next[name] = v
+    }
+    const inside = (next, group, name, v, same) => {
+      const g = { ...next[group] }
+      if (same) delete g[name]
+      else g[name] = v
+      if (Object.keys(g).length) next[group] = g
+      else delete next[group]
+    }
+    if (key === 'rule') {
+      const rule = d.rules.find((r) => r.id === id)
+      if (!rule) throw refuse('That rule does not exist.')
+      what = `the rule “${rule.text.slice(0, 60)}”`
+      const v = back ? rule.text : typeof value === 'string' ? value.trim() : null
+      if (v === null || v.length > 300 || /[\u0000-\u001f]/.test(v)) throw refuse('A rule is one line of at most 300 characters. Leave it empty to turn it off.')
+      apply = (next) => inside(next, 'rules', id, v, v === rule.text)
+      text = v || '(turned off)'
+    } else if (key === 'route') {
+      if (!TYPES.includes(id)) throw refuse('That type of work does not exist.')
+      what = `the model order for ${id}`
+      const v = back ? d.routes[id] : Array.isArray(value) ? value.map((x) => String(x).trim()).filter(Boolean) : []
+      if (!v.length || v.length > 16 || !v.every(isRoute)) throw refuse('Keep between 1 and 16 models in the list.')
+      apply = (next) => inside(next, 'routes', id, v, sameList(v, d.routes[id]))
+      text = v.join(', ')
+    } else if (key === 'waitMinutes') {
+      what = 'how long to wait for a limit to reset'
+      const v = back ? d.waitMinutes : Number(value)
+      if (!Number.isInteger(v) || v < 0 || v > 600) throw refuse('Give whole minutes from 0 to 600.')
+      apply = (next) => set(next, 'waitMinutes', v, d.waitMinutes)
+      text = `${v} minutes`
+    } else if (key === 'avoid') {
+      what = 'the models never to use'
+      const v = back ? d.avoid : Array.isArray(value) ? value.map((x) => String(x).trim()).filter(Boolean) : null
+      if (!v || v.length > 40 || !v.every((x) => NAME_RE.test(x))) throw refuse('Choose models from the list.')
+      apply = (next) => {
+        if (sameList(v, d.avoid)) delete next.avoid
+        else next.avoid = v
+      }
+      text = v.join(', ') || '(none)'
+    } else if (key === 'privateBots') {
+      // One bot at a time, so two switches never undo each other.
+      if (!botNames.includes(id) || typeof value !== 'boolean') throw refuse('Choose a bot from your Orca bot list.')
+      what = value ? `${id} to private` : `${id} to not private`
+      apply = (next) => {
+        const names = new Set(Array.isArray(next.privateBots) ? next.privateBots : [])
+        if (value) names.add(id)
+        else names.delete(id)
+        if (names.size) next.privateBots = [...names]
+        else delete next.privateBots
+      }
+      text = value ? 'A checkup will leave it out.' : 'A checkup will include it.'
+    } else throw refuse('That setting does not exist.')
+    return {
+      summary: [`${back ? 'Put back' : 'Change'} ${what}:`, `  ${text}`, 'Saved on this computer only, in your Boatyard settings.'],
+      exec: () =>
+        inTurn(root, async () => {
+          await mkdir(root, { recursive: true })
+          const now = settings()
+          if (now.broken) throw refuse(BROKEN)
+          const next = structuredClone(now.value)
+          apply(next)
+          await put(settingsFile, JSON.stringify(next, null, 2) + '\n')
+          await write()
+          return back ? 'Put back to the default.' : 'Saved.'
+        })
+    }
+  }
+
+  return { publish, view, plan, read, paths: { root, live, settingsFile } }
+}
