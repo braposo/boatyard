@@ -239,3 +239,60 @@ test('skills sit in each bot card; Confirm and Cancel appear inside the card tha
   await settle()
   assert.equal(calls.filter((c) => c[0] === 'action.apply').length, 1)
 })
+
+test('Step 2 starts with no bot chosen: Add chosen skills stays off until one is picked, and a new template clears it', async () => {
+  const calls: any[] = []
+  const draft: any = {}
+  const root = botsView({ data, now: NOW, request: skillsRequest(calls), openExternal: async () => ({}), onOpen() {}, draft }) as any as N
+  await settle()
+  const target = () => sel(root, 'tpl-target')
+  assert.equal(target().value, '')
+  assert.equal(target().children[0].textContent, 'Choose a bot…')
+  assert.equal(btn(root, 'Add chosen skills').disabled, true)
+  const pick = sel(root, 'tpl-pick')
+  pick.value = 'example:tpl'
+  pick.fire('change')
+  target().value = 'alpha'
+  target().fire('change')
+  assert.equal(btn(root, 'Add chosen skills').disabled, false)
+  btn(root, 'Refresh bots').fire('click')
+  await settle()
+  assert.equal(target().value, 'alpha', 'a pick survives a redraw')
+  btn(root, 'Add chosen skills').fire('click')
+  await settle()
+  assert.equal(calls.filter((c) => c[0] === 'action.plan').pop()[1].bot, 'alpha')
+  const again = sel(root, 'tpl-pick')
+  again.value = ''
+  again.fire('change')
+  assert.equal(target().value, '')
+  assert.equal(btn(root, 'Add chosen skills').disabled, true)
+})
+
+test('a chosen create-request bot is still shown after the builder is drawn again', async () => {
+  const calls: any[] = []
+  const fresh = JSON.parse(JSON.stringify(skillsAnswer))
+  const root = botsView({ data, now: NOW, request: async (n: string, i: any) => (n === 'skills.read' ? fresh : skillsRequest(calls)(n, i)), openExternal: async () => ({}), onOpen() {}, draft: {} }) as any as N
+  await settle()
+  const h = sel(root, 'tpl-handler')
+  h.value = 'id-b'
+  h.fire('change')
+  await settle()
+  root.find((n) => n.tag === 'button' && n.attrs['aria-label'] === 'Use in Create bot: Example')!.fire('click')
+  assert.equal(sel(root, 'tpl-handler').value, 'id-b')
+})
+
+test('a template that writes code starts with the box ticked, and a saved copy keeps that', async () => {
+  const calls: any[] = []
+  const answer = JSON.parse(JSON.stringify(skillsAnswer))
+  answer.templates[0].builtin = ''
+  answer.templates[0].coding = true
+  const root = botsView({ data, now: NOW, request: async (n: string, i: any) => (n === 'skills.read' ? answer : skillsRequest(calls)(n, i)), openExternal: async () => ({}), onOpen() {}, draft: {} }) as any as N
+  await settle()
+  const pick = sel(root, 'tpl-pick')
+  pick.value = 'example:tpl'
+  pick.fire('change')
+  assert.equal((sel(root, 'tpl-coding') as any).checked, true)
+  btn(root, 'Save as my template').fire('click')
+  await settle()
+  assert.equal(calls.filter((c) => c[0] === 'action.plan').pop()[1].form.coding, true)
+})

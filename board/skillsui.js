@@ -270,7 +270,7 @@ export function createBuilder({ request, skills, draft, reload }) {
   coding.type = 'checkbox'
   coding.id = 'tpl-coding'
   coding.setAttribute('role', 'switch')
-  const codes = () => t.coding ?? CODING_TEMPLATES.has(current()?.builtin)
+  const codes = () => t.coding ?? (current()?.coding === true || CODING_TEMPLATES.has(current()?.builtin))
   coding.checked = codes()
   coding.addEventListener('change', () => {
     t.coding = coding.checked
@@ -406,6 +406,10 @@ export function createBuilder({ request, skills, draft, reload }) {
     t.skills = {}
     t.extra = {}
     delete t.coding
+    delete t.target
+    target.value = ''
+    confirm2.replaceChildren()
+    ready()
     coding.checked = codes()
     const cur = current()
     for (const [id] of FIELDS) {
@@ -434,9 +438,15 @@ export function createBuilder({ request, skills, draft, reload }) {
   }
   handler.value = skills.handler.chosen || ''
   handler.addEventListener('change', () => {
+    const chosenId = handler.value
     Promise.resolve()
-      .then(() => request('handler.set', { id: handler.value }))
-      .then((r) => (r && r.ok ? say(note, 'Saved. This choice is remembered.') : say(note, (r && r.message) || 'Could not save that choice.', true)), () => say(note, 'Could not save that choice.', true))
+      .then(() => request('handler.set', { id: chosenId }))
+      .then((r) => {
+        if (!r || !r.ok) return say(note, (r && r.message) || 'Could not save that choice.', true)
+        // So the builder, if drawn again before the next read, still shows your choice.
+        skills.handler.chosen = chosenId
+        say(note, 'Saved. This choice is remembered.')
+      }, () => say(note, 'Could not save that choice.', true))
   })
   handlerWrap.append(hl, handler, el('p', 'field-hint', 'Any of your bots can do this. Orca’s create command only works from inside a bot’s chat.'))
 
@@ -497,12 +507,16 @@ export function createBuilder({ request, skills, draft, reload }) {
   target.id = 'tpl-target'
   target.setAttribute('aria-label', 'Bot to add the skills to')
   const writable = skills.bots.filter((b) => b.writable)
+  // No bot is chosen for you: these skills are meant for the one you just created.
+  const none = el('option', '', 'Choose a bot…')
+  none.value = ''
+  target.append(none)
   for (const b of writable) {
     const o = el('option', '', b.name)
     o.value = b.folder
     target.append(o)
   }
-  if (writable.length) target.value = writable[0].folder
+  target.value = writable.some((b) => b.folder === t.target) ? t.target : ''
   const note2 = status()
   const confirm2 = el('div', 'confirm-host')
   const apply = button('Add chosen skills', 'btn', () => {
@@ -510,6 +524,14 @@ export function createBuilder({ request, skills, draft, reload }) {
     if (!sk.length) return say(note2, 'No skills are chosen.', true)
     confirmFlow({ request, input: { kind: 'template.apply', bot: target.value, sources: sk.map((s) => s.id) }, host: confirm2, note: note2, done: () => reload() })
   })
+  const ready = () => (apply.disabled = !target.value)
+  target.addEventListener('change', () => {
+    t.target = target.value
+    confirm2.replaceChildren()
+    say(note2, '')
+    ready()
+  })
+  ready()
   const row2 = el('div', 'actions')
   row2.append(apply, button('Refresh bots', 'btn', () => reload()))
   step2.append(target, row2, confirm2, note2)

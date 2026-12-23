@@ -193,6 +193,8 @@ export function createStore({ home = homedir(), examples = EXAMPLES, bundled = B
       const t = { id: `${source}:${id}`, folder: id, source }
       for (const f of T_FIELDS) t[f] = typeof j[f] === 'string' ? j[f].trim() : ''
       if (!t.name || !t.purpose) continue
+      // A bot from this template writes code, so its card carries the proof requirement.
+      t.coding = j.coding === true
       t.builtin = typeof j.template === 'string' && BUILTIN_TEMPLATES.some((b) => b.id === j.template) ? j.template : ''
       t.skillNames = Array.isArray(j.skills) ? j.skills.filter(isName).slice(0, 40) : []
       t.root = join(root, id)
@@ -218,7 +220,8 @@ export function createStore({ home = homedir(), examples = EXAMPLES, bundled = B
           description = (await readMeta(join(t.root, 'skills', n), n)).description
           label = 'Bundled with this template'
         } else {
-          const hit = library.find((l) => l.name === n)
+          // A template that ships with Boatyard means Boatyard's own copy of a skill, not a same-named one.
+          const hit = (t.source === 'example' && library.find((l) => l.id === `bundled:${n}`)) || library.find((l) => l.name === n)
           if (hit) ({ id, description, label } = hit)
         }
         skills.push({ name: n, id, description, label: label || 'Not found on this computer' })
@@ -411,7 +414,7 @@ export function createStore({ home = homedir(), examples = EXAMPLES, bundled = B
       const skills = Array.isArray(input.skillNames) ? input.skillNames.filter(isName).slice(0, 40) : []
       const dir = join(templatesRoot, id)
       if (await is(dir, 'dir')) throw refuse('exists', `You already have a template called ${id}; Boatyard will not overwrite it.`)
-      const json = { name: v.values.name, purpose: v.values.purpose, watches: v.values.watches, does: v.values.does, reports: v.values.reports, template: v.values.template, skills }
+      const json = { name: v.values.name, purpose: v.values.purpose, watches: v.values.watches, does: v.values.does, reports: v.values.reports, template: v.values.template, ...(input.form.coding === true ? { coding: true } : {}), skills }
       return {
         summary: [`Save your template “${v.values.name}”:`, `  a new file template.json in your local templates folder (${id}), with ${skills.length} skill name(s).`, 'It stays on this computer, outside Git.'],
         exec: async () => {

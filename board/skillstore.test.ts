@@ -2,6 +2,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, readdi
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import { buildCreate, PROOF_LINE, RULES_LINE } from './offer.mjs'
 import { createStore, isName } from './skillstore.mjs'
 import { createActivate } from '../worker.mjs'
 
@@ -258,4 +259,31 @@ test('handler bot: defaults to the only bot, otherwise must be chosen, and is re
   assert.equal(set.handler.chosen, 'id-b')
   await worker.deactivate()
   f.done()
+})
+
+test('Bug Fixer, Verifier and Gardener ship with their bundled skills, the default rules and proof where they write code', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'wb-'))
+  // A bot with a skill of the same name must not replace the bundled one.
+  skill(join(home, '.orca', 'bots', 'alpha', 'skills'), 'principle-prove-it-works')
+  writeFileSync(join(home, '.orca', 'bots', 'alpha', 'bot.json'), JSON.stringify({ id: 'id-a' }))
+  const store = createStore({ home, listBots: async () => [{ id: 'id-a', name: 'Alpha' }] })
+  const all: any = await store.readAll()
+  const get = (name: string) => all.templates.find((t: any) => t.source === 'example' && t.name === name)
+  for (const [name, coding, skills] of [
+    ['Bug Fixer', true, ['principle-fix-root-causes', 'tdd', 'create-verification-skill', 'principle-prove-it-works']],
+    ['Verifier', false, ['blast-radius', 'principle-prove-it-works']],
+    ['Gardener', true, ['principle-subtract-before-you-add', 'principle-laziness-protocol', 'principle-prove-it-works']]
+  ] as const) {
+    const t = get(name)
+    assert.ok(t, name)
+    assert.equal(!!t.coding, coding, name)
+    assert.equal(t.watches, '', 'no schedule and nothing watched')
+    assert.deepEqual(t.skills.map((s: any) => [s.name, s.id]), skills.map((s) => [s, `bundled:${s}`]), name)
+    const built = buildCreate({ ...t, template: '', coding }, [], { suggestion: null })
+    assert.ok(built.ok, `${name}: ${(built as any).message}`)
+    const arg = (flag: string) => (built as any).argv[(built as any).argv.indexOf(flag) + 1]
+    assert.equal(arg('--does').includes(PROOF_LINE), coding, name)
+    assert.ok(arg('--reports').endsWith(RULES_LINE), name)
+  }
+  rmSync(home, { recursive: true, force: true })
 })
