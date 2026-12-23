@@ -189,3 +189,40 @@ test('the Defaults screen gets the model in use, what is missing, and names to s
   assert.equal(modelName('cursor:*'), 'Cursor, its own default')
   rmSync(home, { recursive: true, force: true })
 })
+
+// ---- which program runs the picker ----
+test('the commands name a program that runs scripts, not the plugin worker’s own runtime', async () => {
+  const base = temp()
+  const app = process.platform === 'win32' ? 'Orca.exe' : process.platform === 'darwin' ? 'MacOS/Orca' : 'orca-ide'
+  const resources = process.platform === 'darwin' ? 'Resources' : 'resources'
+  // An installed Orca: the worker runs on a runtime that only takes Orca's own commands.
+  const runtime = join(base, resources, 'runtime', 'bun-aot', 'orca-runtime.exe')
+  mkdirSync(join(base, resources, 'runtime', 'bun-aot'), { recursive: true })
+  mkdirSync(join(base, 'MacOS'))
+  writeFileSync(runtime, '')
+  writeFileSync(join(base, app), '')
+  const d = createDefaults({ home: join(base, 'home'), execPath: runtime, probe: async (p: string) => p === join(base, app) })
+  await d.publish()
+  for (const f of ['pick', 'rules.md']) {
+    const text = readText(join(d.paths.live, f))
+    assert.ok(!text.includes('orca-runtime'), f)
+  }
+  assert.ok(readText(join(d.paths.live, 'pick')).includes(join(base, app)))
+  // Nothing that can run it: no command is offered, and the rules say how to do it by hand.
+  const none = createDefaults({ home: join(base, 'other'), execPath: runtime, probe: async () => false })
+  await none.publish()
+  assert.ok(!existsSync(join(none.paths.live, 'pick')))
+  const rules = readText(join(none.paths.live, 'rules.md'))
+  assert.ok(!rules.includes('orca-runtime') && rules.includes('cannot run here') && rules.includes('by hand'))
+  rmSync(base, { recursive: true, force: true })
+})
+
+test('a program that only takes Orca’s own commands does not pass the real check', async () => {
+  const home = temp()
+  // Git stands in for such a program: it starts, and refuses a script.
+  const other = spawnSync(process.platform === 'win32' ? 'where' : 'which', ['git'], { encoding: 'utf8' }).stdout.split(/\r?\n/)[0]
+  const d = createDefaults({ home, execPath: other })
+  await d.publish()
+  assert.ok(!existsSync(join(d.paths.live, 'pick')))
+  rmSync(home, { recursive: true, force: true })
+})

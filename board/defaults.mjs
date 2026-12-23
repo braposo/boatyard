@@ -3,6 +3,8 @@
 //   live/          the shipped defaults, the picker, the house rules and Shipwright's text, rewritten
 //                  whenever the plugin starts or a setting changes, so bots that read them stay current
 // Nothing else is written, and no account data is ever stored.
+import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { chmod, mkdir, readFile, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -25,7 +27,25 @@ function inTurn(key, job) {
   return next
 }
 
-export function createDefaults({ home = homedir(), bundled = BUNDLED, execPath = process.execPath } = {}) {
+/** Does this program run a script, as Orca's app does with ELECTRON_RUN_AS_NODE? */
+function runsScripts(program) {
+  return new Promise((resolve) => {
+    execFile(program, ['-e', "process.stdout.write('boatyard-ok')"], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, timeout: 20_000, windowsHide: true }, (error, stdout) => resolve(!error && stdout === 'boatyard-ok'))
+  })
+}
+
+/** Orca runs a plugin's worker on a runtime of its own that takes only Orca's commands, so the program
+ *  for the picker may be the app itself, found beside that runtime's `resources` folder. */
+export async function scriptProgram(execPath, probe = runsScripts) {
+  const found = /^(.*)[\\/]resources[\\/]/i.exec(execPath)
+  const names = process.platform === 'win32' ? ['Orca.exe'] : process.platform === 'darwin' ? ['MacOS/Orca'] : ['orca-ide', 'orca']
+  const beside = found ? names.map((n) => join(found[1], n)).filter((p) => existsSync(p)) : []
+  for (const program of [...beside, execPath]) if (await probe(program)) return program
+  return null
+}
+
+export function createDefaults({ home = homedir(), bundled = BUNDLED, execPath = process.execPath, probe } = {}) {
+  let chosen = null // the program search, made once
   const root = join(home, '.orca', 'boatyard')
   const live = join(root, 'live')
   const settingsFile = join(root, 'settings.json')
@@ -48,14 +68,15 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, execPath =
 
   /** The commands a bot runs. Orca's own program runs the picker, so nothing else needs installing.
    *  On Windows there is no batch file: cmd.exe would read a model name such as `a&b` as a command. */
-  const shLauncher = () => `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec '${execPath.replaceAll("'", "'\\''")}' "$(dirname "$0")/pick.mjs" "$@"\n`
-  function commands() {
+  const shLauncher = (program) => `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec '${program.replaceAll("'", "'\\''")}' "$(dirname "$0")/pick.mjs" "$@"\n`
+  function commands(program) {
+    if (!program) return '# The picker cannot run here: apply the order by hand, as below.'
     const sh = '~/.orca/boatyard/live/pick <type>'
     if (process.platform !== 'win32') return sh
     // PowerShell starts Orca's program itself; the pipe makes it wait. Single quotes, curly ones too, are doubled.
-    const ps = execPath.replace(/['\u2018\u2019\u201a\u201b]/g, '$&$&')
-    const underHome = execPath.toLowerCase().startsWith(`${home.toLowerCase()}\\`)
-    const forCmd = underHome ? `%USERPROFILE%${execPath.slice(home.length)}` : execPath
+    const ps = program.replace(/['\u2018\u2019\u201a\u201b]/g, '$&$&')
+    const underHome = program.toLowerCase().startsWith(`${home.toLowerCase()}\\`)
+    const forCmd = underHome ? `%USERPROFILE%${program.slice(home.length)}` : program
     return [
       sh,
       '# PowerShell:',
@@ -70,12 +91,14 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, execPath =
   async function write() {
     await mkdir(live, { recursive: true })
     for (const f of COPIED) await put(join(live, f), await readFile(join(bundled, f), 'utf8'))
-    await put(join(live, 'pick'), shLauncher(), 0o755)
+    const program = await (chosen ??= scriptProgram(execPath, probe))
+    if (program) await put(join(live, 'pick'), shLauncher(program), 0o755)
+    else await rm(join(live, 'pick'), { force: true })
     await rm(join(live, 'pick.cmd'), { force: true })
     const mine = settings()
     // With a broken settings file the rules last written stay: they still name your private bots.
     const rules = join(live, 'rules.md')
-    if (!mine.broken || !(await readFile(rules, 'utf8').catch(() => null))) await put(rules, renderRules(effective(await shipped(), mine.value), commands()))
+    if (!mine.broken || !(await readFile(rules, 'utf8').catch(() => null))) await put(rules, renderRules(effective(await shipped(), mine.value), commands(program)))
     return live
   }
 

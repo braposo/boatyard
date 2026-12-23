@@ -17,7 +17,7 @@ const tree = (dir: string): string => readdirSync(dir).map((n) => (statSync(join
 
 test('publishing writes the live files; nothing is stored until you change something', async () => {
   const home = temp()
-  const d = createDefaults({ home, execPath: '/opt/Orca app/orca' })
+  const d = createDefaults({ home, execPath: '/opt/Orca app/orca', probe: async () => true })
   await d.publish()
   const live = d.paths.live
   for (const f of ['defaults.json', 'pick.mjs', 'pick', 'rules.md', 'shipwright.md', 'checkup.md']) assert.ok(existsSync(join(live, f)), f)
