@@ -6,6 +6,7 @@ Do Launch and Doctor from [the skill](../SKILL.md) first. Each file says how to 
 | --- | --- | --- |
 | Board | [board.md](board.md) | No. Stores one usage reading in the plugin's own storage. |
 | Item detail | [item-detail.md](item-detail.md) | No |
+| Proof on finished items | [proof.md](proof.md) | No |
 | Needs you alert and answering | [needs-you.md](needs-you.md) | No. Answering is never tried. |
 | Bots tab | [bots-tab.md](bots-tab.md) | No, unless you press a write button |
 | Bot skills | [bot-skills.md](bot-skills.md) | Yes after Confirm. Throwaway bots only. |

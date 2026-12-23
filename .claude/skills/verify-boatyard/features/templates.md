@@ -4,6 +4,8 @@ Pick a template or design a bot, see the exact create command, and get the reque
 
 ## Sub-features
 
+- `roles` Bug Fixer, Verifier and Gardener: each shows its bundled skills; Bug Fixer and Gardener start with This bot writes code ticked.
+- `step2` no bot is chosen, and Add chosen skills is off until you pick one.
 - `builtin` Orca's template ids. `examples` bundled and your own. `custom` four fields. `links` Add to Orca and View source.
 
 ## How to get to it (user POV)
@@ -20,4 +22,5 @@ Bots tab, then Create bot or Templates.
 
 ## Gotchas
 
+- The create-request list is a plain select. `orca computer set-value` does not change it, and its open options are not in the accessibility tree: that is how the browser exposes it, not a Boatyard fault. Use `dev request ... handler.set --data` and say so.
 - Add to Orca and View source open a browser on the owner's screen. Do not click them.
