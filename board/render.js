@@ -685,7 +685,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   views.setAttribute('role', 'group')
   views.setAttribute('aria-label', 'View')
   const viewButtons = {}
-  for (const [id, label] of [['board', 'Board'], ['archive', 'Archive'], ['bots', 'Bots'], ['workers', 'Workers']]) {
+  for (const [id, label] of [['board', 'Board'], ['bots', 'Bots'], ['workers', 'Workers'], ['archive', 'Archive']]) {
     const b = el('button', 'view', label)
     b.type = 'button'
     b.addEventListener('click', () => {

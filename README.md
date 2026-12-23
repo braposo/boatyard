@@ -2,7 +2,7 @@
 
 Boatyard was called Watchbuoy. Its plugin id is still `watchbuoy`, so an update keeps its storage, usage history and approval.
 
-Local Orca plugin: Shipwright, a bot that designs your bots; a model picker every bot can use; and a read-only board of every bot's items. A narrow sidebar panel with a lane switcher, and the same board as five columns in a wide editor tab (open any `*.boatyard.json` file; its content is ignored). A Board / Archive / Bots / Workers switch sits in both, in one header row with the scope, last update and Refresh.
+Local Orca plugin: Shipwright, a bot that designs your bots; a model picker every bot can use; and a read-only board of every bot's items. A narrow sidebar panel with a lane switcher, and the same board as five columns in a wide editor tab (open any `*.boatyard.json` file; its content is ignored). A Board / Bots / Workers / Archive switch sits in both, in one header row with the scope, last update and Refresh.
 
 - **Lanes:** Planned, In progress, Waiting, Needs you, Done.
 - **Done:** items finished (done or cancelled) in the last 3 days, by Orca's own completion time (`closedAt`), newest first. The cutoff is the `DONE_DAYS` constant in `board/render.js`.

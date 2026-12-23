@@ -87,6 +87,7 @@ test('Archive lists finished items older than the cutoff, newest first, with out
   const root = new Node_('div')
   mount(root as any, () => worker.request('board.read'))
   await settle()
+  assert.deepEqual(all(root, (n) => n.tag === 'button' && n.className.includes('view')).map((b) => b.textContent), ['Board', 'Bots', 'Workers', 'Archive'])
   switchOf(root, 'Archive').click()
   const rows = root.find((n) => n.className === 'archive')!
   const list: Node_[] = []
