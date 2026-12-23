@@ -27,7 +27,7 @@ body {
 .scope { margin: 0; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
 .fresh { margin: 0; font-size: 12px; color: var(--wb-dim); overflow-wrap: anywhere; }
 .refresh, .btn { min-height: 44px; padding: 4px 14px; border: 1px solid var(--wb-line); border-radius: var(--wb-radius); background: var(--orca-card, #fff); color: inherit; font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; }
-.refresh { grid-area: refresh; }
+.actions { grid-area: refresh; display: flex; gap: 6px; }
 .refresh:hover, .btn:hover { background: var(--orca-accent, #f0f0f0); }
 .refresh:disabled { opacity: .55; cursor: default; }
 .notice { grid-area: notice; margin: 0; padding: 8px 10px; border: 1px solid var(--wb-line); border-left: 3px solid var(--wb-focus); border-radius: var(--wb-radius); font-size: 12px; background: var(--orca-muted, #f5f5f5); }

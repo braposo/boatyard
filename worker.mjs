@@ -11,6 +11,9 @@ import { closeSummary, controlsFor, keepResult, pickChat, releaseResult, stopRes
 import { normalizeBots } from './board/normalize.mjs'
 import { createStore } from './board/skillstore.mjs'
 import { randomUUID } from 'node:crypto'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { buildOffer, buildCreate } from './board/offer.mjs'
 import { createDefaults } from './board/defaults.mjs'
 import { pick, readModels, readUsage } from './bundled/pick.mjs'
@@ -158,12 +161,34 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       alerts.ready()
     })()
     refresher.request()
+    async function ownKey() {
+      const list = JSON.parse(await run(['plugin', 'list', '--json']))
+      return list.result.plugins.find((p) => p && p.name === 'Boatyard' && p.status === 'running' && typeof p.pluginKey === 'string' && KEY_RE.test(p.pluginKey))?.pluginKey ?? null
+    }
+    // The wide board is an editor, and an editor opens a file, so Boatyard keeps one empty file for it.
+    // Orca shows the file's folder as a folder workspace called "Boatyard" the first time.
+    orca.panels.handle('view.full', async () => {
+      try {
+        const key = await ownKey()
+        if (!key) return { ok: false, message: 'Boatyard could not find itself in Orca.' }
+        const folder = join(home ?? homedir(), '.orca', 'boatyard', 'Boatyard')
+        const file = join(folder, 'Board.boatyard.json')
+        await mkdir(folder, { recursive: true })
+        await writeFile(file, '{}\n', { flag: 'wx' }).catch((e) => {
+          if (e.code !== 'EEXIST') throw e
+        })
+        await run(['plugin', 'open', key, '--editor', file])
+        return { ok: true }
+      } catch (e) {
+        orca.log(`view.full failed: ${e && typeof e.code === 'string' ? e.code : 'error'}`)
+        return { ok: false, message: e && e.code === 'cli_missing' ? MESSAGES.cli_missing : 'Orca could not open the full view.' }
+      }
+    })
     orca.commands.register('open', async () => {
       try {
-        const list = JSON.parse(await run(['plugin', 'list', '--json']))
-        const me = list.result.plugins.find((p) => p && p.name === 'Boatyard' && p.status === 'running' && typeof p.pluginKey === 'string' && KEY_RE.test(p.pluginKey))
-        if (!me) return 'Boatyard could not find itself in Orca.'
-        await run(['plugin', 'open', me.pluginKey, '--panel', 'board'])
+        const key = await ownKey()
+        if (!key) return 'Boatyard could not find itself in Orca.'
+        await run(['plugin', 'open', key, '--panel', 'board'])
         return 'Opened Boatyard.'
       } catch {
         return 'Orca could not open Boatyard.'

@@ -1,4 +1,7 @@
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createActivate } from '../worker.mjs'
 import { readBoard, readItem } from './read.mjs'
 import { DONE_DAYS, mount } from './render.js'
@@ -436,4 +439,39 @@ test('a question item shows its context, question line and choices, with nothing
   assert.equal(all(box, (n) => n.tag === 'li').length, 2)
   assert.equal(all(box.find((n) => n.className === 'decision')!, (n) => n.tag === 'button').length, 0)
   await worker.deactivate()
+})
+
+test('the panel offers the full view and says when Orca cannot open it; the editor does not offer it', async () => {
+  const asked: string[] = []
+  const request = async (name: string) => {
+    asked.push(name)
+    return name === 'view.full' ? { ok: false, message: 'Orca could not open the full view.' } : new Promise(() => {})
+  }
+  const full = (root: Node_) => root.find((n) => n.tag === 'button' && n.textContent === 'Full view')
+  const editor = new Node_('div')
+  mount(editor as any, request, { timeoutMs: 20 })
+  assert.equal(full(editor), null)
+  const panel = new Node_('div')
+  mount(panel as any, request, { timeoutMs: 20, fullView: true })
+  full(panel)!.click()
+  await settle()
+  assert.ok(asked.includes('view.full'))
+  assert.match(panel.textContent, /Orca could not open the full view\./)
+})
+
+test('worker: view.full writes its board file once and opens it in the plugin editor', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'boatyard-full-'))
+  const calls: string[][] = []
+  const run = async (args: string[]) => {
+    calls.push(args)
+    return args[1] === 'list' ? JSON.stringify({ ok: true, result: { plugins: [{ name: 'Boatyard', status: 'running', pluginKey: 'local.watchbuoy' }] } }) : '{"ok":true}'
+  }
+  const worker = await mountWorker({ default: createActivate({ run, home, read: async () => new Promise(() => {}), agents: async () => ({ agentsByWorkspace: new Map() }) }) }, { host: mockHost({}) })
+  const file = join(home, '.orca', 'boatyard', 'Boatyard', 'Board.boatyard.json')
+  assert.deepEqual(await worker.request('view.full'), { ok: true })
+  await writeFile(file, 'kept')
+  assert.deepEqual(await worker.request('view.full'), { ok: true })
+  assert.equal(await readFile(file, 'utf8'), 'kept')
+  assert.deepEqual(calls.filter((c) => c[1] === 'open'), [['plugin', 'open', 'local.watchbuoy', '--editor', file], ['plugin', 'open', 'local.watchbuoy', '--editor', file]])
+  await rm(home, { recursive: true, force: true })
 })

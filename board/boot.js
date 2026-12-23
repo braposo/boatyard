@@ -6,6 +6,8 @@ if (typeof orca !== 'undefined' && orca.document) orca.document.onDidChange(() =
 // link opens only on a click, through the host's own consent flow. `board.changed` is the worker
 // saying Orca's events moved something; the board then re-reads once.
 mount(document.getElementById('root'), (name, input) => orca.plugin.request(name, input), {
+  // Only the sidebar panel has no document: the editor is already the full view.
+  fullView: !orca.document,
   openExternal: (url) => orca.shell.openExternal(url),
   subscribe: (event, handler) => orca.plugin.on(event, handler)
 })

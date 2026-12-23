@@ -661,7 +661,7 @@ const withTimeout = (p, ms) =>
   })
 
 /** `request()` resolves with the worker's `board.read` answer; nothing else supplies data. */
-export function mount(root, request, { timeoutMs = 30000, openExternal, subscribe } = {}) {
+export function mount(root, request, { timeoutMs = 30000, openExternal, subscribe, fullView = false } = {}) {
   root.classList.add('wb')
   let active = 'planned'
   let view = 'board' // board | archive | bots | workers
@@ -696,7 +696,32 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     viewButtons[id] = b
     views.append(b)
   }
-  head.append(info, refresh, views, notice)
+  // The sidebar panel offers the wide board; the wide board itself does not.
+  const actions = el('div', 'actions')
+  const fullNote = el('p', 'notice')
+  fullNote.hidden = true
+  if (fullView) {
+    const full = el('button', 'btn full', 'Full view')
+    full.type = 'button'
+    full.title = 'Open Boatyard full size in the main editor'
+    const say = (text) => {
+      fullNote.textContent = text
+      fullNote.hidden = !text
+    }
+    full.addEventListener('click', () => {
+      full.disabled = true
+      say('')
+      Promise.resolve()
+        .then(() => request('view.full'))
+        .then((a) => say(a && a.ok === true ? '' : (a && a.message) || 'Orca could not open the full view.'), () => say('Orca could not open the full view.'))
+        .finally(() => {
+          full.disabled = false
+        })
+    })
+    actions.append(full)
+  }
+  actions.append(refresh)
+  head.append(info, actions, views, notice)
   const tabs = el('div', 'tabs')
   tabs.setAttribute('role', 'tablist')
   tabs.setAttribute('aria-label', 'Lanes')
@@ -712,7 +737,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   detailBox.hidden = true
   const workersView = createWorkersView({ request, openExternal, timeoutMs, onChange: () => { if (view === 'workers' && !detail && state.phase === 'ok' && workersView.summary()) fresh.textContent = workersView.summary() } })
   workersView.node.hidden = true
-  root.append(head, back, message, usage, tabs, board, archive, botsBox, workersView.node, detailBox)
+  root.append(head, fullNote, back, message, usage, tabs, board, archive, botsBox, workersView.node, detailBox)
 
   function showMessage(text, tone, retry) {
     message.replaceChildren(el('p', tone, text))

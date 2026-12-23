@@ -2,7 +2,7 @@
 
 Boatyard was called Watchbuoy. Its plugin id is still `watchbuoy`, so an update keeps its storage, usage history and approval.
 
-Local Orca plugin: Shipwright, a bot that designs your bots; a model picker every bot can use; and a read-only board of every bot's items. A narrow sidebar panel with a lane switcher, and the same board as five columns in a wide editor tab (open any `*.boatyard.json` file; its content is ignored). A Board / Archive / Bots / Workers switch sits in both, in one header row with the scope, last update and Refresh.
+Local Orca plugin: Shipwright, a bot that designs your bots; a model picker every bot can use; and a read-only board of every bot's items. A narrow sidebar panel with a lane switcher, and the same board as five columns in a wide editor tab (press **Full view** in the panel, or open any `*.boatyard.json` file; its content is ignored). A Board / Archive / Bots / Workers switch sits in both, in one header row with the scope, last update and Refresh.
 
 - **Lanes:** Planned, In progress, Waiting, Needs you, Done.
 - **Done:** items finished (done or cancelled) in the last 3 days, by Orca's own completion time (`closedAt`), newest first. The cutoff is the `DONE_DAYS` constant in `board/render.js`.
@@ -35,6 +35,12 @@ Local Orca plugin: Shipwright, a bot that designs your bots; a model picker ever
 - **Live board:** the open board, archive and Workers list refresh themselves when the worker reports a change (`board.changed`). The refresh is quiet: it does not redraw over an open item, the Bots forms or a field you are typing in, and a failed refresh keeps what is shown. **Refresh** still reads on demand.
 
 A field Orca does not provide is not shown (no placeholders).
+
+## Full view and the app rail
+
+**Full view** opens the wide board as an editor tab. An Orca editor opens a file, so the first press writes `<your home>/.orca/boatyard/Boatyard/Board.boatyard.json` (never overwritten) and runs `orca plugin open <this plugin> --editor <that file>`. Orca shows that folder as a folder workspace called Boatyard. No new access or command is involved.
+
+Boatyard cannot have an icon in Orca's app rail (checked in Orca 1.4.317). The rail is an experimental Orca feature whose entries are a fixed list: Tasks, Automations, Artifacts, Skills, Plugins and Mobile, besides Workspaces and Activity. Plugins can add panels (right sidebar), editors, commands, status bar items and content such as themes, but nothing that goes in the rail. It needs Orca to add a plugin contribution for it.
 
 ## Shipwright, the model picker and the defaults
 
@@ -83,7 +89,7 @@ Account emails, ids, plans and spend are never read onward. Orca does not record
 ## Install and first use
 
 1. `orca plugin install https://github.com/braposo/boatyard` (or `orca plugin dev load <folder>` from a clone). Orca prints the access it asks for and a fingerprint; read the list below, then approve with the `--approve <fingerprint>` it names. Boatyard never approves itself.
-2. Open the Boatyard panel (or any `*.boatyard.json` file for the wide board) and the **Bots** tab.
+2. Open the Boatyard panel and the **Bots** tab. **Full view** at the top of the panel opens the wide board in the main editor.
 3. Get Shipwright: paste the text the tab shows (into any bot's chat, or as the first message of a new bot called Shipwright if you have none) and press **Create bot** on the card.
 4. Ask Shipwright for a bot, or use **Create bot**: pick a template, review, **Get request text**, paste it into Shipwright's chat, press **Create bot** on the card, then **Add chosen skills**.
 
