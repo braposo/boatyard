@@ -21,10 +21,20 @@ test('publishing writes the live files; nothing is stored until you change somet
   await d.publish()
   const live = d.paths.live
   for (const f of ['defaults.json', 'pick.mjs', 'pick', 'rules.md', 'shipwright.md', 'checkup.md']) assert.ok(existsSync(join(live, f)), f)
-  assert.match(readText(join(live, 'rules.md')), /Ask the owner before merging/)
+  const rules = readText(join(live, 'rules.md'))
+  assert.match(rules, /Ask the owner before merging/)
+  const everyBot = rules.split('## Every bot')[1].split('\n## ')[0]
+  const contextRule = "Context isn't a task. Do what was asked. If you're not sure something is part of it, leave it out and say so."
+  const roleRule = 'Stick to your role. If part of a request belongs to another role, do your part and pass the rest back.'
+  assert.ok(everyBot.includes(`\n- ${contextRule}\n`), 'context rule in Every bot')
+  assert.ok(everyBot.includes(`\n- ${roleRule}\n`), 'role rule in Every bot')
+  assert.doesNotMatch(everyBot, /\*\*/)
   assert.match(readText(join(live, 'pick')), /ELECTRON_RUN_AS_NODE=1 exec '\/opt\/Orca app\/orca'/)
   assert.ok(!existsSync(d.paths.settingsFile))
-  assert.ok((await d.view()).rules.every((r: any) => !r.changed))
+  const view: any = await d.view()
+  assert.ok(view.rules.every((r: any) => !r.changed))
+  assert.equal(view.rules.find((r: any) => r.id === 'context')?.text, contextRule)
+  assert.equal(view.rules.find((r: any) => r.id === 'role')?.text, roleRule)
   rmSync(home, { recursive: true, force: true })
 })
 
@@ -62,6 +72,38 @@ test('a changed default survives a plugin update, and an unchanged one takes the
   await (await after.plan({ key: 'rule', id: 'chats', value: null })).exec()
   assert.equal((await after.view()).rules.find((r: any) => r.id === 'chats').text, 'Improved chats.')
   assert.ok(!('chats' in (JSON.parse(readText(after.paths.settingsFile)).rules ?? {})))
+  rmSync(home, { recursive: true, force: true })
+  rmSync(shipped, { recursive: true, force: true })
+})
+
+test('customised rules from an earlier version survive adding the two new default rules', async () => {
+  const home = temp()
+  const shipped = temp()
+  cpSync(BUNDLED, shipped, { recursive: true, filter: (p) => !/[\\/]bundled[\\/]skills($|[\\/])/.test(p) })
+  const oldShipped = JSON.parse(readText(join(shipped, 'defaults.json')))
+  oldShipped.rules = oldShipped.rules.filter((r: any) => r.id !== 'context' && r.id !== 'role')
+  writeFileSync(join(shipped, 'defaults.json'), JSON.stringify(oldShipped))
+
+  const before = createDefaults({ home, bundled: shipped })
+  await before.publish()
+  await (await before.plan({ key: 'rule', id: 'chats', value: 'My custom chat rule.' })).exec()
+
+  cpSync(join(BUNDLED, 'defaults.json'), join(shipped, 'defaults.json'))
+  const after = createDefaults({ home, bundled: shipped })
+  await after.publish()
+  const view: any = await after.view()
+  const rule = (id: string) => view.rules.find((r: any) => r.id === id)
+  assert.equal(rule('chats').text, 'My custom chat rule.')
+  assert.equal(rule('chats').changed, true)
+  assert.equal(rule('context').text, "Context isn't a task. Do what was asked. If you're not sure something is part of it, leave it out and say so.")
+  assert.equal(rule('context').changed, false)
+  assert.equal(rule('role').text, 'Stick to your role. If part of a request belongs to another role, do your part and pass the rest back.')
+  assert.equal(rule('role').changed, false)
+
+  const rules = readText(join(after.paths.live, 'rules.md'))
+  assert.ok(rules.includes('My custom chat rule.'))
+  assert.ok(rules.includes("- Context isn't a task. Do what was asked. If you're not sure something is part of it, leave it out and say so."))
+  assert.ok(rules.includes('- Stick to your role. If part of a request belongs to another role, do your part and pass the rest back.'))
   rmSync(home, { recursive: true, force: true })
   rmSync(shipped, { recursive: true, force: true })
 })

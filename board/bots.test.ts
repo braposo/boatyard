@@ -1,6 +1,11 @@
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createActivate } from '../worker.mjs'
 import { botsView } from './bots.js'
+import { createDefaults } from './defaults.mjs'
+import { defaultsPanel } from './defaultsui.js'
 import { mount } from './render.js'
 import { TEMPLATES } from './templates.mjs'
 
@@ -295,4 +300,35 @@ test('a template that writes code starts with the box ticked, and a saved copy k
   btn(root, 'Save as my template').fire('click')
   await settle()
   assert.equal(calls.filter((c) => c[0] === 'action.plan').pop()[1].form.coding, true)
+})
+
+test('the Defaults screen shows both new house rules for every bot', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'bt-'))
+  const defaults = createDefaults({ home, probe: async () => false })
+  const host = mockHost({})
+  const run = async (args: string[]) => {
+    if (args[0] === 'bot') return JSON.stringify({ ok: true, result: { bots: [] } })
+    if (args[0] === 'agent') return JSON.stringify({ ok: true, result: [] })
+    if (args[0] === 'account') return JSON.stringify({ ok: true, result: {} })
+    throw new Error('unused')
+  }
+  const worker = await mountWorker({ default: createActivate({ home, defaults, run, read: async () => { throw new Error('unused') } }) }, { host })
+  let done!: () => void
+  const loaded = new Promise<void>((r) => (done = r))
+  const root = defaultsPanel({
+    request: async (n: string, i: any) => {
+      const out = await worker.request(n, i)
+      setTimeout(done, 0)
+      return out
+    }
+  }) as any as N
+  await loaded
+  const heads = root.all((n) => n.className === 'default-name').map((n) => n.textContent)
+  assert.ok(heads.includes("Context isn't a task"), `got heads: ${heads.join(', ')} (${root.textContent})`)
+  assert.ok(heads.includes('Stick to your role'), `got heads: ${heads.join(', ')}`)
+  const vals = root.all((n) => n.className === 'default-value').map((n) => n.textContent)
+  assert.ok(vals.includes("Context isn't a task. Do what was asked. If you're not sure something is part of it, leave it out and say so."))
+  assert.ok(vals.includes('Stick to your role. If part of a request belongs to another role, do your part and pass the rest back.'))
+  await worker.deactivate()
+  rmSync(home, { recursive: true, force: true })
 })
