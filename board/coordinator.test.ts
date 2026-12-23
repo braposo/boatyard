@@ -28,6 +28,23 @@ test('the Coordinator card names its limits and its instructions, which are publ
   rmSync(home, { recursive: true, force: true })
 })
 
+test('the published Coordinator instructions hold the eight general rules', async () => {
+  const home = temp()
+  const d = await start(home)
+  const lines = read(join(d.paths.live, 'coordinator.md')).split(/\r?\n/)
+  for (const rule of [
+    "1. Answer first: lead with the outcome in plain words, not the technical detail.",
+    "2. Do what was asked. No extra suggestions or follow-ups, and at most one question, only if it blocks the work.",
+    "3. Pass requests on in the owner's words, with background marked as background.",
+    "4. One owner per task. Check for an existing item before creating or handing off new work.",
+    "5. Follow every handoff until the bot replies, and say what is stuck and why.",
+    "6. When asked what is pending, say what can run at the same time and what depends on what.",
+    "7. Say what is really ready: what was tested, what was not, and what still needs the owner.",
+    "8. If something needs access no bot has, say exactly what is needed and ask the owner.",
+  ]) assert.ok(lines.includes(rule), rule)
+  rmSync(home, { recursive: true, force: true })
+})
+
 test('project notes sit outside live, and no restart or update overwrites them', async () => {
   const home = temp()
   const d = await start(home)
