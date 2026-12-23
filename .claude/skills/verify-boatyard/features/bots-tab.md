@@ -1,6 +1,6 @@
 # Bots tab
 
-One card per bot with counts, alerts, its open items grouped by status, its skills and Open chat.
+One card per bot with counts for each state (Needs you, In progress, Waiting, Planned, Done), alerts, its skills and Open chat.
 
 ## Sub-features
 

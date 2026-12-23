@@ -34,8 +34,7 @@ const DAY = 86400000
 const data = { botNames: ['Alpha', 'Idle'], items: [{ id: 'u1', number: 1, bot: 'Alpha', title: 'Old one', status: 'waiting', createdAt: NOW - 9 * DAY, waitingSince: NOW - 5 * DAY, failedAt: [], workers: [] }] }
 const btn = (root: N, label: string) => root.find((n) => n.tag === 'button' && n.textContent === label)!
 
-test('overview: one card per bot with the bot dot, alert pills, inline counts and all open items grouped by status', () => {
-  let opened: any = null
+test('overview: one card per bot with the bot dot, alert pills, five-state counts and no items listed', () => {
   const richData = {
     botNames: ['Alpha', 'Idle'],
     items: [
@@ -44,31 +43,37 @@ test('overview: one card per bot with the bot dot, alert pills, inline counts an
       { id: 'u3', number: 3, bot: 'Alpha', title: 'Active task', status: 'in_progress', statusLabel: 'In progress', createdAt: NOW - 1 * DAY, waitingSince: NOW - 1 * DAY, failedAt: [], workers: [] },
       { id: 'u4', number: 4, bot: 'Alpha', title: 'No date planned', status: 'planned', statusLabel: 'Planned', createdAt: null, waitingSince: null, failedAt: [], workers: [] },
       { id: 'u5', number: 5, bot: 'Alpha', title: 'Later waiting', status: 'waiting', statusLabel: 'Waiting', createdAt: NOW - 1 * DAY, waitingSince: NOW - 1 * DAY, failedAt: [], workers: [] }
-    ]
+    ],
+    finished: [
+      { id: 'f1', number: 10, bot: 'Alpha', title: 'Shipped A', outcome: 'Done', closedAt: NOW - DAY },
+      { id: 'f2', number: 11, bot: 'Alpha', title: 'Shipped B', outcome: 'Done', closedAt: NOW - 2 * DAY },
+      { id: 'f3', number: 12, bot: 'Alpha', title: 'Dropped C', outcome: 'Cancelled', closedAt: NOW - DAY },
+      { id: 'f4', number: 13, bot: 'Idle', title: 'Finished idle', outcome: 'Done', closedAt: NOW - DAY }
+    ],
+    finishedKnown: true
   }
-  const root = botsView({ data: richData, now: NOW, request: async () => ({}), openExternal: async () => ({}), onOpen: (i: any) => (opened = i) }) as any as N
+  const root = botsView({ data: richData, now: NOW, request: async () => ({}), openExternal: async () => ({}), onOpen() {} }) as any as N
   const text = root.textContent
-  assert.ok(text.includes('Alpha') && text.includes('Idle') && text.includes('Old one') && text.includes('9d'))
-  assert.ok(text.includes('Question item') && text.includes('Active task') && text.includes('No date planned') && text.includes('Later waiting'))
-  assert.ok(text.includes('Question'))
-  assert.ok(text.includes('1 Needs you') && text.includes('1 Waiting >3d'), 'non-zero alerts are pills')
-  assert.ok(text.includes('1 planned · 1 in progress · 2 waiting'))
+  assert.ok(text.includes('Alpha') && text.includes('Idle'))
+  assert.ok(text.includes('1 Waiting >3d'), 'non-zero stale alert is a pill')
   assert.ok(!text.includes('Waiting over 3 days'), 'no grid of zero boxes any more')
+  assert.ok(!text.includes('Old one') && !text.includes('Question item') && !text.includes('Shipped A') && !text.includes('Oldest'), 'no items are listed on the card')
   assert.equal(root.all((n) => n.className === 'bot-card').length, 2)
   assert.equal(root.all((n) => n.className === 'bot-dot').length, 2)
   assert.equal(root.all((n) => n.className.includes('pill-quiet') && n.textContent === 'Idle').length, 1)
   const alphaCard = root.all((n) => n.className === 'bot-card')[0]
-  const groups = alphaCard.all((n) => n.className === 'bot-item-group')
-  assert.deepEqual(groups.map((g) => g.dataset.status), ['needs_you', 'in_progress', 'waiting', 'planned'])
-  assert.deepEqual(
-    groups[2].all((n) => n.className === 'bot-item-btn').map((b) => b.attrs['aria-label']),
-    ['Open item 1: Old one', 'Open item 5: Later waiting']
-  )
-  const idleCard = root.all((n) => n.className === 'bot-card')[1]
-  assert.equal(idleCard.all((n) => n.className === 'bot-item-group').length, 0)
-  root.find((n) => n.tag === 'button' && n.attrs['aria-label'] === 'Open item 4: No date planned')!.fire('click')
-  assert.equal(opened.id, 'u4')
+  assert.equal(alphaCard.all((n) => n.className.includes('pill-alert')).length, 0, 'Needs you is not repeated as an alert pill')
+  assert.equal(alphaCard.all((n) => n.className === 'bot-counts').length, 0, 'no duplicate inline counts')
+  const alphaStates = alphaCard.all((n) => n.className.split(' ').includes('bot-state'))
+  assert.deepEqual(alphaStates.map((s) => s.textContent), ['Needs you 1', 'In progress 1', 'Waiting 2', 'Planned 1', 'Done 2'])
+  assert.ok(alphaStates[0].className.includes('bot-state-alert'), 'Needs you tile carries the alert highlight')
+  const idleStates = root.all((n) => n.className === 'bot-card')[1].all((n) => n.className.split(' ').includes('bot-state'))
+  assert.deepEqual(idleStates.map((s) => s.textContent), ['Needs you 0', 'In progress 0', 'Waiting 0', 'Planned 0', 'Done 1'])
   assert.ok(text.includes('Reading skills…'), 'each card keeps a stable placeholder until skills are read')
+
+  const unknownRoot = botsView({ data: { botNames: ['Alpha'], items: [], finished: [], finishedKnown: false }, now: NOW, request: async () => ({}), openExternal: async () => ({}), onOpen() {} }) as any as N
+  const unknownStates = unknownRoot.all((n) => n.className.split(' ').includes('bot-state'))
+  assert.equal(unknownStates[4].textContent, 'Done –')
 })
 
 test('Add to Orca opens only the template links, on a click', async () => {

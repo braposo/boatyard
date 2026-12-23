@@ -247,7 +247,7 @@ body {
   .main { grid-column: 1; grid-row: 1; }
   .detail-title { max-width: 60ch; font-size: 20px; }
   .link-btn, .chip { min-height: 32px; }
-  .seg-btn, .bot-item-btn, .skill-label, .field-input, .skill-more > summary { min-height: 34px; }
+  .seg-btn, .skill-label, .field-input, .skill-more > summary { min-height: 34px; }
   .usage-brief, .usage-toggle { display: none; }
   .usage .usage-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0; margin: 0; padding: 0; border: 0; }
   .btn.icon { min-width: 32px; }
@@ -348,20 +348,14 @@ textarea.field-input { min-height: 64px; }
 .pill-danger { background: var(--wb-danger-bg); color: var(--wb-danger); border-color: var(--wb-danger-line); }
 .pill-quiet { background: var(--orca-muted, #f0f0f0); color: var(--wb-dim); }
 .bot-counts { font-size: 12px; color: var(--wb-dim); }
-.bot-items { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.bot-item-group { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.bot-item-group-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 0 2px; font-size: 11px; font-weight: 600; color: var(--wb-dim); }
-.bot-item-group[data-status="needs_you"] .bot-item-group-head { color: var(--orca-foreground, #1a1a1a); }
-.bot-item-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.bot-item { min-width: 0; }
-.bot-item-btn { display: flex; align-items: baseline; gap: 6px; width: 100%; min-height: 44px; padding: 6px 10px; border: 0; border-radius: calc(var(--wb-radius) - 2px); background: var(--orca-muted, #f4f4f4); color: inherit; font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
-.bot-item-btn:hover { background: var(--orca-accent, #ececec); }
-.bot-item-group[data-status="needs_you"] .bot-item-btn { box-shadow: inset 3px 0 0 var(--orca-primary, #222); }
-.bot-item-num { flex: none; font-family: var(--orca-font-mono, ui-monospace, monospace); font-size: 11px; color: var(--wb-dim); }
-.bot-item-title { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
-.bot-item-btn:hover .bot-item-title { text-decoration: underline; text-underline-offset: 2px; }
-.bot-item-btn .badge { flex: none; }
-.bot-item-age { flex: none; font-size: 11px; color: var(--wb-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bot-states { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 0; }
+.bot-state { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 8px; border-radius: calc(var(--wb-radius) - 2px); background: var(--orca-muted, #f4f4f4); }
+.bot-state-done { background: transparent; border: 1px dashed var(--wb-line); }
+.bot-state-alert { background: var(--orca-primary, #222); }
+.bot-state-label { font-size: 11px; font-weight: 600; color: var(--wb-dim); line-height: 1.2; }
+.bot-state-value { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.bot-state-zero .bot-state-value { color: var(--wb-dim); font-weight: 500; }
+.bot-state-alert .bot-state-label, .bot-state-alert .bot-state-value { color: var(--orca-primary-foreground, #fff); }
 .bot-skills { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--wb-line); min-width: 0; }
 .bot-skills-skel { min-height: 54px; }
 .bot-skills-skel .lane-empty { min-height: 44px; display: flex; align-items: center; }
@@ -466,6 +460,7 @@ textarea.field-input { min-height: 64px; }
   .seg { grid-auto-columns: auto; }
   .seg-btn { padding: 4px 14px; }
   .bot-grid, .template-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bot-states { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .builder { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .builder-right { position: sticky; top: 12px; }
   .skill-label { min-height: 34px; }
@@ -482,7 +477,7 @@ textarea.field-input { min-height: 64px; }
   .wk-out, .wk-note, .wk-confirm { flex-basis: 100%; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .seg-btn, .bot-item-btn, .skill-label { transition: background-color .12s, color .12s; }
+  .seg-btn, .skill-label { transition: background-color .12s, color .12s; }
   .skill-check::before, .skill-check::after { transition: background-color .15s, left .15s; }
 }
 @media (forced-colors: active) {

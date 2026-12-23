@@ -2,23 +2,24 @@
 // bot's checkup and skills into one card. Create bot is one builder that shows the exact command and
 // runs nothing. Templates lists examples and the community ones, whose buttons open Orca's own link.
 // Kept apart from render.js on purpose.
-import { checkup, CHECKUP_DAYS, groupItemsByStatus } from './checkup.mjs'
+import { checkup, CHECKUP_DAYS } from './checkup.mjs'
 import { TEMPLATES, isTemplateLink } from './templates.mjs'
 import { botSkills, createBuilder, shipwrightStart } from './skillsui.js'
 import { defaultsPanel } from './defaultsui.js'
 
-const DAY_MS = 86400000
 const el = (tag, cls, text) => {
   const n = document.createElement(tag)
   if (cls) n.className = cls
   if (text !== undefined) n.textContent = text
   return n
 }
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
-const shortAge = (ms, now) => {
-  const d = Math.floor((now - ms) / DAY_MS)
-  return d < 1 ? '<1d' : `${d}d`
-}
+const STATES = [
+  ['needs_you', 'Needs you'],
+  ['in_progress', 'In progress'],
+  ['waiting', 'Waiting'],
+  ['planned', 'Planned'],
+  ['done', 'Done']
+]
 const SUBS = [
   ['overview', 'Overview'],
   ['create', 'Create bot'],
@@ -39,43 +40,22 @@ function pill(text, tone) {
   return el('span', `pill-chip pill-${tone}`, text)
 }
 
-/** Every open item for one bot, grouped by status. */
-function botItemGroups({ items, now, onOpen, idPrefix }) {
-  const box = el('div', 'bot-items')
-  for (const g of groupItemsByStatus(items)) {
-    const sec = el('section', 'bot-item-group')
-    sec.dataset.status = g.status
-    const headId = `${idPrefix}-${g.status}`
-    sec.setAttribute('aria-labelledby', headId)
-    const head = el('h4', 'bot-item-group-head')
-    head.id = headId
-    head.append(el('span', 'bot-item-group-label', g.label), el('span', `count${g.status === 'needs_you' ? ' count-alert' : ''}`, String(g.items.length)))
-    const ul = el('ul', 'bot-item-list')
-    for (const item of g.items) {
-      const li = el('li', 'bot-item')
-      const b = el('button', 'bot-item-btn')
-      b.type = 'button'
-      b.title = item.title
-      b.setAttribute('aria-label', `Open item ${item.number}: ${item.title}`)
-      b.append(el('span', 'bot-item-num', `#${item.number}`), el('span', 'bot-item-title', item.title))
-      if (item.kind === 'action') {
-        const badge = el('span', 'badge badge-action', 'Question')
-        badge.title = 'Orca holds a question for you on this item'
-        b.append(badge)
-      }
-      if (item.createdAt !== null) b.append(el('span', 'bot-item-age', shortAge(item.createdAt, now)))
-      b.addEventListener('click', () => onOpen(item, b))
-      li.append(b)
-      ul.append(li)
-    }
-    sec.append(head, ul)
-    box.append(sec)
+/** Five-state count overview for one bot card, with Needs you highlighted when above zero. */
+function statusOverview(r) {
+  const dl = el('dl', 'bot-states')
+  for (const [key, label] of STATES) {
+    const val = key === 'done' ? r.done : r.byStatus[key]
+    const alert = key === 'needs_you' && typeof val === 'number' && val > 0
+    const cls = `bot-state${alert ? ' bot-state-alert' : ''}${val === 0 ? ' bot-state-zero' : ''}${key === 'done' ? ' bot-state-done' : ''}`
+    const cell = el('div', cls)
+    cell.append(el('dt', 'bot-state-label', label), el('dd', 'bot-state-value', val === null ? '–' : String(val)))
+    dl.append(cell)
   }
-  return box
+  return dl
 }
 
-/** One bot: health on top, open items grouped by status, skills below, all in the same card. */
-function botCard({ r, now, onOpen, onChat, chatError, skillsNode, idPrefix }) {
+/** One bot: health and five-state counts on top, skills below, all in the same card. */
+function botCard({ r, onChat, chatError, skillsNode }) {
   const li = el('li', 'bot-card')
   const head = el('div', 'bot-card-head')
   const name = el('h3', 'checkup-name')
@@ -90,17 +70,16 @@ function botCard({ r, now, onOpen, onChat, chatError, skillsNode, idPrefix }) {
   side.append(el('span', 'count', `${r.open} open`), chat)
   head.append(name, side)
   li.append(head, chatNote)
-  const line = el('div', 'bot-pills')
   const alerts = []
-  if (r.needsYou > 0) alerts.push(pill(`${r.needsYou} Needs you`, 'alert'))
   if (r.staleCount > 0) alerts.push(pill(`${r.staleCount} Waiting >${CHECKUP_DAYS}d`, 'warn'))
   if (r.failed > 0) alerts.push(pill(`${r.failed} Failed worker (${CHECKUP_DAYS}d)`, 'danger'))
-  if (alerts.length) line.append(...alerts)
-  else line.append(pill(r.open === 0 ? 'Idle' : 'Nothing overdue', 'quiet'))
-  line.append(el('span', 'bot-counts', r.open === 0 ? 'No open items.' : `${r.byStatus.planned} planned · ${r.byStatus.in_progress} in progress · ${r.byStatus.waiting} waiting`))
-  li.append(line)
-  if (r.items.length > 0) li.append(botItemGroups({ items: r.items, now, onOpen, idPrefix }))
-  li.append(skillsNode)
+  if (!alerts.length && r.needsYou === 0) alerts.push(pill(r.open === 0 ? 'Idle' : 'Nothing overdue', 'quiet'))
+  if (alerts.length) {
+    const line = el('div', 'bot-pills')
+    line.append(...alerts)
+    li.append(line)
+  }
+  li.append(statusOverview(r), skillsNode)
   return li
 }
 
@@ -165,9 +144,9 @@ function templatesPanel({ openExternal, skills, onUse }) {
 }
 
 /** `draft` holds the form text and the chosen part between redraws (Refresh, switching views); memory only. */
-export function botsView({ data, now, request, openExternal, onOpen, draft = {} }) {
+export function botsView({ data, now, request, openExternal, draft = {} }) {
   const wrap = el('div', 'bots')
-  const rows = checkup(data.items, data.botNames ?? [], now)
+  const rows = checkup(data.items, data.botNames ?? [], now, data.finished ?? [], data.finishedKnown !== false)
   let skills = null // set once skills.read answers
   let failure = ''
   let lastNote = null // { bot, text } shown inside that bot's card after a confirmed change
@@ -236,7 +215,6 @@ export function botsView({ data, now, request, openExternal, onOpen, draft = {} 
     if (rows.length === 0) return sec.append(el('p', 'lane-empty', 'No bots to check.'))
     if (failure) sec.append(el('p', 'form-status error', failure))
     const list = el('ul', 'bot-grid')
-    let idx = 0
     for (const r of rows) {
       let node
       if (!skills) node = skeleton()
@@ -244,8 +222,7 @@ export function botsView({ data, now, request, openExternal, onOpen, draft = {} 
         const mine = skills.bots.find((b) => b.name === r.bot) || null
         node = botSkills({ request, bot: mine, library: skills.library, reload, openSet: (draft.skillsOpen ??= new Set()), initialNote: lastNote && lastNote.bot === r.bot ? lastNote.text : '' })
       }
-      list.append(botCard({ r, now, onOpen, onChat: openChat, chatError: chatErrors.get(r.bot) ?? '', skillsNode: node, idPrefix: `bot-${idx}` }))
-      idx += 1
+      list.append(botCard({ r, onChat: openChat, chatError: chatErrors.get(r.bot) ?? '', skillsNode: node }))
     }
     sec.append(list)
   }

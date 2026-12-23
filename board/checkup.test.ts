@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { checkup, groupItemsByStatus } from './checkup.mjs'
+import { checkup } from './checkup.mjs'
 import { TEMPLATES, isTemplateLink } from './templates.mjs'
 import { normalizeItem } from './normalize.mjs'
 
@@ -16,31 +16,26 @@ test('counts per bot: statuses, needs you, oldest, stale waiting, recent failure
     it(5, 'Alpha', 'needs_you', { waitingSince: NOW - 9 * DAY }),
     it(6, 'Beta', 'planned', { createdAt: null })
   ]
-  const rows = checkup(items, ['Alpha', 'Beta', 'Idle'], NOW)
+  const fin = [
+    { id: 'f1', number: 10, bot: 'Alpha', title: 'Done A', outcome: 'Done', closedAt: NOW - DAY },
+    { id: 'f2', number: 11, bot: 'Alpha', title: 'Done B', outcome: 'Done', closedAt: NOW - 2 * DAY },
+    { id: 'f3', number: 12, bot: 'Alpha', title: 'Cancelled C', outcome: 'Cancelled', closedAt: NOW - DAY }
+  ]
+  const rows = checkup(items, ['Alpha', 'Beta', 'Idle'], NOW, fin, true)
   assert.deepEqual(rows.map((r: any) => r.bot), ['Alpha', 'Beta', 'Idle'])
   const a: any = rows[0]
   assert.deepEqual(a.byStatus, { planned: 1, in_progress: 1, waiting: 2, needs_you: 1 })
   assert.equal(a.open, 5)
   assert.equal(a.needsYou, 1)
+  assert.equal(a.done, 2)
   assert.equal(a.oldest.number, 1)
   assert.equal(a.staleCount, 2)
   assert.equal(a.failed, 1) // the 5 day old one is outside the window, the unknown time is never guessed
   assert.equal((rows[1] as any).oldest, null)
   assert.equal((rows[2] as any).open, 0)
-  assert.deepEqual(a.items.map((i: any) => i.number), [1, 2, 3, 4, 5])
-  assert.deepEqual(
-    groupItemsByStatus(a.items).map((g: any) => [g.status, g.label, g.items.map((i: any) => i.number)]),
-    [
-      ['needs_you', 'Needs you', [5]],
-      ['in_progress', 'In progress', [2]],
-      ['waiting', 'Waiting', [3, 4]],
-      ['planned', 'Planned', [1]]
-    ]
-  )
-  assert.deepEqual(
-    groupItemsByStatus([it(7, 'Alpha', 'custom', { statusLabel: 'Custom' })]).map((g: any) => [g.status, g.label, g.items.length]),
-    [['custom', 'Custom', 1]]
-  )
+  assert.equal((rows[2] as any).done, 0)
+  const unknownFin = checkup(items, ['Alpha'], NOW, fin, false)
+  assert.equal((unknownFin[0] as any).done, null)
 })
 
 test('reads real times from an item and never guesses a missing one', () => {
