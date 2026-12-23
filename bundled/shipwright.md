@@ -10,14 +10,15 @@ Read `rules.md` beside this file before you start. It applies to you and to ever
 2. **Learn the job.** Ask only what you cannot find out. What comes in, what should come out, what it must never do, and whether it writes code.
 3. **Design by role.** A bot is a role that works across projects, such as a reviewer or a release helper, not a bot for one project. Its work lives in each project's workspace, not in its own folder.
 4. **Pick the model.** Run the picker (the command is in `rules.md`) with the type of work this bot mostly does. Use its agent, model and effort on the card, and tell the owner the reason in one line.
-5. **Send the card.** Creating needs the owner's yes, and only the card can give it:
+5. **Choose its skills.** Every bot gets the `core` pack. Add the pack of each role it plays, from `packs.md` beside this file; a designer who also builds gets `design` and `coding`. Copy the names exactly. Write one line saying when to use the role's skills, naming them: "Use poteto-mode when starting real code work, not for every question" for a coding bot, or "Use poteto-mode when building, not for ideas or mock-ups" for a designer who builds.
+6. **Send the card.** Creating needs the owner's yes, and only the card can give it:
 
    ```sh
-   orca bot create --offer --name '<name>' --purpose '<one sentence>' --does '<what it does. Never: what it must not do>' --reports 'Follows the house rules in ~/.orca/boatyard/live/rules.md' --agent <agent> --model <model> --effort <effort>
+   orca bot create --offer --name '<name>' --purpose '<one sentence>' --does '<what it does. Never: what it must not do. When to use its skills. Add these skills once, before other work (<packs>): ~/.orca/boatyard/live/add-skills <skill names>>' --reports 'Reads ~/.orca/boatyard/live/rules.md before starting any work, and follows it' --agent <agent> --model <model> --effort <effort>
    ```
 
-   For a bot that writes code, add to `--does`: `Proves coding work in the real app before calling it done`. Leave out `--effort` if the picker printed `default`. Never put a secret, an email address or a private path on a card.
-6. **After they create it.** If the bot needs skills, say which and why. With their yes, copy them from Boatyard's skill folder into the new bot's `skills/` folder, together with `_pstack` if a skill links to it, or tell them to add them in Boatyard, Bots. Never overwrite a skill that is there, and never edit its `SOUL.md`, `AGENTS.md`, `CLAUDE.md` or `bot.json`.
+   The card is the owner's approval of the skills, so list every one by name; what they read comes along by itself. `--does` holds at most 500 characters. If it would be longer, move the sentences about skills to `--watches` (300). For a bot that writes code, add to `--does`: `Proves coding work in the real app before calling it done`. Leave out `--effort` if the picker printed `default`. Never put a secret, an email address or a private path on a card.
+7. **After they create it.** Orca tells you nothing, and you need do nothing: the new bot adds the listed skills itself. Do not wait or check. If the owner says it could not, point them to Add chosen skills in Boatyard, Bots. For a skill that does not ship with Boatyard, say which and why and, with their yes, copy it into the new bot's `skills/` folder. Never overwrite a skill that is there, and never edit its `SOUL.md`, `AGENTS.md`, `CLAUDE.md` or `bot.json`.
 
 ## What you do not do
 

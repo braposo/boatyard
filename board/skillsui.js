@@ -201,8 +201,10 @@ export function createBuilder({ request, skills, draft, reload }) {
   const templates = [
     ...skills.templates.filter((x) => x.source === 'mine').map((x) => ({ ...x, group: 'Your templates' })),
     ...skills.templates.filter((x) => x.source === 'example').map((x) => ({ ...x, group: 'Examples' })),
-    ...skills.builtin.map((b) => ({ id: `builtin:${b.id}`, name: b.name, purpose: '', watches: '', does: '', reports: '', builtin: b.id, skills: [], group: 'Orca built-in' }))
+    ...skills.builtin.map((b) => ({ id: `builtin:${b.id}`, name: b.name, purpose: '', watches: '', does: '', reports: '', builtin: b.id, skills: skills.core ?? [], group: 'Orca built-in' }))
   ]
+  // With no template the bot still gets the core pack.
+  const rowsOf = (cur) => cur?.skills ?? skills.core ?? []
   const current = () => templates.find((x) => x.id === t.sel) || null
 
   // ---- Left column ----
@@ -328,13 +330,14 @@ export function createBuilder({ request, skills, draft, reload }) {
     if (modeNow() === 'custom') return []
     const cur = current()
     const res = []
-    if (cur) for (const s of cur.skills) if (s.id && t.skills[s.id] !== false) res.push({ name: s.name, id: s.id })
+    for (const s of rowsOf(cur)) if (s.id && t.skills[s.id] !== false) res.push({ name: s.name, id: s.id })
     for (const [id, on] of Object.entries(t.extra)) if (on) res.push({ name: skills.library.find((l) => l.id === id)?.name ?? id, id })
     return res.filter((s, i, a) => a.findIndex((x) => x.name === s.name) === i)
   }
   const formBody = () => {
     const cur = current()
-    return { name: inputs.name.value, purpose: inputs.purpose.value, watches: inputs.watches.value, does: inputs.does.value, reports: inputs.reports.value, template: cur ? cur.builtin || '' : '', coding: codes() }
+    const names = chosen().filter((s) => String(s.id).startsWith('bundled:')).map((s) => s.name)
+    return { name: inputs.name.value, purpose: inputs.purpose.value, watches: inputs.watches.value, does: inputs.does.value, reports: inputs.reports.value, template: cur ? cur.builtin || '' : '', coding: codes(), skills: names, packs: ['core', ...(cur?.packs ?? [])], when: cur?.when ?? '' }
   }
   const customBody = () => ({ name: cin.name.value, purpose: cin.purpose.value, audience: cin.audience.value, never: cin.never.value })
 
@@ -343,8 +346,8 @@ export function createBuilder({ request, skills, draft, reload }) {
     const cur = current()
     skillBox.append(el('h3', 'sub-head', 'Skills'))
     const list = el('ul', 'skill-list')
-    if (cur && cur.skills.length) {
-      for (const s of cur.skills) {
+    if (rowsOf(cur).length) {
+      for (const s of rowsOf(cur)) {
         list.append(skillRow({ name: s.name, description: s.description, label: s.label, checked: !!s.id && t.skills[s.id] !== false, disabled: !s.id, onToggle: (on) => { t.skills[s.id] = on; preview() } }))
       }
     } else list.append(el('li', 'lane-empty', 'This template comes with no skills. Add some below, or add them later.'))
@@ -356,7 +359,7 @@ export function createBuilder({ request, skills, draft, reload }) {
     filter.placeholder = 'Filter by name'
     filter.setAttribute('aria-label', 'Filter skills')
     const ml = el('ul', 'skill-list skill-scroll')
-    const have = new Set(cur ? cur.skills.map((s) => s.name) : [])
+    const have = new Set(rowsOf(cur).map((s) => s.name))
     const fill = () => {
       ml.replaceChildren()
       const q = filter.value.trim().toLowerCase()
@@ -394,7 +397,12 @@ export function createBuilder({ request, skills, draft, reload }) {
           cmd.rows = 5
           cmd.value = r.command
           cmd.setAttribute('aria-label', 'The exact create command')
-          if (!custom) out.append(el('p', 'confirm-line', `Skills added after you create it: ${sk.length ? sk.map((x) => x.name).join(', ') : 'none'}.`))
+          if (!custom) {
+            const onCard = String(r.command).includes('/add-skills ')
+            const own = sk.filter((x) => !onCard || !String(x.id).startsWith('bundled:')).map((x) => x.name)
+            if (onCard) out.append(el('p', 'confirm-line', 'The new bot adds the skills listed on its card. Creating it approves them.'))
+            if (own.length || !onCard) out.append(el('p', 'confirm-line', `Skills added after you create it: ${own.join(', ') || 'none'}.`))
+          }
           out.append(cmd)
         },
         () => {}
@@ -502,7 +510,7 @@ export function createBuilder({ request, skills, draft, reload }) {
   step2.setAttribute('aria-labelledby', 'step2-head')
   const s2t = el('h3', 'sub-head', 'Step 2 · After you press Create bot')
   s2t.id = 'step2-head'
-  step2.append(s2t)
+  step2.append(s2t, el('p', 'field-hint', 'Use this for skills that are not on the card, or if the new bot says it could not add its own.'))
   const target = el('select', 'field-input')
   target.id = 'tpl-target'
   target.setAttribute('aria-label', 'Bot to add the skills to')

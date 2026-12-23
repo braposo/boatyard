@@ -1,6 +1,6 @@
 # Defaults
 
-House rules, the model order for each kind of work, private bots, and the less used settings, each marked Default or Changed.
+House rules, skill packs, the model order for each kind of work, private bots, and the less used settings, each marked Default or Changed.
 
 ## Sub-features
 

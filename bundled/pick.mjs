@@ -21,7 +21,7 @@ export const isRoute = (s) => typeof s === 'string' && ROUTE_RE.test(s)
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 /** settings.json as it was parsed: usable only as an object whose known entries have the right shape. */
 export const isSettings = (s) =>
-  isObject(s) && ['rules', 'routes'].every((k) => s[k] === undefined || isObject(s[k])) && ['avoid', 'privateBots'].every((k) => s[k] === undefined || Array.isArray(s[k]))
+  isObject(s) && ['rules', 'routes', 'packs'].every((k) => s[k] === undefined || isObject(s[k])) && ['avoid', 'privateBots'].every((k) => s[k] === undefined || Array.isArray(s[k]))
 export const SETTINGS_WARNING = 'your settings.json could not be read, so the defaults were used. Fix or remove that file'
 
 /** The shipped defaults with the owner's changes on top. `settings` holds only changes. */
@@ -36,15 +36,22 @@ export function effective(defaults, settings) {
     const mine = Array.isArray(s.routes?.[t]) ? s.routes[t].filter(isRoute) : []
     routes[t] = mine.length ? mine : defaults.routes[t]
   }
+  const packs = {}
+  for (const [id, shipped] of Object.entries(defaults.packs ?? {})) {
+    const mine = s.packs?.[id]
+    packs[id] = Array.isArray(mine) ? mine.filter((x) => typeof x === 'string') : shipped
+  }
   const number = (key) => (Number.isFinite(s[key]) && s[key] >= 0 ? s[key] : defaults[key])
   const list = (key, fallback) => (Array.isArray(s[key]) ? s[key].filter((x) => typeof x === 'string') : fallback)
-  return { rules, routes, waitMinutes: number('waitMinutes'), aheadPoints: number('aheadPoints'), limitPercent: number('limitPercent'), avoid: list('avoid', defaults.avoid), privateBots: list('privateBots', []) }
+  return { rules, routes, packs, waitMinutes: number('waitMinutes'), aheadPoints: number('aheadPoints'), limitPercent: number('limitPercent'), avoid: list('avoid', defaults.avoid), privateBots: list('privateBots', []) }
 }
 
 /** The house rules as the text every bot reads. */
-export function renderRules(eff, pickerCommand) {
+export function renderRules(eff, pickerCommand, addCommand) {
   const on = eff.rules.filter((r) => r.text.trim() !== '')
-  const lines = ['# House rules', '', 'Written by Boatyard from its defaults and your changes. Change them in Boatyard, Bots, Defaults: edits to this file are overwritten.', '', '## Every bot', '', ...on.filter((r) => !r.coding).map((r) => `- ${r.text}`)]
+  const lines = ['# House rules', '', 'Written by Boatyard from its defaults and your changes. Change them in Boatyard, Bots, Defaults: edits to this file are overwritten.', '', '## Every bot', '', ...on.filter((r) => !r.coding && !r.skill).map((r) => `- ${r.text}`)]
+  const skills = on.filter((r) => r.skill)
+  if (skills.length) lines.push('', '## Core skills, if you have them', '', 'When a line applies, load that skill before going on. Knowing its name is not enough.', '', ...skills.map((r) => `- ${r.text}`))
   const coding = on.filter((r) => r.coding)
   if (coding.length) lines.push('', '## Bots that write code', '', ...coding.map((r) => `- ${r.text}`))
   if (eff.privateBots.length) lines.push('', '## Private bots', '', `Leave these out of any checkup: ${eff.privateBots.join(', ')}.`)
@@ -53,6 +60,12 @@ export function renderRules(eff, pickerCommand) {
     'Types: `small`, `normal`, `complex`, `hard` (a hard decision), `review` (add `--author-provider` and `--author-model`).',
     'For work already running, add `--current <agent>`, and `--switched` if it has changed provider once.',
     'If the command cannot run, apply the same order by hand: read `defaults.json` beside this file and `orca agent models`.')
+  if (addCommand) {
+    lines.push('', '## Adding skills, only if your own SOUL.md gives an add-skills command', '',
+      'Ignore this section otherwise. The owner approved that command with your card, so run it once, with exactly the names it lists, from your own bot folder, when your owner first gives you work and before doing it.',
+      'The skills are listed from your next turn. Until then, read `skills/<name>/SKILL.md` in your bot folder for the ones the work needs.',
+      'If it fails or is refused, say so in one line and ask the owner to use Add chosen skills in Boatyard, Bots. Do not try another way.', '', '```sh', addCommand, '```')
+  }
   return lines.join('\n') + '\n'
 }
 

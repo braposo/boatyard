@@ -1,7 +1,6 @@
 ---
 name: technical-writing
-description: "Layered technical-writing standard: Diátaxis structure, Google developer style sentences, STE instruction rules, Global English syntax. Use for /technical-writing or when writing or reviewing docs, RFCs, readmes, PR descriptions, or commit messages."
-disable-model-invocation: true
+description: "Use when writing or reviewing docs, PR descriptions or commit messages."
 ---
 
 Before following this file, read [the runtime adapter](../_pstack/harness/runtime.md). Apply its mappings to host-specific tools, models and paths; retain the remaining workflow.

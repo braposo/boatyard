@@ -4,7 +4,7 @@ Pick a template or design a bot, see the exact create command, and get the reque
 
 ## Sub-features
 
-- `roles` Bug Fixer, Verifier and Gardener: each shows its bundled skills; Bug Fixer and Gardener start with This bot writes code ticked.
+- `roles` Bug Fixer, Verifier and Gardener: each shows the core pack and its role pack; Bug Fixer and Gardener start with This bot writes code ticked.
 - `step2` no bot is chosen, and Add chosen skills is off until you pick one.
 - `builtin` Orca's template ids. `examples` bundled and your own. `custom` four fields. `links` Add to Orca and View source.
 

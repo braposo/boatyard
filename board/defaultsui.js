@@ -11,7 +11,7 @@ const el = (tag, cls, text) => {
 }
 
 // ---- names people know ----
-const RULE_NAMES = { ask: 'Ask first', proof: 'Prove coding work', workers: 'How many workers', review: 'Review before a release', chats: 'Short, quiet chats' }
+const RULE_NAMES = { override: 'Rules come first', small: 'Small choices', restate: 'Restate the goal', done: 'Prove it works', unslop: 'Plain writing', reflect: 'Learning from a chat', ask: 'Ask first', proof: 'Prove coding work', workers: 'How many workers', review: 'Review before a release', chats: 'Short, quiet chats' }
 const TYPE_LABELS = { small: 'Small work', normal: 'Normal work', complex: 'Complex work', hard: 'Hard decisions', review: 'Review' }
 const AGENTS = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', cursor: 'Cursor', grok: 'Grok' }
 // family -> [maker's name for it, the agent that is that maker's own]
@@ -121,11 +121,11 @@ export function defaultsPanel({ request }) {
   const textValue = (text, empty) => el('p', text ? 'default-value' : 'default-value none', text || empty)
 
   /** A list edited in place: move, remove, add. Nothing to type. */
-  function listEditor(id, form, { ordered, choices }) {
+  function listEditor(id, form, { ordered, choices, name: modelName_ = modelName, add: addLabel = 'Add a model' }) {
     const ul = el(ordered ? 'ol' : 'ul', 'model-list editing')
     draft.forEach((item, i) => {
       const li = el('li', 'model')
-      li.append(el('span', 'model-name', modelName(item)))
+      li.append(el('span', 'model-name', modelName_(item)))
       const tools = el('span', 'model-tools')
       const move = (to, button_) => {
         ;[draft[i], draft[to]] = [draft[to], draft[i]]
@@ -133,26 +133,26 @@ export function defaultsPanel({ request }) {
       }
       if (ordered) {
         tools.append(
-          button('↑', `up-${id}-${i}`, () => move(i - 1, i - 1 === 0 ? 'down' : 'up'), { cls: 'btn icon', aria: `Move ${modelName(item)} up`, disabled: i === 0 }),
-          button('↓', `down-${id}-${i}`, () => move(i + 1, i + 1 === draft.length - 1 ? 'up' : 'down'), { cls: 'btn icon', aria: `Move ${modelName(item)} down`, disabled: i === draft.length - 1 })
+          button('↑', `up-${id}-${i}`, () => move(i - 1, i - 1 === 0 ? 'down' : 'up'), { cls: 'btn icon', aria: `Move ${modelName_(item)} up`, disabled: i === 0 }),
+          button('↓', `down-${id}-${i}`, () => move(i + 1, i + 1 === draft.length - 1 ? 'up' : 'down'), { cls: 'btn icon', aria: `Move ${modelName_(item)} down`, disabled: i === draft.length - 1 })
         )
       }
       tools.append(button('✕', `remove-${id}-${i}`, () => {
         draft.splice(i, 1)
         show(id, draft.length ? `remove-${id}-${Math.min(i, draft.length - 1)}` : `first-${id}`)
-      }, { cls: 'btn icon', aria: `Remove ${modelName(item)}` }))
+      }, { cls: 'btn icon', aria: `Remove ${modelName_(item)}` }))
       li.append(tools)
       ul.append(li)
     })
     const add = el('select', 'field-input')
-    add.setAttribute('aria-label', 'Add a model')
+    add.setAttribute('aria-label', addLabel)
     refs.set(`first-${id}`, add)
-    const first = el('option', '', 'Add a model…')
+    const first = el('option', '', `${addLabel}…`)
     first.value = ''
     add.append(first)
     for (const c of choices) {
       if (draft.includes(c)) continue
-      const o = el('option', '', modelName(c))
+      const o = el('option', '', modelName_(c))
       o.value = c
       add.append(o)
     }
@@ -190,6 +190,20 @@ export function defaultsPanel({ request }) {
           form.append(t, el('p', 'field-hint', 'Leave it empty to turn the rule off.'))
           return () => t.value
         }
+      }))
+    }
+    return s
+  }
+
+  function packsCard() {
+    const s = card('Skill packs', 'Every new bot gets the core pack, and the packs of its role. Bots you already have do not change.')
+    for (const p of data.packs ?? []) {
+      const id = `pack-${p.id}`
+      s.append(entry({
+        id, label: p.label, changed: p.changed, key: 'pack', settingId: p.id,
+        view: () => textValue(p.list.join(', '), 'No skills'),
+        start: () => (draft = [...p.list]),
+        editor: (form) => listEditor(id, form, { ordered: false, choices: data.skillNames, name: (x) => x, add: 'Add a skill' })
       }))
     }
     return s
@@ -288,7 +302,7 @@ export function defaultsPanel({ request }) {
       w.setAttribute('role', 'alert')
       wrap.append(w)
     }
-    wrap.append(rulesCard(), modelsCard(), privateCard(), lessUsedCard())
+    wrap.append(rulesCard(), packsCard(), modelsCard(), privateCard(), lessUsedCard())
     refs.get(focusId)?.focus?.()
     focusId = null
   }

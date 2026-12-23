@@ -5,7 +5,7 @@
 // Never touched: AGENTS.md, CLAUDE.md, bot.json, SOUL.md, MEMORY.md, memory/, .claude/, .agents/,
 // .orca/ and Orca's bot-linked-skills folder. Nothing is ever deleted: the only removal is cleaning
 // up the half-copied temporary folder of a copy that failed. No network, no process, no code run.
-import { copyFile, lstat, stat, mkdir, readdir, realpath, rename, rm, open } from 'node:fs/promises'
+import { copyFile, lstat, stat, mkdir, readdir, readFile, realpath, rename, rm, open } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -13,6 +13,7 @@ import { randomUUID } from 'node:crypto'
 import { buildCreate } from './offer.mjs'
 import { writeWhole } from './write.mjs'
 import { BUILTIN_TEMPLATES } from './templates.mjs'
+import { closure, setListed } from '../bundled/add-skills.mjs'
 
 export const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 export const isName = (s) => typeof s === 'string' && NAME_RE.test(s) && !s.includes('..')
@@ -82,7 +83,10 @@ export async function readMeta(dir, fallback) {
 }
 
 // `listBots` is Orca's own `bot list` (id and name); `getHandler` is the bot you chose to receive create requests.
-export function createStore({ home = homedir(), examples = EXAMPLES, bundled = BUNDLED_SKILLS, listBots = async () => [], getHandler = async () => null } = {}) {
+export function createStore({ home = homedir(), examples = EXAMPLES, bundled = BUNDLED_SKILLS, listBots = async () => [], getHandler = async () => null, packs = null } = {}) {
+  // The skill packs as they are now, and what each shipped skill reads.
+  const json = async (name) => JSON.parse(await readFile(join(dirname(bundled), name), 'utf8').catch(() => '{}'))
+  const readPacks = packs ?? (async () => (await json('defaults.json')).packs ?? {})
   const botsRoot = join(home, '.orca', 'bots')
   const templatesRoot = join(home, '.orca', 'boatyard', 'templates')
   // Where templates were saved while the plugin was called Watchbuoy: still read, never written or moved.
@@ -167,8 +171,10 @@ export function createStore({ home = homedir(), examples = EXAMPLES, bundled = B
       for (const s of await listDir(dir, kind, true)) library.push({ id: `${kind}:${s.name}`, name: s.name, description: s.description, label: kind === 'user-claude' ? 'Your Claude skills' : 'Your agent skills' })
     }
     for (const s of await listDir(bundled, 'bundled', false)) library.push({ id: `bundled:${s.name}`, name: s.name, description: s.description, label: 'Bundled with Boatyard' })
-    const templates = await readTemplates(library)
-    return { bots: botRows, library, templates, builtin: BUILTIN_TEMPLATES, templatesDir: 'your local templates folder' }
+    const all = await readPacks()
+    const templates = await readTemplates(library, all)
+    const core = (all.core ?? []).map((n) => packRow(library, n))
+    return { bots: botRows, library, core, templates, builtin: BUILTIN_TEMPLATES, templatesDir: 'your local templates folder' }
   }
 
   // ---- templates ----
@@ -197,21 +203,31 @@ export function createStore({ home = homedir(), examples = EXAMPLES, bundled = B
       t.coding = j.coding === true
       t.builtin = typeof j.template === 'string' && BUILTIN_TEMPLATES.some((b) => b.id === j.template) ? j.template : ''
       t.skillNames = Array.isArray(j.skills) ? j.skills.filter(isName).slice(0, 40) : []
+      t.packs = Array.isArray(j.packs) ? j.packs.filter(isName).slice(0, 10) : []
+      t.when = typeof j.when === 'string' ? j.when.trim().slice(0, 200) : ''
       t.root = join(root, id)
       out.push(t)
     }
     return out
   }
 
-  async function readTemplates(library) {
+  /** A skill of a pack is always Boatyard's own copy. */
+  const packRow = (library, name) => {
+    const hit = library.find((l) => l.id === `bundled:${name}`)
+    return { name, id: hit?.id ?? null, description: hit?.description ?? '', label: hit ? 'Bundled with Boatyard' : 'Not found on this computer' }
+  }
+
+  async function readTemplates(library, all_ = {}) {
     const mine = await readTemplateFolder(templatesRoot, 'mine')
     const old = (await readTemplateFolder(oldTemplatesRoot, 'old')).filter((o) => !mine.some((m) => m.folder === o.folder))
     const all = [...(await readTemplateFolder(examples, 'example')), ...mine, ...old]
     const out = []
     for (const t of all) {
       const bundled = await subdirs(join(t.root, 'skills'))
-      const skills = []
-      for (const n of t.skillNames) {
+      // Every bot gets the core pack; a template adds its own packs and then its own skills.
+      const listed = [...new Set([...(all_.core ?? []), ...t.packs.flatMap((p) => all_[p] ?? [])])]
+      const skills = listed.map((n) => packRow(library, n))
+      for (const n of t.skillNames.filter((x) => !listed.includes(x))) {
         let id = null
         let description = ''
         let label = ''
@@ -337,7 +353,8 @@ export function createStore({ home = homedir(), examples = EXAMPLES, bundled = B
     return (await uses(dir, 0)) ? shared : null
   }
 
-  async function addOne(b, source) {
+  /** `listed` is false for a shipped skill that only comes along because another one reads it. */
+  async function addOne(b, source, listed = true) {
     const src = await resolveSource(source)
     const dest = join(b.skillsDir, src.name)
     if ((await is(dest, 'dir')) || (await is(dest, 'link'))) return { name: src.name, status: 'skipped', note: 'already on' }
@@ -346,7 +363,7 @@ export function createStore({ home = homedir(), examples = EXAMPLES, bundled = B
     let shared = await sharedFor(src.dir)
     if (shared && ((await is(join(b.skillsDir, SHARED), 'dir')) || (await is(join(b.skillsDir, SHARED), 'link')))) shared = null
     if (shared) await measure(shared)
-    return { name: src.name, status: 'ready', note: `${size.files} files, ${Math.ceil(size.bytes / 1024)} KB`, src, dest, shared }
+    return { name: src.name, status: 'ready', note: `${size.files} files, ${Math.ceil(size.bytes / 1024)} KB`, src, dest, shared, shipped: source.startsWith('bundled:'), listed }
   }
 
   /** Builds a confirmable plan; nothing is written. `exec` runs only after the panel confirms the token. */
@@ -359,11 +376,22 @@ export function createStore({ home = homedir(), examples = EXAMPLES, bundled = B
       const b = await botByFolder(input.bot)
       const rows = []
       for (const s of sources) rows.push(await addOne(b, s))
+      // What Boatyard's own skills read comes with them, hidden.
+      const asked = sources.filter((s) => typeof s === 'string' && s.startsWith('bundled:')).map((s) => s.slice(8))
+      const have = new Set(rows.map((r) => r.name))
+      const extra = []
+      for (const n of closure(asked, await json('needs.json'))) {
+        if (!have.has(n) && (await is(join(bundled, n), 'dir'))) extra.push(await addOne(b, `bundled:${n}`, false))
+      }
+      // One shared folder is enough for the lot.
+      rows.push(...extra)
       const todo = rows.filter((r) => r.status === 'ready')
       if (todo.length === 0) throw refuse('nothing', 'Nothing to add: ' + rows.map((r) => `${r.name} ${r.note}`).join('; ') + '.')
       const needsShared = todo.some((r) => r.shared)
+      const along = extra.filter((r) => r.status === 'ready').length
+      const named = rows.filter((r) => !extra.includes(r))
       return {
-        summary: [`Copy into ${b.name}’s skills folder:`, ...rows.map((r) => (r.status === 'ready' ? `  + ${r.name} (${r.note})` : `  = ${r.name}: ${r.note}, skipped`)), ...(needsShared ? [`  + ${SHARED} (pages these skills share; not a skill)`] : []), 'Copies only. Nothing in the original is changed.'],
+        summary: [`Copy into ${b.name}’s skills folder:`, ...named.map((r) => (r.status === 'ready' ? `  + ${r.name} (${r.note})` : `  = ${r.name}: ${r.note}, skipped`)), ...(along ? [`  + ${along} more that these read, kept hidden`] : []), ...(needsShared ? [`  + ${SHARED} (pages these skills share; not a skill)`] : []), 'Copies only. Nothing in the original is changed.'],
         exec: async () => {
           const done = []
           for (const r of todo) {
@@ -377,6 +405,7 @@ export function createStore({ home = homedir(), examples = EXAMPLES, bundled = B
                 await rename(tmp, sharedDest)
               }
               await copyTree(r.src.dir, tmp)
+              if (r.shipped) await setListed(tmp, r.listed)
               await rename(tmp, r.dest)
               done.push(r.name)
             } catch (e) {
@@ -414,7 +443,7 @@ export function createStore({ home = homedir(), examples = EXAMPLES, bundled = B
       const skills = Array.isArray(input.skillNames) ? input.skillNames.filter(isName).slice(0, 40) : []
       const dir = join(templatesRoot, id)
       if (await is(dir, 'dir')) throw refuse('exists', `You already have a template called ${id}; Boatyard will not overwrite it.`)
-      const json = { name: v.values.name, purpose: v.values.purpose, watches: v.values.watches, does: v.values.does, reports: v.values.reports, template: v.values.template, ...(input.form.coding === true ? { coding: true } : {}), skills }
+      const json = { name: v.values.name, purpose: v.values.purpose, watches: v.values.watches, does: v.values.does, reports: v.values.reports, template: v.values.template, ...(input.form.coding === true ? { coding: true } : {}), ...(typeof input.form.when === 'string' && input.form.when.trim() ? { when: input.form.when.trim().slice(0, 200) } : {}), skills }
       return {
         summary: [`Save your template “${v.values.name}”:`, `  a new file template.json in your local templates folder (${id}), with ${skills.length} skill name(s).`, 'It stays on this computer, outside Git.'],
         exec: async () => {
@@ -439,7 +468,13 @@ export function createStore({ home = homedir(), examples = EXAMPLES, bundled = B
       handler.name === 'Shipwright'
         ? `Read ~/.orca/boatyard/live/shipwright.md and follow it. I want a new bot, and this is my starting point. Check first whether something I already have is enough. If it is not, improve the design where needed and send the card:`
         : 'Please propose a new bot to me. Run exactly this command in this chat, changing nothing, then tell me to press Create bot on the card Orca shows:'
-    const text = `${ask}\n\n${v.command}\n\n${skills.length ? `Do not copy any skill files yourself: after the bot exists I add these skills in Boatyard (Bots tab, Skills): ${skills.join(', ')}.` : 'No skills are to be added.'}`
+    const onCard = v.skillsOnCard ? (extra?.skills ?? []) : []
+    const later = skills.filter((n) => !onCard.includes(n))
+    const notes = [
+      ...(onCard.length ? [`The card lists ${onCard.length} of Boatyard’s skills and the new bot adds them itself, so do not copy any.`] : []),
+      ...(later.length ? [`Do not copy any skill files yourself: after the bot exists I add these skills in Boatyard (Bots tab, Skills): ${later.join(', ')}.`] : [])
+    ]
+    const text = `${ask}\n\n${v.command}\n\n${notes.join(' ') || 'No skills are to be added.'}`
     return { handler: handler.name, text }
   }
 

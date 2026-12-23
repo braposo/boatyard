@@ -3,5 +3,7 @@
   "purpose": "Checks finished work in the real app, in any project, and saves the proof. It changes no code.",
   "does": "Tries the work as a person would and saves screenshots or output. Never: change code, or pass work it did not see run",
   "reports": "Says pass or fail first, then what it checked, what it did not and where the proof is",
-  "skills": ["blast-radius", "principle-prove-it-works"]
+  "packs": ["review"],
+  "when": "Use how, why and blast-radius when checking what a change does or could break",
+  "skills": []
 }

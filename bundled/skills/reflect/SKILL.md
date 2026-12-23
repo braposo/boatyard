@@ -1,7 +1,6 @@
 ---
 name: reflect
-description: Mine the active transcript for durable learnings and route each to a concrete edit on an existing skill. Use when the user says reflect.
-disable-model-invocation: true
+description: "Use only when the owner asks to reflect. Proposes skill edits and waits for approval."
 ---
 
 Before following this file, read [the runtime adapter](../_pstack/harness/runtime.md). Apply its mappings to host-specific tools, models and paths; retain the remaining workflow.
@@ -16,4 +15,4 @@ Keep a finding only if it will still hold in six months, would change what a fut
 
 Present Accepted (problem, proposal, skill), Rejected (reason) and Backlog, and wait for approval before editing any skill.
 
-Never edit a skill under `plugins/cache/`. Before approval, show its destination, `.claude/skills/<skill>/` or `~/.claude/skills/<skill>/`. After approval, copy the skill folder there and edit the copy. Never open a PR or push.
+Never edit a skill under `plugins/cache/`, under a project's `.claude/skills/` or under `~/.claude/skills/`. Your skills are in `skills/<skill>/` in your own bot folder, your home. Before approval, show that destination. After approval, edit the skill there, copying it there first if it lives elsewhere. Never open a PR or push.

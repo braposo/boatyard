@@ -35,7 +35,9 @@ export function buildOffer(form, extra = null) {
     if (!r.ok) return r
     v[field] = r.value
   }
-  const argv = ['bot', 'create', '--offer', '--name', v.name, '--purpose', v.purpose, '--does', `Never: ${v.never}`, '--reports', extra ? `Reports to ${v.audience.replace(/[.\s]+$/, '')}. ${RULES_LINE}` : `Reports to ${v.audience}`]
+  const add = skillsLine(extra?.skills, extra?.packs)
+  const does = add && andThen(`Never: ${v.never}`, add).length <= CARD.does ? andThen(`Never: ${v.never}`, add) : `Never: ${v.never}`
+  const argv = ['bot', 'create', '--offer', '--name', v.name, '--purpose', v.purpose, '--does', does, '--reports', extra ? `Reports to ${v.audience.replace(/[.\s]+$/, '')}. ${RULES_LINE}` : `Reports to ${v.audience}`]
   const s = extra?.suggestion
   if (s && SUGGESTED.test(s.agent ?? '') && SUGGESTED.test(s.model ?? '')) argv.push('--agent', s.agent, '--model', s.model, ...(s.effort && SUGGESTED.test(s.effort) ? ['--effort', s.effort] : []))
   const command = `orca ${argv.map(quote).join(' ')}`
@@ -52,12 +54,24 @@ const BUILTIN_ID = /^[a-z][a-z-]{0,39}$/
 const SUGGESTED = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,100}$/
 
 /** What Boatyard adds to every card it builds, so the bot carries the house rules from its first turn. */
-export const RULES_LINE = 'Follows the house rules in ~/.orca/boatyard/live/rules.md'
+export const RULES_LINE = 'Reads ~/.orca/boatyard/live/rules.md before starting any work, and follows it'
 export const PROOF_LINE = 'Proves coding work in the real app before calling it done'
 const andThen = (text, line) => (text ? `${text.replace(/[.\s]+$/, '')}. ${line}` : line)
 
-/** `extra` ({ suggestion?: { agent, model, effort } }) adds the house rules, the proof requirement for
- *  a bot that writes code, and a suggested agent, model and effort. Without it the form is used as it is. */
+// Orca's own limits on a card.
+const CARD = { does: 500, watches: 300 }
+const SKILL = /^[a-z0-9-]{1,64}$/
+/** The sentence that lists a new bot's skills and has it add them itself; accepting the card approves it. */
+export function skillsLine(names, packs = []) {
+  const list = (Array.isArray(names) ? names : []).filter((n) => SKILL.test(n))
+  const from = packs.filter((p) => SKILL.test(p))
+  return list.length ? `Add these skills once, before other work${from.length ? ` (${from.join(', ')})` : ''}: ~/.orca/boatyard/live/add-skills ${list.join(' ')}` : ''
+}
+
+/** `extra` ({ suggestion?: { agent, model, effort }, skills?, packs?, when? }) adds the house rules, the
+ *  proof requirement for a bot that writes code, a suggested agent, model and effort, and the skills the
+ *  new bot adds for itself with the line saying when to use them. `skillsOnCard` says whether they fit.
+ *  Without it the form is used as it is. */
 export function buildCreate(form, builtinIds = null, extra = null) {
   if (!form || typeof form !== 'object') return refuse('name', 'empty', 'Fill in the form first.')
   const values = {}
@@ -82,12 +96,27 @@ export function buildCreate(form, builtinIds = null, extra = null) {
   if (t === undefined || t === null || t === '') values.template = ''
   else if (typeof t !== 'string' || !BUILTIN_ID.test(t) || (builtinIds && !builtinIds.includes(t))) return refuse('template', 'bad_template', 'That is not one of Orca’s built-in templates.')
   else values.template = t
-  let { does, reports } = values
+  let { watches, does, reports } = values
+  let skillsOnCard = false
   if (extra) {
     // A built-in template fills the fields left empty, so the proof line must not replace its job text.
     const proofInDoes = form.coding === true && (does || !values.template)
     if (proofInDoes) does = andThen(does, PROOF_LINE)
     reports = andThen(reports || (values.template ? 'Reports to you' : ''), form.coding === true && !proofInDoes ? `${PROOF_LINE}. ${RULES_LINE}` : RULES_LINE)
+    const add = skillsLine(extra.skills, extra.packs)
+    if (add) {
+      // As with the proof line, a built-in template's own text must not be replaced.
+      const when = typeof extra.when === 'string' ? extra.when.trim() : ''
+      const usable = when && when.length <= 200 && !when.startsWith('-') && !BAD_TEXT.test(when)
+      const all = usable ? `${when.replace(/[.\s]+$/, '')}. ${add}` : add
+      if ((does || !values.template) && andThen(does, all).length <= CARD.does) {
+        does = andThen(does, all)
+        skillsOnCard = true
+      } else if (!watches && !values.template && all.length <= CARD.watches) {
+        watches = all
+        skillsOnCard = true
+      }
+    }
   }
   const argv = ['bot', 'create', '--offer', '--name', values.name, '--purpose', values.purpose]
   const s = extra?.suggestion
@@ -96,9 +125,9 @@ export function buildCreate(form, builtinIds = null, extra = null) {
     if (s.effort && SUGGESTED.test(s.effort)) argv.push('--effort', s.effort)
   }
   if (values.template) argv.push('--template', values.template)
-  if (values.watches) argv.push('--watches', values.watches)
+  if (watches) argv.push('--watches', watches)
   if (does) argv.push('--does', does)
   if (reports) argv.push('--reports', reports)
   const command = `orca ${argv.map(quote).join(' ')}`
-  return { ok: true, values, argv, command }
+  return { ok: true, values, argv, command, skillsOnCard }
 }

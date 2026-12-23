@@ -13,7 +13,7 @@ Bots tab, Overview or Create bot.
 ## Driving it with panel.py and plugin shot
 
 - With no bot called Shipwright: the start box shows, with a `bot create --offer --name Shipwright` command.
-- `dev request local.watchbuoy create.build` with a made up form and `"coding": true`: the command names `live/rules.md`, the proof line, `--agent` and `--model`.
+- `dev request local.watchbuoy create.build` with a made up form and `"coding": true`: the command names `live/rules.md`, the proof line, `--agent` and `--model`, and with `skills` in the form, the `live/add-skills` command listing them by name.
 - Never send a card to check it. Accepting one is the owner's step.
 - Changes anything: no.
 

@@ -1,7 +1,6 @@
 ---
 name: poteto-mode
-description: poteto's agent style for concise, detailed responses, deliberate subagents, unslopped prose, simple code, and verified work. Use for poteto, /poteto-mode, or requests to work in this style.
-disable-model-invocation: true
+description: "Use when starting real code work: build, fix, refactor. Not for questions or mock-ups."
 icon: crown
 color: yellow
 allowed-tools: Read

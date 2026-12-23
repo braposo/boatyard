@@ -5,7 +5,7 @@
 // Nothing else is written, and no account data is ever stored.
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { chmod, mkdir, readFile, rm } from 'node:fs/promises'
+import { chmod, mkdir, readFile, readdir, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -13,7 +13,8 @@ import { TYPES, effective, isRoute, parseModel, pick, readSettings, renderRules,
 import { writeWhole } from './write.mjs'
 
 export const BUNDLED = fileURLToPath(new URL('../bundled', import.meta.url))
-const COPIED = ['defaults.json', 'pick.mjs', 'shipwright.md', 'checkup.md']
+const COPIED = ['defaults.json', 'pick.mjs', 'add-skills.mjs', 'shipwright.md', 'checkup.md']
+export const PACK_LABELS = { core: 'Core, every bot', coding: 'Coding', design: 'Design', review: 'Review', research: 'Research and writing', coordination: 'Coordination' }
 const NAME_RE = /^[A-Za-z0-9._:/-]{1,100}$/
 const refuse = (userMessage) => Object.assign(new Error('refused'), { code: 'refused', userMessage })
 const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i])
@@ -54,6 +55,11 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, execPath =
   const shipped = () => json(join(bundled, 'defaults.json'))
   const settings = () => readSettings(settingsFile)
   const read = async () => effective(await shipped(), settings().value)
+  /** Every skill Boatyard ships that a pack may name. */
+  const skillNames = async () => {
+    const rows = await readdir(join(bundled, 'skills'), { withFileTypes: true }).catch(() => [])
+    return rows.filter((r) => r.isDirectory() && !r.name.startsWith('_')).map((r) => r.name).sort()
+  }
 
   async function put(path, text, mode) {
     let old = null
@@ -66,12 +72,31 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, execPath =
     return true
   }
 
+  async function copyFiles(from, to) {
+    await mkdir(to, { recursive: true })
+    for (const e of await readdir(from, { withFileTypes: true })) {
+      if (e.isDirectory()) await copyFiles(join(from, e.name), join(to, e.name))
+      else if (e.isFile()) await put(join(to, e.name), await readFile(join(from, e.name), 'utf8'))
+    }
+  }
+
+  /** The skills a new bot adds for itself, with what each one reads, and the packs Shipwright offers. */
+  async function writeSkills(eff) {
+    const names = await skillNames()
+    if (!names.length) return
+    await copyFiles(join(bundled, 'skills'), join(live, 'skills'))
+    const needs = JSON.parse(await readFile(join(bundled, 'needs.json'), 'utf8'))
+    await put(join(live, 'skills.json'), JSON.stringify({ names, needs }, null, 2) + '\n')
+    const rows = Object.entries(eff.packs).map(([id, list]) => `- ${id} (${PACK_LABELS[id] ?? id}): ${list.filter((n) => names.includes(n)).join(' ') || 'nothing'}`)
+    await put(join(live, 'packs.md'), `# Skill packs\n\nWritten by Boatyard. Change them in Boatyard, Bots, Defaults.\n\n${rows.join('\n')}\n`)
+  }
+
   /** The commands a bot runs. Orca's own program runs the picker, so nothing else needs installing.
    *  On Windows there is no batch file: cmd.exe would read a model name such as `a&b` as a command. */
-  const shLauncher = (program) => `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec '${program.replaceAll("'", "'\\''")}' "$(dirname "$0")/pick.mjs" "$@"\n`
-  function commands(program) {
-    if (!program) return '# The picker cannot run here: apply the order by hand, as below.'
-    const sh = '~/.orca/boatyard/live/pick <type>'
+  const shLauncher = (program, script) => `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec '${program.replaceAll("'", "'\\''")}' "$(dirname "$0")/${script}" "$@"\n`
+  function commands(program, name, args, missing) {
+    if (!program) return missing
+    const sh = `~/.orca/boatyard/live/${name} ${args}`
     if (process.platform !== 'win32') return sh
     // PowerShell starts Orca's program itself; the pipe makes it wait. Single quotes, curly ones too, are doubled.
     const ps = program.replace(/['\u2018\u2019\u201a\u201b]/g, '$&$&')
@@ -80,9 +105,9 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, execPath =
     return [
       sh,
       '# PowerShell:',
-      `$env:ELECTRON_RUN_AS_NODE=1; & '${ps}' "$HOME\\.orca\\boatyard\\live\\pick.mjs" <type> | Write-Output; $env:ELECTRON_RUN_AS_NODE=$null`,
+      `$env:ELECTRON_RUN_AS_NODE=1; & '${ps}' "$HOME\\.orca\\boatyard\\live\\${name}.mjs" ${args} | Write-Output; $env:ELECTRON_RUN_AS_NODE=$null`,
       '# cmd:',
-      `set "ELECTRON_RUN_AS_NODE=1" && "${forCmd}" "%USERPROFILE%\\.orca\\boatyard\\live\\pick.mjs" <type>`
+      `set "ELECTRON_RUN_AS_NODE=1" && "${forCmd}" "%USERPROFILE%\\.orca\\boatyard\\live\\${name}.mjs" ${args}`
     ].join('\n')
   }
 
@@ -92,13 +117,20 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, execPath =
     await mkdir(live, { recursive: true })
     for (const f of COPIED) await put(join(live, f), await readFile(join(bundled, f), 'utf8'))
     const program = await (chosen ??= scriptProgram(execPath, probe))
-    if (program) await put(join(live, 'pick'), shLauncher(program), 0o755)
-    else await rm(join(live, 'pick'), { force: true })
+    for (const name of ['pick', 'add-skills']) {
+      if (program) await put(join(live, name), shLauncher(program, `${name}.mjs`), 0o755)
+      else await rm(join(live, name), { force: true })
+    }
     await rm(join(live, 'pick.cmd'), { force: true })
     const mine = settings()
     // With a broken settings file the rules last written stay: they still name your private bots.
     const rules = join(live, 'rules.md')
-    if (!mine.broken || !(await readFile(rules, 'utf8').catch(() => null))) await put(rules, renderRules(effective(await shipped(), mine.value), commands(program)))
+    const eff = effective(await shipped(), mine.value)
+    if (!mine.broken || !(await readFile(rules, 'utf8').catch(() => null))) {
+      const picker = commands(program, 'pick', '<type>', '# The picker cannot run here: apply the order by hand, as below.')
+      await put(rules, renderRules(eff, picker, commands(program, 'add-skills', '<names>', '# It cannot run here: ask the owner to use Add chosen skills.')))
+    }
+    await writeSkills(eff)
     return live
   }
 
@@ -131,6 +163,8 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, execPath =
     const eff = effective(d, mine.value)
     return {
       warning: mine.broken ? BROKEN : null,
+      packs: Object.entries(eff.packs).map(([id, list]) => ({ id, label: PACK_LABELS[id] ?? id, list, changed: !sameList(list, d.packs[id]) })),
+      skillNames: await skillNames(),
       rules: eff.rules.map((r) => ({ id: r.id, text: r.text, coding: r.coding === true, changed: r.changed, fallback: d.rules.find((x) => x.id === r.id).text })),
       routes: TYPES.map((t) => ({ type: t, list: eff.routes[t], changed: !sameList(eff.routes[t], d.routes[t]), ...standingOf(t, eff, models, usage, now) })),
       choices: choicesOf(d, models),
@@ -146,6 +180,7 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, execPath =
     const d = await shipped()
     if (settings().broken) throw refuse(BROKEN)
     const back = value === null
+    const known = key === 'pack' ? await skillNames() : []
     let what
     let text
     let apply // (settings as they are now) -> changes them in place
@@ -175,6 +210,13 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, execPath =
       if (!v.length || v.length > 16 || !v.every(isRoute)) throw refuse('Keep between 1 and 16 models in the list.')
       apply = (next) => inside(next, 'routes', id, v, sameList(v, d.routes[id]))
       text = v.join(', ')
+    } else if (key === 'pack') {
+      if (!Object.hasOwn(d.packs, id)) throw refuse('That skill pack does not exist.')
+      what = `the ${id} skill pack`
+      const v = back ? d.packs[id] : Array.isArray(value) ? [...new Set(value.map((x) => String(x)))] : null
+      if (!v || v.length > 30 || !v.every((x) => known.includes(x))) throw refuse('Choose skills from the list.')
+      apply = (next) => inside(next, 'packs', id, v, sameList(v, d.packs[id]))
+      text = v.join(', ') || '(empty)'
     } else if (key === 'waitMinutes') {
       what = 'how long to wait for a limit to reset'
       const v = back ? d.waitMinutes : Number(value)
@@ -219,5 +261,5 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, execPath =
     }
   }
 
-  return { publish, view, plan, read, paths: { root, live, settingsFile } }
+  return { publish, view, plan, read, skillNames, paths: { root, live, settingsFile } }
 }

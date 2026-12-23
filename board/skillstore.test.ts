@@ -7,6 +7,7 @@ import { createStore, isName } from './skillstore.mjs'
 import { createActivate } from '../worker.mjs'
 
 // Everything here is synthetic: a temp "home" with invented bots and skills.
+const CORE = ['in-your-own-words', 'principle-prove-it-works', 'unslop', 'reflect']
 const skill = (dir: string, name: string, desc = 'A made-up skill.') => {
   mkdirSync(join(dir, name), { recursive: true })
   writeFileSync(join(dir, name, 'SKILL.md'), `---\nname: ${name}\ndescription: ${desc}\n---\n\nBody.\n`)
@@ -69,7 +70,8 @@ test('reads bots from Orca’s own list, their homes by id, a library and templa
   assert.ok(all.library.some((l: any) => l.id === 'user-claude:user-skill' && l.description.startsWith('Description')))
   const t = all.templates[0]
   assert.equal(t.builtin, 'release')
-  assert.deepEqual(t.skills.map((s: any) => [s.name, !!s.id]), [['bundled', true], ['user-skill', true], ['missing', false]])
+  assert.deepEqual(all.core.map((s: any) => s.name), CORE)
+  assert.deepEqual(t.skills.map((s: any) => [s.name, !!s.id]), [...CORE.map((n) => [n, true]), ['bundled', true], ['user-skill', true], ['missing', false]])
   assert.ok(!JSON.stringify(all).includes(f.home), 'no paths leave the worker')
   f.done()
 })
@@ -195,7 +197,7 @@ test('a template saved under the old name is still listed and its skill can be a
   const all: any = await f.store.readAll()
   const found = all.templates.find((x: any) => x.name === 'Kept one')
   assert.equal(found.source, 'mine')
-  assert.ok((await f.store.resolveSource(found.skills[0].id)).dir.endsWith('kept-skill'))
+  assert.ok((await f.store.resolveSource(found.skills.find((s: any) => s.name === 'kept-skill').id)).dir.endsWith('kept-skill'))
   assert.ok(readFileSync(join(dir, 'template.json'), 'utf8').includes('Kept one'))
   f.done()
 })
@@ -270,19 +272,23 @@ test('Bug Fixer, Verifier and Gardener ship with their bundled skills, the defau
   const all: any = await store.readAll()
   const get = (name: string) => all.templates.find((t: any) => t.source === 'example' && t.name === name)
   for (const [name, coding, skills] of [
-    ['Bug Fixer', true, ['principle-fix-root-causes', 'tdd', 'create-verification-skill', 'principle-prove-it-works']],
-    ['Verifier', false, ['blast-radius', 'principle-prove-it-works']],
-    ['Gardener', true, ['principle-subtract-before-you-add', 'principle-laziness-protocol', 'principle-prove-it-works']]
+    ['Bug Fixer', true, [...CORE, 'poteto-mode', 'how', 'architect', 'blast-radius', 'create-verification-skill']],
+    ['Verifier', false, [...CORE, 'how', 'why', 'blast-radius']],
+    ['Gardener', true, [...CORE, 'poteto-mode', 'how', 'architect', 'blast-radius', 'create-verification-skill']]
   ] as const) {
     const t = get(name)
     assert.ok(t, name)
     assert.equal(!!t.coding, coding, name)
     assert.equal(t.watches, '', 'no schedule and nothing watched')
     assert.deepEqual(t.skills.map((s: any) => [s.name, s.id]), skills.map((s) => [s, `bundled:${s}`]), name)
-    const built = buildCreate({ ...t, template: '', coding }, [], { suggestion: null })
+    const names = t.skills.map((s: any) => s.name)
+    const built = buildCreate({ ...t, template: '', coding }, [], { suggestion: null, skills: names, packs: ['core', ...t.packs], when: t.when })
     assert.ok(built.ok, `${name}: ${(built as any).message}`)
+    assert.equal((built as any).skillsOnCard, true, name)
     const arg = (flag: string) => (built as any).argv[(built as any).argv.indexOf(flag) + 1]
     assert.equal(arg('--does').includes(PROOF_LINE), coding, name)
+    assert.ok(arg('--does').length <= 500, `${name}: ${arg('--does').length}`)
+    assert.ok(arg('--does').includes(t.when) && arg('--does').endsWith(`add-skills ${names.join(' ')}`), name)
     assert.ok(arg('--reports').endsWith(RULES_LINE), name)
   }
   rmSync(home, { recursive: true, force: true })

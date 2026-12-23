@@ -20,3 +20,10 @@
 - Model roles, in poteto-mode, arena, swarm, setup-pstack and the harness adapters, point at the Boatyard model picker (`_pstack/models.md`) instead of fixed models.
 - The adapter tells every skill to read and follow the Boatyard house rules.
 - Install, update and formal verification sections that need files left out were removed.
+- Skills in Boatyard's core and role packs are shown to the model: `disable-model-invocation` was removed and their descriptions now say when to use them. Every other skill stays hidden.
+- `poteto-mode/agents/openai.yaml` allows implicit use, so Codex shows it.
+- `reflect` edits skills in the bot's own `skills/` folder, not `.claude/skills`.
+
+## Not from pstack
+
+`../frontend-design` is Anthropic's frontend-design skill, Apache License 2.0 (see `../frontend-design/LICENSE.txt`). Only its description was changed.

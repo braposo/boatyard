@@ -503,13 +503,24 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
         return null
       }
     }
-    const extraFor = async (coding) => ({ suggestion: await suggest(coding ? 'complex' : 'normal') })
+    // Only skills Boatyard ships can go on a card, since only those can the new bot add for itself.
+    const extraFor = async (coding, form) => {
+      const shipped = await own.skillNames()
+      return {
+        suggestion: await suggest(coding ? 'complex' : 'normal'),
+        skills: (Array.isArray(form?.skills) ? form.skills : []).filter((n) => shipped.includes(n)),
+        packs: Array.isArray(form?.packs) ? form.packs.map(String) : [],
+        when: typeof form?.when === 'string' ? form.when : ''
+      }
+    }
 
     // Design a bot: checks the form and returns the exact `orca bot create --offer` command. It runs
     // nothing; `bot create --offer` works only from a bot's chat, so you give the text to a bot.
     orca.panels.handle('offer.build', async (input) => {
       const first = buildOffer(input)
-      return first.ok ? buildOffer(input, await extraFor(false)) : first
+      if (!first.ok) return first
+      const core = (await own.read()).packs?.core ?? []
+      return buildOffer(input, await extraFor(false, { skills: core, packs: ['core'] }))
     })
 
     // Create from a template: the same pure check, returning the exact command. Runs nothing.
@@ -517,7 +528,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       const ids = BUILTIN_TEMPLATES.map((t) => t.id)
       const first = buildCreate(input, ids)
       if (!first.ok) return first
-      return { ok: true, command: buildCreate(input, ids, await extraFor(input.coding === true)).command }
+      return { ok: true, command: buildCreate(input, ids, await extraFor(input.coding === true, input)).command }
     })
 
     // Skills, templates and the handler bot: one read for the whole Bots tab.
@@ -540,7 +551,8 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
         purpose: 'Designs new bots and helps me decide whether I need one',
         does: 'Before any request, reads ~/.orca/boatyard/live/shipwright.md and follows it'
       }
-      const r = buildCreate(form, null, { suggestion: await suggest('complex') })
+      const core = (await own.read()).packs?.core ?? []
+      const r = buildCreate(form, null, { suggestion: await suggest('complex'), skills: core, packs: ['core'] })
       return { hasBot, text: `Please propose a new bot to me. Run exactly this command in this chat, changing nothing, then tell me to press Create bot on the card Orca shows:\n\n${r.command}` }
     }
 
@@ -557,7 +569,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
 
     orca.panels.handle('handoff.build', async (input) => {
       try {
-        return { ok: true, ...(await store.handoff(input, await extraFor(input?.form?.coding === true))) }
+        return { ok: true, ...(await store.handoff(input, await extraFor(input?.form?.coding === true, input?.form))) }
       } catch (e) {
         return fail('handoff.build', e)
       }

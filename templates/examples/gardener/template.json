@@ -4,5 +4,7 @@
   "purpose": "Does small upkeep in any project when you ask: stale docs, dead code and failing checks.",
   "does": "Makes one small change at a time and checks nothing else broke. Never: start unasked, run on a schedule or bundle changes",
   "reports": "Says what it changed, how it checked and what else it noticed",
-  "skills": ["principle-subtract-before-you-add", "principle-laziness-protocol", "principle-prove-it-works"]
+  "packs": ["coding"],
+  "when": "Use poteto-mode when starting to change code, not when only looking",
+  "skills": []
 }
