@@ -97,12 +97,15 @@ function card(item, onOpen) {
   return c
 }
 
+/** A done item no worker reported completing. Cancelled items are never marked. */
+const noProofMark = (item) => (item.proof === false ? el('span', 'noproof', 'No proof') : null)
+
 /** Finished work is quieter: no status (the lane says it), only a cancelled mark. */
 function doneCard(item, onOpen) {
   const c = el('article', 'card card-done')
   c.setAttribute('aria-label', `Item ${item.number}, ${item.outcome}`)
   const cancelled = item.outcome.toLowerCase() === 'cancelled'
-  c.append(openTitle(item, onOpen), metaLine([botTag(item.bot), cancelled ? text('badge', item.outcome) : null, text('origin', finishedAt(item.closedAt)), el('span', 'id', `#${item.number}`)]))
+  c.append(openTitle(item, onOpen), metaLine([botTag(item.bot), cancelled ? text('badge', item.outcome) : null, noProofMark(item), text('origin', finishedAt(item.closedAt)), el('span', 'id', `#${item.number}`)]))
   return c
 }
 
@@ -224,7 +227,11 @@ function archiveView(items, onOpen, now) {
       title.title = it.title
       const sub = el('span', 'archive-sub')
       const cancelled = it.outcome.toLowerCase() === 'cancelled'
-      sub.append(botTag(it.bot), el('span', cancelled ? 'badge' : 'outcome-quiet', it.outcome))
+      const outcome = el('span', 'archive-outcome')
+      const mark = noProofMark(it)
+      outcome.append(el('span', cancelled ? 'badge' : 'outcome-quiet', it.outcome))
+      if (mark) outcome.append(mark)
+      sub.append(botTag(it.bot), outcome)
       row.append(el('span', 'id', `#${it.number}`), title, sub, el('span', 'archive-date', clock(it.closedAt)))
       li.append(row)
       list.append(li)
@@ -389,6 +396,46 @@ const chip = (text, aria, run) => {
   return b
 }
 
+const PROOF_KINDS = {
+  report: 'Worker report',
+  failed: 'Reported failure · not proof',
+  unfinished: 'Stopped before finishing · not proof'
+}
+const silentLabel = (state) => (state === 'completed' ? 'Finished without a report · not proof' : 'Stopped without reporting · not proof')
+
+/** What each finished worker said, and what is attached. Plain text with the page's link rules.
+ *  Boatyard does not check any of it, so nothing here is called verified. */
+function proofView(d, ctx) {
+  const reports = d.reports ?? []
+  const attached = d.attached ?? []
+  const done = d.statusLabel === 'Done'
+  if (!done && !reports.length && !attached.length) return null
+  const box = el('div', 'proof')
+  if (done && !reports.some((r) => r.kind === 'report')) box.append(el('p', 'proof-none', 'No proof: no worker reported completing this.'))
+  if (reports.length) box.append(el('p', 'proof-note', 'What the workers said. Boatyard has not checked it.'))
+  const list = el('ul', 'detail-list')
+  for (const r of reports) {
+    const ok = r.kind === 'report'
+    const li = el('li', ok ? 'proof-entry' : 'proof-entry proof-bad')
+    const who = [r.title || 'Worker', r.agent, (d.workers.find((w) => w.ref === r.ref) || {}).model].filter(Boolean).join(' · ')
+    li.append(el('span', 'proof-kind', r.kind === 'silent' ? silentLabel(r.state) : PROOF_KINDS[r.kind]))
+    const head = el('p', 'meta-line')
+    head.append(el('span', 'origin', who))
+    if (r.at) head.append(el('time', 'origin', finishedAt(r.at)))
+    li.append(head)
+    if (r.subject) li.append(el('p', 'proof-subject', r.subject))
+    if (r.body) li.append(prose(r.body, ctx, { cls: 'prose-tight' }))
+    list.append(li)
+  }
+  if (reports.length) box.append(list)
+  if (attached.length) {
+    const names = el('ul', 'proof-files')
+    for (const n of attached) names.append(el('li', 'proof-file', n))
+    box.append(el('p', 'proof-note', 'Attached to this item. Boatyard lists names only; open them on the item in Orca.'), names)
+  }
+  return box
+}
+
 /** One item's real fields, as read on demand. A field Orca did not give is not shown. */
 function detailView(d, { openExternal, onNote, onShow, findItem, openItem }) {
   const now = Date.now()
@@ -478,6 +525,8 @@ function detailView(d, { openExternal, onNote, onShow, findItem, openItem }) {
     block(facts, 'Links', chips)
   }
   if (d.description) block(facts, 'Description', prose(d.description, ctx))
+  const proof = proofView(d, ctx)
+  if (proof) block(main, 'Proof', proof)
   if (d.events.length) {
     const hint = d.eventsTotal > d.events.length ? `newest ${d.events.length} of ${d.eventsTotal}` : String(d.eventsTotal)
     const s = el('section', 'detail-block')

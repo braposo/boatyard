@@ -301,3 +301,73 @@ test('usage shows a trend per provider: an estimate when the readings support it
   assert.ok(sparks.length === 1 && sparks.every((s) => /used/.test(s.attrs['aria-label'])))
   await worker.deactivate()
 })
+
+// ---- Proof on finished items ----
+const reportLink = (ref: string, state: string, report: any) => ({ kind: 'dispatch', ref, state, agent: 'claude', title: `Synthetic task ${ref}`, startedAt: 1797800000000, settledAt: 1797800100000, report, reason: null, pr: null, latest: null })
+const proofCli = (links: any[], status = 'done') => async (args: string[]) => {
+  const k = args.join(' ')
+  if (k.startsWith('bot item show ')) {
+    const a: any = showAnswer(args[3])
+    Object.assign(a.result.item, { status, links, closedAt: ago(1) })
+    return JSON.stringify(a)
+  }
+  if (k.includes('--status done,canceled')) {
+    const page = JSON.parse(await cli(args))
+    for (const it of page.result.items) if (it.uid === 'u5') it.links = links
+    return JSON.stringify(page)
+  }
+  return cli(args)
+}
+const openFinished = async (links: any[], uid = 'u5') => {
+  const run = proofCli(links)
+  const worker = await mountWorker({ default: createActivate({ read: () => readBoard(run), readOne: (id: string) => readItem(id, run) }) }, { host: mockHost({}) })
+  const root = new Node_('div')
+  mount(root as any, (n: string, i: any) => worker.request(n, i))
+  await settle()
+  const lane = root.find((n) => n.id === 'lane-done')!
+  const cards = all(lane, (n) => n.tag === 'article')
+  const card = cards.find((c) => c.textContent.includes('Synthetic title 5'))!
+  const marks = { done: card.textContent.includes('No proof'), cancelled: cards.find((c) => c.textContent.includes('Synthetic title 6'))!.textContent.includes('No proof') }
+  card.find((n) => n.tag === 'button' && n.textContent === 'Synthetic title 5')!.click()
+  await settle()
+  return { root, marks, detail: root.find((n) => n.tag === 'article' && n.className === 'detail')!, worker }
+}
+
+test('a finished item shows what the worker reported, as text, with Show more and the same link rules', async () => {
+  const body = 'Checked the invented flow. <img src=x onerror=alert(1)> [bad](http://evil.example/x) https://github.com/org/repo\n'.repeat(6)
+  const { marks, detail, root } = await openFinished([reportLink('ctx_1', 'completed', { subject: 'Synthetic subject', body })])
+  assert.deepEqual(marks, { done: false, cancelled: false })
+  const proof = detail.find((n) => n.className === 'proof')!
+  const text = proof.textContent
+  for (const t of ['Worker report', 'Synthetic task ctx_1', 'claude', 'Synthetic subject', 'Checked the invented flow.', 'Boatyard has not checked it.', 'Show more', '<img src=x onerror=alert(1)>']) assert.ok(text.includes(t), t)
+  assert.ok(!/verified/i.test(text) && !text.includes('No proof'))
+  assert.equal(proof.find((n) => n.tag === 'img' || n.tag === 'a'), null)
+  assert.ok(all(proof, (n) => n.className === 'inline-link').every((b) => b.textContent.startsWith('github.com/')), 'only GitHub links are live')
+  assert.ok(root)
+})
+
+test('with no report it says there is no proof, and a failure or a silent stop never looks like proof', async () => {
+  const none = await openFinished([])
+  assert.deepEqual(none.marks, { done: true, cancelled: false })
+  assert.ok(none.detail.textContent.includes('No proof: no worker reported completing this.'))
+  const bad = await openFinished([reportLink('ctx_2', 'failed', { subject: 'It broke', body: 'Synthetic failure' }), reportLink('ctx_3', 'stopped', null)])
+  assert.equal(bad.marks.done, true)
+  const proof = bad.detail.find((n) => n.className === 'proof')!
+  for (const t of ['No proof: no worker reported', 'Reported failure · not proof', 'It broke', 'Stopped without reporting · not proof']) assert.ok(proof.textContent.includes(t), t)
+  assert.ok(!proof.textContent.includes('Worker report'))
+  assert.equal(all(proof, (n) => n.className === 'proof-entry').length, 0, 'no entry is styled as proof')
+  assert.equal(all(proof, (n) => n.className === 'proof-entry proof-bad').length, 2)
+})
+
+test('the Archive marks a done item without proof and leaves a cancelled one alone, with no extra reads', async () => {
+  const calls: string[] = []
+  const run = async (args: string[]) => (calls.push(args.join(' ')), cli(args))
+  const worker = await mountWorker({ default: createActivate({ read: () => readBoard(run) }) }, { host: mockHost({}) })
+  const root = new Node_('div')
+  mount(root as any, () => worker.request('board.read'))
+  await settle()
+  switchOf(root, 'Archive').click()
+  const rows = all(root, (n) => n.className === 'archive-item')
+  assert.ok(rows.length >= 2 && rows.every((r) => r.textContent.includes('No proof')), 'done items with no links')
+  assert.ok(!calls.some((c) => c.startsWith('bot item show')), 'the marks come from the list already read')
+})

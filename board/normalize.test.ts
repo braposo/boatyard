@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { applyWorkerInfo, isCursor, normalizeBots, normalizeFinished, normalizeItem, normalizePages, normalizeUsage, normalizeWorkList, normalizeWorkerInfo } from './normalize.mjs'
+import { applyWorkerInfo, normalizeDetail, isCursor, normalizeBots, normalizeFinished, normalizeItem, normalizePages, normalizeUsage, normalizeWorkList, normalizeWorkerInfo } from './normalize.mjs'
 
 // Synthetic only. Shapes mirror the CLI envelopes; every value is invented.
 const BOT = { id: 'bot-1', name: 'Example Bot' }
@@ -144,7 +144,7 @@ test('usage lists every ok provider with a real percentage and keeps no account 
 const done = (over = {}) => ({ uid: 'f1', number: 5, title: 'Finished', status: 'done', closedAt: 1700000000000, description: 'SECRET', closeNote: 'SECRET', links: [], ...over })
 
 test('finished items keep Orca\'s closedAt, mark cancelled, and never guess a missing time', () => {
-  assert.deepEqual(normalizeFinished(done(), BOT.name), { id: 'f1', number: 5, bot: 'Example Bot', title: 'Finished', outcome: 'Done', closedAt: 1700000000000 })
+  assert.deepEqual(normalizeFinished(done(), BOT.name), { id: 'f1', number: 5, bot: 'Example Bot', title: 'Finished', outcome: 'Done', closedAt: 1700000000000, proof: false })
   assert.equal(normalizeFinished(done({ status: 'canceled' }), BOT.name).outcome, 'Cancelled')
   assert.equal(normalizeFinished(done({ closedAt: null }), BOT.name).closedAt, null)
   assert.equal(normalizeFinished(done({ closedAt: 'x' }), BOT.name).closedAt, null)
@@ -216,4 +216,39 @@ test('normalizeDetail names bots from the item, reads the wait note and question
   const q = normalizeDetail({ ok: true, result: { item: { ...base, status: 'needs_you', question: { text: 'Merge now?', options: [{ label: 'Yes', detail: 'ship it' }, 'Wait'] }, wait: { text: 'ignored', at: 1 } }, events: [] } }, 'u1')
   assert.deepEqual(q.question, { text: 'Merge now?', options: [{ label: 'Yes', detail: 'ship it' }, { label: 'Wait', detail: null }] })
   assert.equal(q.waitNote, null)
+})
+
+// ---- Proof: only a completed worker's report counts, and only as what the worker said ----
+const dispatch = (ref: string, state: string, report: any, over = {}) => ({ kind: 'dispatch', ref, state, agent: 'claude', title: `Synthetic task ${ref}`, startedAt: 1700000000000, settledAt: 1700000100000, report, reason: null, pr: null, ...over })
+const said = { subject: 'Synthetic subject', body: 'Synthetic body line one\nline two' }
+
+test('a finished item says whether a worker reported completing it, and keeps none of the report', () => {
+  const proofOf = (links: any[], status = 'done') => normalizeFinished(done({ links, status }), BOT.name).proof
+  assert.equal(proofOf([dispatch('ctx_1', 'completed', said)]), true)
+  for (const links of [[], [dispatch('ctx_1', 'failed', said)], [dispatch('ctx_1', 'stopped', null)], [dispatch('ctx_1', 'missing', null)], [dispatch('ctx_1', 'completed', null)], [dispatch('ctx_1', 'completed', { subject: ' ', body: '' })], [dispatch('ctx_1', 'stopped', said)], [{ kind: 'pr', ref: 'o/r#1' }]]) assert.equal(proofOf(links), false, JSON.stringify(links))
+  assert.equal(proofOf([], 'canceled'), undefined, 'a cancelled item is not marked')
+  assert.ok(!JSON.stringify(normalizeFinished(done({ links: [dispatch('ctx_1', 'completed', said)] }), BOT.name)).includes('Synthetic body'), 'the board read carries no report text')
+})
+
+test('item detail carries each settled worker report and names what is attached, never a path', () => {
+  const links = [
+    dispatch('ctx_1', 'completed', said),
+    dispatch('ctx_2', 'failed', said),
+    dispatch('ctx_3', 'stopped', null),
+    dispatch('ctx_4', 'completed', null),
+    dispatch('ctx_5', 'working', null, { settledAt: null }),
+    dispatch('ctx_6', 'stopped', said),
+    { kind: 'file', ref: 'C:\\invented\\folder\\notes.pdf' }
+  ]
+  const events = [{ id: 'e1', kind: 'commented', actor: { kind: 'bot', botId: 'b1' }, at: 1700000200000, data: { text: 'See the shot', images: [{ path: '/invented/dir/shot-one.png', name: 'shot-one.png', bytes: 1 }], files: [{ path: '/invented/dir/run.log' }] } }]
+  const d = normalizeDetail({ ok: true, result: { item: { uid: 'f1', number: 5, title: 'Finished', status: 'done', links }, events } }, 'f1')
+  assert.deepEqual(d.reports.map((r: any) => [r.ref, r.kind]), [['ctx_1', 'report'], ['ctx_2', 'failed'], ['ctx_3', 'silent'], ['ctx_4', 'silent'], ['ctx_6', 'unfinished']])
+  assert.deepEqual(d.reports[0], { ref: 'ctx_1', kind: 'report', state: 'completed', title: 'Synthetic task ctx_1', agent: 'claude', at: 1700000100000, subject: 'Synthetic subject', body: 'Synthetic body line one\nline two' })
+  assert.deepEqual(d.attached, ['notes.pdf', 'shot-one.png', 'run.log'])
+  assert.ok(!JSON.stringify(d).includes('invented'), 'no local path leaves the worker')
+})
+
+test('a very long report body is bounded', () => {
+  const d = normalizeDetail({ ok: true, result: { item: { uid: 'f1', number: 5, title: 'T', status: 'done', links: [dispatch('ctx_1', 'completed', { subject: 's', body: 'x'.repeat(50000) })] } } }, 'f1')
+  assert.ok(d.reports[0].body.length <= 20001 && d.reports[0].body.endsWith('…'))
 })

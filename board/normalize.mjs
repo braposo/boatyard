@@ -1,6 +1,7 @@
 // Pure, strict allowlist over the read-only CLI answers. Nothing outside the fields read here
-// ever leaves this module: descriptions, done-means, comments, question text and options, close
-// notes, link titles, reports, chat titles, emails and full paths are never read or kept.
+// ever leaves this module. The board read keeps no description, comment, question, note, link title
+// or report text: of a report it keeps only that one exists. One item's detail, read on demand, also
+// carries bounded text, worker reports included. Chat titles, emails and full paths are never kept.
 
 export const MAX_PAGES = 10
 export const MAX_BOTS = 20
@@ -81,7 +82,22 @@ export function normalizeFinished(raw, botName) {
   if (!id || number === null || typeof raw.title !== 'string') return null
   const closedAt = Number.isFinite(raw.closedAt) && raw.closedAt > 0 ? raw.closedAt : null
   const outcome = Object.hasOwn(CLOSED, raw.status) ? raw.status : null
-  return { id, number, bot: botName, title: raw.title, outcome: outcome && CLOSED[outcome], closedAt: outcome ? closedAt : null }
+  const item = { id, number, bot: botName, title: raw.title, outcome: outcome && CLOSED[outcome], closedAt: outcome ? closedAt : null }
+  // A cancelled item is not marked either way.
+  if (outcome === 'done') item.proof = (Array.isArray(raw.links) ? raw.links : []).some((l) => l && reportKind(l) === 'report')
+  return item
+}
+
+const filled = (v) => typeof v === 'string' && v.trim() !== ''
+const RUNNING = new Set(['working', 'blocked', 'waiting'])
+/** What a linked worker left behind, from Orca's own state: only a completed worker's report is
+ *  `report`. A failed or unfinished one is named as such, and a worker that ended with nothing is
+ *  `silent`. Null for links that are not a finished worker. */
+function reportKind(l) {
+  if (l.kind !== 'dispatch' || RUNNING.has(l.state)) return null
+  const text = l.report && typeof l.report === 'object' && (filled(l.report.subject) || filled(l.report.body))
+  if (!text) return 'silent'
+  return l.state === 'completed' ? 'report' : l.state === 'failed' ? 'failed' : 'unfinished'
 }
 
 /** Counts of open work the CLI itself reports: every status except the closed ones. */
@@ -232,6 +248,8 @@ export function normalizeUsage(page) {
 // ---- One item's detail (`orca bot item show <uid> --json`), read only when a card is opened ----
 export const MAX_EVENTS = 40
 const TEXT_MAX = 1500
+const REPORT_MAX = 20000
+const MAX_ATTACHED = 30
 const PR_URL_RE = /^https:\/\/github\.com\/[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}\/pull\/[0-9]{1,8}$/
 const LINK_URL_RE = /^https:\/\/[A-Za-z0-9][A-Za-z0-9.-]{0,120}(:[0-9]{1,5})?(\/[^\s<>"'`\\]{0,300})?$/
 const ACTOR_RE = /^[a-z]{1,12}$/
@@ -322,6 +340,25 @@ function questionFrom(raw) {
   return { text, options }
 }
 
+/** One settled worker's report for the Proof section, or null. */
+function reportFrom(l) {
+  const kind = reportKind(l)
+  if (!kind) return null
+  const r = kind === 'silent' ? null : l.report
+  return { ref: str(l.ref, ID_RE), kind, state: str(l.state, /^[a-z]{1,20}$/), title: long(l.title, 120), agent: str(l.agent, AGENT_RE), at: time(l.settledAt), subject: r ? long(r.subject, 300) : null, body: r ? long(r.body, REPORT_MAX) : null }
+}
+
+/** Names of the images and files on an item: comment attachments and linked files. The name only,
+ *  never a path: Orca gives a plugin no way to show or open these. */
+function attachedNames(links, events) {
+  const found = [...links.filter((l) => l.kind === 'file').map((l) => l.name ?? l.ref)]
+  for (const e of events) {
+    for (const list of [e?.data?.images, e?.data?.files]) if (Array.isArray(list)) for (const a of list) found.push(typeof a === 'string' ? a : (a?.name ?? a?.path))
+  }
+  const names = found.map((v) => (typeof v === 'string' ? long(v.split(/[\\/]/).filter(Boolean).pop(), 120) : null)).filter(Boolean)
+  return [...new Set(names)].slice(0, MAX_ATTACHED)
+}
+
 /** The `item show` envelope -> what the detail view shows: only fields Orca really gives, text
  *  bounded, a bounded number of recent events newest first, only github.com pull request links.
  *  Throws a coded error if the answer is not for the item asked about. */
@@ -333,12 +370,15 @@ export function normalizeDetail(page, uid) {
   if (number === null || typeof raw.title !== 'string') throw fail('bad_output')
   const links = Array.isArray(raw.links) ? raw.links.filter((l) => l && typeof l === 'object') : []
   const workers = []
+  const reports = []
   const prs = []
   const urls = []
   const addPr = (p) => p && !prs.some((x) => x.url === p.url) && prs.push(p)
   for (const l of links) {
     if (l.kind === 'dispatch') {
       if (workers.length < 20) workers.push({ ...worker(l), title: long(l.title, 120), startedAt: time(l.startedAt) })
+      const report = reports.length < 20 ? reportFrom(l) : null
+      if (report) reports.push(report)
       addPr(prFrom(l.pr))
     } else if (l.kind === 'pr') addPr(prFrom(l.pr))
     else if (l.kind !== 'automation') {
@@ -370,6 +410,8 @@ export function normalizeDetail(page, uid) {
     waitNote: status === 'waiting' && wait ? { text: wait, at: time(raw.wait.at) } : null,
     question: status === 'needs_you' ? questionFrom(raw.question) : null,
     workers,
+    reports,
+    attached: attachedNames(links, Array.isArray(page.result.events) ? page.result.events : []),
     prs: prs.slice(0, 10),
     urls,
     events: all.slice(0, MAX_EVENTS),

@@ -85,6 +85,8 @@ body {
 .badge-action { background: var(--orca-primary, #222); color: var(--orca-primary-foreground, #fff); border-color: transparent; }
 .badge-quiet { background: var(--orca-muted, #f0f0f0); color: var(--wb-dim); }
 .outcome-quiet { display: none; }
+.archive-outcome { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
+.noproof { font-size: 11px; color: var(--wb-dim); border-bottom: 1px dashed var(--wb-line); }
 
 .workers { display: flex; flex-direction: column; gap: 2px; padding-top: 4px; border-top: 1px solid var(--wb-line); }
 .worker { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; font-size: 12px; min-width: 0; }
@@ -156,6 +158,15 @@ body {
 .detail-block > .section-head { margin: 0; padding-bottom: 4px; border-bottom: 1px solid var(--wb-line); font-size: 12px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--wb-dim); }
 .callout { padding: 10px 12px; border-left: 3px solid var(--orca-foreground, #1a1a1a); background: var(--orca-muted, #f5f5f5); border-radius: 0 6px 6px 0; }
 .callout > .section-head { border-bottom: 0; padding-bottom: 0; }
+.proof { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.proof-none { margin: 0; font-size: 14px; font-weight: 600; }
+.proof-note { margin: 0; font-size: 12px; color: var(--wb-dim); }
+.proof-entry { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 10px 12px; background: var(--orca-card, #fff); border: 1px solid var(--wb-line); border-radius: var(--wb-radius); }
+.proof-bad { background: transparent; border-style: dashed; }
+.proof-bad .prose { color: var(--wb-dim); }
+.proof-kind { font-size: 11px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--wb-dim); }
+.proof-subject { margin: 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.proof-files { margin: 0; padding-left: 18px; font-size: 13px; overflow-wrap: anywhere; }
 .prose { margin: 0; max-width: 70ch; font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .prose-tight { line-height: 1.5; }
 .prose-quiet { font-size: 13px; color: var(--wb-dim); }
