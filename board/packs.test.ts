@@ -184,10 +184,10 @@ test('what a card lists is what the new bot can add, and it fits Orca’s limit'
   for (const n of names) assert.ok(r.added.includes(n), n)
   w.done()
 
-  // Too long for the card: it says so and the Add chosen skills button stays the way.
+  // Too many names for the card: the card names a list file instead, so nothing is left off.
   const long: any = buildCreate({ name: 'Maker', purpose: 'Makes invented things.', does: 'x'.repeat(200), coding: true }, [], { skills: shippedNames.slice(0, 40), when })
-  assert.equal(long.skillsOnCard, false)
-  assert.ok(!long.command.includes('add-skills'))
+  assert.equal(long.skillsOnCard, true)
+  assert.match(long.command, /add-skills list-[0-9a-f]{16}/)
   // A built-in template's own text is never replaced.
   const builtin: any = buildCreate({ name: 'Maker', purpose: 'Makes invented things.', template: 'release' }, ['release'], { skills: CORE })
   assert.ok(!builtin.command.includes('add-skills') && !builtin.skillsOnCard)
@@ -309,7 +309,7 @@ test('only the command line a card writes lets skills be added', async () => {
   const skills = { skills: ['unslop'], packs: ['core', 'coding'] }
   const forms = [
     card((buildCreate({ name: 'Maker', purpose: 'Makes things.' }, [], skills) as any).argv, '--does'),
-    card((buildCreate({ name: 'Maker', purpose: 'Makes things.', does: 'x'.repeat(200), coding: true }, [], { ...skills, when: 'y'.repeat(150) }) as any).argv, '--watches'),
+    card((buildCreate({ name: 'Maker', purpose: 'Makes things.', does: 'x'.repeat(200), coding: true }, [], { ...skills, when: 'y'.repeat(150) }) as any).argv, '--does'),
     card((buildOffer({ name: 'Maker', purpose: 'Makes things.', audience: 'me', never: 'publish' }, skills) as any).argv, '--does'),
     skillsLine(['unslop'])
   ]

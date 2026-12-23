@@ -494,7 +494,7 @@ export function createStore({ home = homedir(), examples = EXAMPLES, bundled = B
       ...(later.length ? [`Do not copy any skill files yourself: after the bot exists I add these skills in Boatyard (Bots tab, Skills): ${later.join(', ')}.`] : [])
     ]
     const text = `${ask}\n\n${v.command}\n\n${notes.join(' ') || 'No skills are to be added.'}`
-    return { handler: handler.name, text }
+    return { handler: handler.name, text, files: v.files }
   }
 
   return { bots, readAll, plan, handoff, resolveSource, measure, paths: { botsRoot, templatesRoot } }
