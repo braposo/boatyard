@@ -617,7 +617,9 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     })
     function fail(where, e) {
       const known = e && typeof e.userMessage === 'string'
-      orca.log(`${where} failed: ${e && typeof e.code === 'string' ? e.code : 'error'}`)
+      // A system error code says why a copy failed; its message, which holds paths, is never logged.
+      const why = e?.cause?.code
+      orca.log(`${where} failed: ${e && typeof e.code === 'string' ? e.code : 'error'}${typeof why === 'string' && /^[A-Z0-9_]{1,40}$/.test(why) ? ` (${why})` : ''}`)
       return { ok: false, message: known ? e.userMessage : e && e.code && FAIL[e.code] ? FAIL[e.code] : 'That did not work.' }
     }
 

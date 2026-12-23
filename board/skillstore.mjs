@@ -5,7 +5,7 @@
 // Never touched: AGENTS.md, CLAUDE.md, bot.json, SOUL.md, MEMORY.md, memory/, .claude/, .agents/,
 // .orca/ and Orca's bot-linked-skills folder. Nothing is ever deleted: the only removal is cleaning
 // up the half-copied temporary folder of a copy that failed. No network, no process, no code run.
-import { copyFile, lstat, stat, mkdir, readdir, readFile, realpath, rename, rm, open } from 'node:fs/promises'
+import { lstat, stat, mkdir, readdir, readFile, realpath, rename, rm, open } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto'
 import { buildCreate } from './offer.mjs'
 import { writeWhole } from './write.mjs'
 import { BUILTIN_TEMPLATES } from './templates.mjs'
-import { closure, setListed } from '../bundled/add-skills.mjs'
+import { closure, copyInto, moveInto, RM, setListed } from '../bundled/add-skills.mjs'
 
 export const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 export const isName = (s) => typeof s === 'string' && NAME_RE.test(s) && !s.includes('..')
@@ -325,7 +325,7 @@ export function createStore({ home = homedir(), examples = EXAMPLES, bundled = B
     for (const e of await readdir(src, { withFileTypes: true })) {
       if (SKIP.has(e.name)) continue
       if (e.isDirectory()) await copyTree(join(src, e.name), join(dest, e.name))
-      else if (e.isFile()) await copyFile(join(src, e.name), join(dest, e.name))
+      else if (e.isFile()) await copyInto(join(src, e.name), join(dest, e.name))
     }
   }
 
@@ -407,9 +407,9 @@ export function createStore({ home = homedir(), examples = EXAMPLES, bundled = B
             const tmp = join(b.disabledDir, `.tmp-${randomUUID().slice(0, 8)}`)
             try {
               await copyTree(repair, tmp)
-              await rename(tmp, join(b.skillsDir, SHARED))
+              await moveInto(tmp, join(b.skillsDir, SHARED))
             } catch (e) {
-              await rm(tmp, { recursive: true, force: true }).catch(() => {})
+              await rm(tmp, RM).catch(() => {})
               throw Object.assign(refuse('copy_failed', `Copying ${SHARED} failed.`), { cause: e })
             }
           }
@@ -421,14 +421,14 @@ export function createStore({ home = homedir(), examples = EXAMPLES, bundled = B
               const sharedDest = join(b.skillsDir, SHARED)
               if (r.shared && !(await is(sharedDest, 'dir')) && !(await is(sharedDest, 'link'))) {
                 await copyTree(r.shared, tmp)
-                await rename(tmp, sharedDest)
+                await moveInto(tmp, sharedDest)
               }
               await copyTree(r.src.dir, tmp)
               if (r.shipped) await setListed(tmp, r.listed)
-              await rename(tmp, r.dest)
+              await moveInto(tmp, r.dest)
               done.push(r.name)
             } catch (e) {
-              await rm(tmp, { recursive: true, force: true }).catch(() => {})
+              await rm(tmp, RM).catch(() => {})
               throw Object.assign(refuse('copy_failed', `Copying ${r.name} failed${done.length ? ` (already copied: ${done.join(', ')})` : ''}.`), { cause: e })
             }
           }

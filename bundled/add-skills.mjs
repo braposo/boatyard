@@ -89,11 +89,38 @@ async function named(dir, shipped) {
   return out
 }
 
+// On Windows a file just written can be held for a moment by a scanner or indexer, and copying or
+// renaming it is refused. Those three codes are tried again, about two seconds in all.
+const WAITS = [50, 100, 200, 400, 500, 750]
+const PASSING = new Set(['EPERM', 'EBUSY', 'EACCES'])
+/** The file calls, in one place so tests can make them fail. */
+export const io = { copyFile, rename, sleep: (ms) => new Promise((done) => setTimeout(done, ms)) }
+
+async function patiently(attempt) {
+  for (let i = 0; ; i++) {
+    try {
+      return await attempt()
+    } catch (e) {
+      if (!PASSING.has(e.code) || i >= WAITS.length) throw e
+      await io.sleep(WAITS[i])
+    }
+  }
+}
+
+export const copyInto = (src, dest) => patiently(() => io.copyFile(src, dest))
+/** A rename that never replaces anything: it looks for the destination before every try. */
+export const moveInto = (from, to) =>
+  patiently(async () => {
+    if (await exists(to)) throw Object.assign(new Error('EEXIST'), { code: 'EEXIST' })
+    await io.rename(from, to)
+  })
+export const RM = { recursive: true, force: true, maxRetries: 5 }
+
 async function copyTree(src, dest) {
   await mkdir(dest)
   for (const e of await readdir(src, { withFileTypes: true })) {
     if (e.isDirectory()) await copyTree(join(src, e.name), join(dest, e.name))
-    else if (e.isFile()) await copyFile(join(src, e.name), join(dest, e.name))
+    else if (e.isFile()) await copyInto(join(src, e.name), join(dest, e.name))
   }
 }
 
@@ -111,10 +138,10 @@ async function place(src, dest, prepare) {
   try {
     await copyTree(src, tmp)
     await prepare?.(tmp)
-    await rename(tmp, dest)
+    await moveInto(tmp, dest)
     return true
   } catch (e) {
-    await rm(tmp, { recursive: true, force: true }).catch(() => {})
+    await rm(tmp, RM).catch(() => {})
     if (await exists(dest)) return false
     throw e
   }
