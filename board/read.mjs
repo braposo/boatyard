@@ -1,10 +1,12 @@
 // The only place that touches the CLI. Read-only commands with fixed arguments, no shell, no
 // network, no writes, no persistence. The only variable arguments come from the CLI's own
-// answers and must match a strict pattern: a bot name, a pagination cursor, a dispatch id.
+// answers and must match a strict pattern: a bot name, a pagination cursor, a dispatch, item or
+// automation id.
 import { execFile } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { launcherPath } from './orcapath.mjs'
 import { normalizeBotWork, normalizeSupervised } from './ledger.mjs'
+import { TIMED, chatSummary, median, runSummary, statusTimes } from './botstats.mjs'
 import { MAX_PAGES, MAX_WORKERS, applyWorkerInfo, askedFrom, normalizeDetail, isItemRef, workspacePath, isCursor, isDispatchRef, normalizeBots, normalizePages, normalizeUsage, normalizeWorkList, normalizeWorkerInfo } from './normalize.mjs'
 
 const ENV_KEYS = ['PATH', 'Path', 'SystemRoot', 'USERPROFILE', 'HOME', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP']
@@ -44,6 +46,10 @@ const workListArgs = (bot) => ['bot', 'work', 'list', '--bot', bot, '--json']
 const workerListArgs = () => ['orchestration', 'worker-list', '--json']
 const itemShowArgs = (uid) => ['bot', 'item', 'show', uid, '--json']
 const accountListArgs = () => ['account', 'list', '--json']
+const chatListArgs = (bot) => ['bot', 'chats', '--bot', bot, '--all', '--json']
+const automationListArgs = () => ['automations', 'list', '--json']
+const runListArgs = (id) => ['automations', 'runs', '--id', id, '--json']
+const itemEventsArgs = (uid, after) => ['bot', 'item', 'show', uid, '--json', ...(after === undefined ? [] : ['--after', after])]
 
 const badOutput = () => Object.assign(new Error('bad_output'), { code: 'bad_output' })
 
@@ -221,4 +227,70 @@ export async function readLedger(run = runCli) {
     // supervised workers stay out
   }
   return { records, botsKnown, supervisedKnown }
+}
+
+/** One bot's chat count and automation runs. Each part is null when it could not be read. */
+export async function readBotStats(bot, run = runCli) {
+  const chats = await getJson(run, chatListArgs(bot.name)).then(chatSummary, () => null)
+  let automations = null
+  try {
+    const page = await getJson(run, automationListArgs())
+    if (page?.ok !== true || !Array.isArray(page.result?.automations)) throw badOutput()
+    const mine = page.result.automations.filter((a) => a?.bot?.botId === bot.id && isItemRef(a.id)).slice(0, 20)
+    automations = []
+    for (const a of mine) {
+      const history = await getJson(run, runListArgs(a.id))
+      if (history?.ok !== true || !Array.isArray(history.result?.runs)) throw badOutput()
+      const name = typeof a.name === 'string' && a.name.trim() ? a.name.trim().slice(0, 120) : 'Automation'
+      automations.push(runSummary(name, history.result.runs))
+    }
+  } catch {
+    automations = null // a partial list would read as the whole of it
+  }
+  return { chats, automations }
+}
+
+export const MAX_TIMED = 150
+const MAX_EVENT_PAGES = 40
+
+/** One item's whole history, following Orca's cursor. A history that cannot be read to its end is a
+ *  failure, not a shorter history. */
+async function readEvents(run, uid) {
+  const events = []
+  let after
+  for (let i = 0; i < MAX_EVENT_PAGES; i += 1) {
+    const page = await getJson(run, itemEventsArgs(uid, after))
+    if (page?.ok !== true || page.result?.item?.uid !== uid || !Array.isArray(page.result.events)) throw badOutput()
+    events.push(...page.result.events)
+    const next = page.result.nextCursor
+    if (next === undefined || next === null) return events
+    if (!isItemRef(next) || next === after) throw badOutput()
+    after = next
+  }
+  throw badOutput()
+}
+
+/** The median time one bot's items sat in each timed status, over at most MAX_TIMED of them. */
+export async function readStatusTimes(items, run = runCli, now = Date.now()) {
+  const chosen = items.filter((i) => isItemRef(i.id)).slice(0, MAX_TIMED)
+  const all = []
+  let at = 0
+  const lane = async () => {
+    while (at < chosen.length) {
+      const it = chosen[at]
+      at += 1
+      try {
+        all.push({ item: it, times: statusTimes(it, await readEvents(run, it.id), now) })
+      } catch {
+        // counted as unread below
+      }
+    }
+  }
+  await Promise.all([lane(), lane(), lane(), lane(), lane(), lane()])
+  const rows = TIMED.map((status) => {
+    const values = all.map((a) => a.times[status]).filter((v) => v !== undefined)
+    return { status, items: values.length, median: median(values) }
+  }).filter((r) => r.items > 0)
+  const made = all.map((a) => a.item.createdAt).filter((t) => Number.isFinite(t))
+  return { rows, read: all.length, asked: chosen.length, total: items.length, since: made.length ? Math.min(...made) : null }
 }

@@ -1,4 +1,5 @@
 import { botsView } from './bots.js'
+import { botPageView } from './botpage.js'
 import { createWorkersView } from './workersview.js'
 import { friendlyModel } from './names.js'
 // Finished items stay in the Done lane for this many days after Orca's completion time (`closedAt`);
@@ -667,6 +668,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   let view = 'board' // board | archive | bots | workers
   let busy = false
   let detail = null // { item, phase: loading | ok | error, data?, message?, note? } while one item is open
+  let botPage = null // { bot, tab, filter, cache } while one bot's page is open, under any open item
   let state = { phase: 'loading' } // loading | ok | error
   const draft = {} // Design a bot form text, kept in memory between redraws
   const usageState = { open: false }
@@ -782,17 +784,31 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     detail = null
     detailSeq += 1
     draw()
-    if (trigger && typeof trigger.focus === 'function') trigger.focus()
+    // A bot page is drawn again underneath, so the card is found by its id.
+    if (botPage && trigger?.dataset?.uid && typeof root.querySelectorAll === 'function') restoreFocus(root, { uid: trigger.dataset.uid })
+    else if (trigger && typeof trigger.focus === 'function') trigger.focus()
   }
-  back.addEventListener('click', closeItem)
-  if (typeof document.addEventListener === 'function') document.addEventListener('keydown', (e) => e.key === 'Escape' && detail && closeItem())
+  function openBot(bot) {
+    botPage = { bot, tab: 'work', filter: 'open', cache: {} }
+    if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, 0)
+    draw()
+    if (typeof back.focus === 'function') back.focus()
+  }
+  function goBack() {
+    if (detail) return closeItem()
+    if (!botPage) return
+    botPage = null
+    draw()
+  }
+  back.addEventListener('click', goBack)
+  if (typeof document.addEventListener === 'function') document.addEventListener('keydown', (e) => e.key === 'Escape' && goBack())
 
   function drawDetail() {
     tabs.hidden = board.hidden = archive.hidden = botsBox.hidden = usage.hidden = views.hidden = workersView.node.hidden = true
     notice.hidden = true
     message.hidden = true
     back.hidden = false
-    back.textContent = detail.prev ? `← Back to #${detail.prev.item.number}` : `← Back to ${view === 'archive' ? 'Archive' : view === 'bots' ? 'Bots' : view === 'workers' ? 'Workers' : 'Board'}`
+    back.textContent = detail.prev ? `← Back to #${detail.prev.item.number}` : `← Back to ${botPage ? botPage.bot : view === 'archive' ? 'Archive' : view === 'bots' ? 'Bots' : view === 'workers' ? 'Workers' : 'Board'}`
     detailBox.hidden = false
     const { item, phase } = detail
     if (phase === 'loading') return void detailBox.replaceChildren(el('p', 'info', `Reading item #${item.number}…`))
@@ -827,6 +843,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       return
     }
     detail = null
+    if (botPage && state.phase === 'ok' && !(state.data.botNames ?? []).includes(botPage.bot)) botPage = null
     tabs.replaceChildren()
     board.replaceChildren()
     archive.replaceChildren()
@@ -869,13 +886,21 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       notice.textContent = warnings.join(' ')
       notice.hidden = false
     }
+    if (botPage) {
+      views.hidden = true
+      back.hidden = false
+      back.textContent = '← Back to Bots'
+      botsBox.replaceChildren(botPageView({ page: botPage, data, request, onOpen: openItem }))
+      botsBox.hidden = false
+      return
+    }
     if (data.usage.length && view !== 'bots') {
       usage.dataset.view = view
       usage.replaceChildren(usageSection(data.usage, data.usageTrend, usageState))
       usage.hidden = false
     }
     if (view === 'bots') {
-      botsBox.replaceChildren(botsView({ data, now: data.fetchedAt, request, openExternal, onOpen: openItem, draft }))
+      botsBox.replaceChildren(botsView({ data, now: data.fetchedAt, request, openExternal, onBot: openBot, draft }))
       botsBox.hidden = false
       return
     }
@@ -957,6 +982,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     busy = true
     if (!silent) {
       if (state.phase !== 'ok') state = { phase: 'loading' }
+      if (botPage) botPage.cache = {} // Refresh reads the page's numbers again too
       draw()
     }
     try {
@@ -977,7 +1003,8 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       }
     }
     busy = false
-    if (silent && (state.phase !== 'ok' || detail || view === 'bots' || typing(root))) {
+    // A bot page's Work tab follows the board like the lanes do; its other tabs stay as they are.
+    if (silent && (state.phase !== 'ok' || detail || (view === 'bots' && botPage?.tab !== 'work') || typing(root))) {
       // Keep the new data for the next draw, but leave the screen alone.
       if (state.phase === 'ok') fresh.textContent = `Updated ${clock(state.data.fetchedAt)} · ${state.data.items.length} open · ${state.data.bots} ${state.data.bots === 1 ? 'bot' : 'bots'}`
       return

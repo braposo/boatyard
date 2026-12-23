@@ -10,7 +10,7 @@ Switches that move a bot's skill between `skills/` and `skills-disabled/`, and A
 
 ## How to get to it (user POV)
 
-Bots tab, Overview, inside each bot card.
+Bots tab, Overview, the bot's name on its card, then Setup.
 
 ## Driving it with panel.py and plugin shot
 

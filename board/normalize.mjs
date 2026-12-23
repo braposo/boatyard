@@ -84,7 +84,7 @@ export function normalizeFinished(raw, botName) {
   if (!id || number === null || typeof raw.title !== 'string') return null
   const closedAt = Number.isFinite(raw.closedAt) && raw.closedAt > 0 ? raw.closedAt : null
   const outcome = Object.hasOwn(CLOSED, raw.status) ? raw.status : null
-  const item = { id, number, bot: botName, title: raw.title, outcome: outcome && CLOSED[outcome], closedAt: outcome ? closedAt : null }
+  const item = { id, number, bot: botName, title: raw.title, createdAt: time(raw.createdAt), outcome: outcome && CLOSED[outcome], closedAt: outcome ? closedAt : null }
   // A cancelled item is not marked either way.
   if (outcome === 'done') item.proof = (Array.isArray(raw.links) ? raw.links : []).some((l) => l && reportKind(l) === 'report')
   return item

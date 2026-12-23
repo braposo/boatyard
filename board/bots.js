@@ -1,10 +1,10 @@
-// The Bots tab (Calm Ledger): a four-part switch (Overview, Create bot, Templates, Defaults). Overview merges each
-// bot's checkup and skills into one card. Create bot is one builder that shows the exact command and
+// The Bots tab (Calm Ledger): a four-part switch (Overview, Create bot, Templates, Defaults). Overview has one
+// card per bot with its status counts; the bot's name opens its page, with its items and skills. Create bot is one builder that shows the exact command and
 // runs nothing. Templates lists examples and the community ones, whose buttons open Orca's own link.
 // Kept apart from render.js on purpose.
 import { checkup, CHECKUP_DAYS } from './checkup.mjs'
 import { TEMPLATES, isTemplateLink } from './templates.mjs'
-import { botSkills, createBuilder, shipwrightStart } from './skillsui.js'
+import { createBuilder, shipwrightStart } from './skillsui.js'
 import { defaultsPanel } from './defaultsui.js'
 
 const el = (tag, cls, text) => {
@@ -54,12 +54,16 @@ function statusOverview(r) {
   return dl
 }
 
-/** One bot: health and five-state counts on top, skills below, all in the same card. */
-function botCard({ r, onChat, chatError, skillsNode }) {
+/** One bot: health and five-state counts. Its name opens its page. */
+function botCard({ r, onBot, onChat, chatError }) {
   const li = el('li', 'bot-card')
   const head = el('div', 'bot-card-head')
   const name = el('h3', 'checkup-name')
-  name.append(botDot(r.bot), el('span', 'bot-card-name', r.bot))
+  const open = el('button', 'link-btn bot-card-name', `${r.bot} ›`)
+  open.type = 'button'
+  open.setAttribute('aria-label', `Open the page for ${r.bot}`)
+  open.addEventListener('click', () => onBot(r.bot))
+  name.append(botDot(r.bot), open)
   const chatNote = el('p', `form-status chat-status${chatError ? ' error' : ''}`, chatError)
   chatNote.setAttribute('role', 'status')
   const chat = el('button', 'btn btn-quiet', 'Open chat')
@@ -79,7 +83,7 @@ function botCard({ r, onChat, chatError, skillsNode }) {
     line.append(...alerts)
     li.append(line)
   }
-  li.append(statusOverview(r), skillsNode)
+  li.append(statusOverview(r))
   return li
 }
 
@@ -144,12 +148,11 @@ function templatesPanel({ openExternal, skills, onUse }) {
 }
 
 /** `draft` holds the form text and the chosen part between redraws (Refresh, switching views); memory only. */
-export function botsView({ data, now, request, openExternal, draft = {} }) {
+export function botsView({ data, now, request, openExternal, onBot, draft = {} }) {
   const wrap = el('div', 'bots')
   const rows = checkup(data.items, data.botNames ?? [], now, data.finished ?? [], data.finishedKnown !== false)
   let skills = null // set once skills.read answers
   let failure = ''
-  let lastNote = null // { bot, text } shown inside that bot's card after a confirmed change
 
   // ---- Switch ----
   const bar = el('div', 'bots-bar')
@@ -187,12 +190,6 @@ export function botsView({ data, now, request, openExternal, draft = {} }) {
     counts.templates.textContent = String(TEMPLATES.length + (skills ? skills.templates.filter((x) => x.source === 'example' || x.source === 'mine').length : 0))
   }
 
-  function skeleton() {
-    const box = el('div', 'bot-skills bot-skills-skel')
-    box.append(el('p', 'lane-empty', failure ? 'Skills could not be read.' : 'Reading skills…'))
-    return box
-  }
-
   // Errors are kept by bot, so a redraw (skills arriving) does not lose them.
   const chatErrors = new Map()
   function openChat(bot, button) {
@@ -216,13 +213,7 @@ export function botsView({ data, now, request, openExternal, draft = {} }) {
     if (failure) sec.append(el('p', 'form-status error', failure))
     const list = el('ul', 'bot-grid')
     for (const r of rows) {
-      let node
-      if (!skills) node = skeleton()
-      else {
-        const mine = skills.bots.find((b) => b.name === r.bot) || null
-        node = botSkills({ request, bot: mine, library: skills.library, reload, openSet: (draft.skillsOpen ??= new Set()), initialNote: lastNote && lastNote.bot === r.bot ? lastNote.text : '' })
-      }
-      list.append(botCard({ r, onChat: openChat, chatError: chatErrors.get(r.bot) ?? '', skillsNode: node }))
+      list.append(botCard({ r, onBot, onChat: openChat, chatError: chatErrors.get(r.bot) ?? '' }))
     }
     sec.append(list)
   }
@@ -254,8 +245,7 @@ export function botsView({ data, now, request, openExternal, draft = {} }) {
 
   // Skills and templates are read from disk and Orca on demand, once per draw of this tab (and after each confirmed change).
   // The cards stay in place while it reads, so nothing below them jumps when it answers.
-  function reload(bot, text) {
-    lastNote = bot && text ? { bot, text } : null
+  function reload() {
     return Promise.resolve()
       .then(() => request('skills.read'))
       .then(

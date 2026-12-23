@@ -144,7 +144,7 @@ test('usage lists every ok provider with a real percentage and keeps no account 
 const done = (over = {}) => ({ uid: 'f1', number: 5, title: 'Finished', status: 'done', closedAt: 1700000000000, description: 'SECRET', closeNote: 'SECRET', links: [], ...over })
 
 test('finished items keep Orca\'s closedAt, mark cancelled, and never guess a missing time', () => {
-  assert.deepEqual(normalizeFinished(done(), BOT.name), { id: 'f1', number: 5, bot: 'Example Bot', title: 'Finished', outcome: 'Done', closedAt: 1700000000000, proof: false })
+  assert.deepEqual(normalizeFinished(done(), BOT.name), { id: 'f1', number: 5, bot: 'Example Bot', title: 'Finished', createdAt: null, outcome: 'Done', closedAt: 1700000000000, proof: false })
   assert.equal(normalizeFinished(done({ status: 'canceled' }), BOT.name).outcome, 'Cancelled')
   assert.equal(normalizeFinished(done({ closedAt: null }), BOT.name).closedAt, null)
   assert.equal(normalizeFinished(done({ closedAt: 'x' }), BOT.name).closedAt, null)

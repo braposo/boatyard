@@ -128,8 +128,8 @@ const BOT_FIELDS = [
   ['never', 'What it must never do', 'text', 'Its limits, in plain words.']
 ]
 
-/** One bot's Skills block, inside that bot's own card. Confirm and Cancel appear right here. */
-export function botSkills({ request, bot, library, reload, initialNote = '', openSet = new Set() }) {
+/** One bot's Skills block, on that bot's page. Confirm and Cancel appear right here. */
+export function botSkills({ request, bot, library, reload, initialNote = '' }) {
   const box = el('div', 'bot-skills')
   const note = status()
   const confirmHost = el('div', 'confirm-host')
@@ -137,15 +137,9 @@ export function botSkills({ request, bot, library, reload, initialNote = '', ope
     box.append(el('p', 'template-note', 'Skills are read-only: Orca did not link a skills folder for this bot.'))
     return box
   }
-  // Folded into one row, so the bot's health stays in view.
-  const fold = el('details', 'bot-skills-fold')
-  fold.open = openSet.has(bot.folder)
-  fold.addEventListener('toggle', () => (fold.open ? openSet.add(bot.folder) : openSet.delete(bot.folder)))
-  const summary = el('summary', 'bot-skills-head')
-  summary.append(el('span', 'bot-skills-title', `${bot.on.length} ${bot.on.length === 1 ? 'skill' : 'skills'} on${bot.off.length ? ` · ${bot.off.length} off` : ''}${bot.writable ? '' : ' · Read-only'}`))
-  fold.append(summary)
-  box.append(fold)
-  if (!bot.writable) fold.append(el('p', 'template-note', bot.reason))
+  const head = el('h3', 'section-head', `Skills, ${bot.on.length} on${bot.off.length ? `, ${bot.off.length} off` : ''}${bot.writable ? '' : ', read-only'}`)
+  box.append(head)
+  if (!bot.writable) box.append(el('p', 'template-note', bot.reason))
   const ul = el('ul', 'skill-list')
   const done = (m) => reload(bot.name, m)
   for (const s of bot.on) {
@@ -161,7 +155,7 @@ export function botSkills({ request, bot, library, reload, initialNote = '', ope
     } }))
   }
   if (!bot.on.length && !bot.off.length) ul.append(el('li', 'lane-empty', 'No skills.'))
-  fold.append(ul)
+  box.append(ul)
   if (bot.writable) {
     const have = new Set([...bot.on, ...bot.off].map((s) => s.name))
     const opts = []
@@ -181,7 +175,7 @@ export function botSkills({ request, bot, library, reload, initialNote = '', ope
       sel.addEventListener('change', () => {
         if (sel.value) confirmFlow({ request, input: { kind: 'skill.add', bot: bot.folder, source: sel.value }, host: confirmHost, note, done })
       })
-      fold.append(sel)
+      box.append(sel)
     }
   }
   box.append(confirmHost, note)

@@ -1,11 +1,12 @@
 // Boatyard worker: read-only handlers, a pure form check (offer.build), and click-only actions: show a workspace
 // or a bot's chat, keep a supervised worker open, and (each only after an explicit confirm) stop a worker, close a
-// finished terminal, copy or move a skill inside a bot's skills folders, or save a template. The only thing stored is which bot you chose to handle create requests.
+// finished terminal, copy or move a skill inside a bot's skills folders, save a template, or change a bot's
+// default agent, model or effort. The only thing stored is which bot you chose to handle create requests.
 // Nothing is logged or polled. Reads come from an open panel or editor, or from Orca's own events
 // (agent status, workspace created or removed), at most once every 5 seconds, to keep the status bar
 // count and the "needs you" alerts current. Alerts and the Workers preview stay on this computer.
 import { pathKey } from './board/normalize.mjs'
-import { readBoard, readItem, readLedger, runCli } from './board/read.mjs'
+import { readBoard, readBotStats, readItem, readLedger, readStatusTimes, runCli } from './board/read.mjs'
 import { MAX_FINISHED, computeStats, liveWorkers, mergeFinished } from './board/ledger.mjs'
 import { closeSummary, controlsFor, keepResult, pickChat, releaseResult, stopResult, stopSummary } from './board/controls.mjs'
 import { normalizeBots } from './board/normalize.mjs'
@@ -37,6 +38,7 @@ const TOKEN_MS = 5 * 60 * 1000
 const FAIL = { cli_missing: MESSAGES.cli_missing, timeout: 'The Orca command line timed out.' }
 
 const KEY_RE = /^[A-Za-z0-9._-]{1,80}$/
+const AGENT_RE = /^[a-z0-9][a-z0-9._-]{0,39}$/
 
 export function createActivate({ read = readBoard, readOne = readItem, now = () => Date.now(), run = runCli, home, examples, agents = readAgents, timers, defaults } = {}) {
   return function activate(orca) {
@@ -519,6 +521,76 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       }
     })
 
+    // ---- One bot's page: all read on demand, only for a bot Orca lists. ----
+    const namedBot = async (input) => {
+      const name = input && typeof input === 'object' ? input.bot : null
+      const page = JSON.parse(await run(['bot', 'list', '--json']))
+      const bot = normalizeBots(page).bots.find((b) => b.name === name)
+      if (!bot || bot.name.startsWith('-')) throw Object.assign(new Error('unlisted'), { code: 'refused', userMessage: 'That bot is not in your Orca bot list.' })
+      const agent = page.result.bots.find((b) => b && b.id === bot.id)?.agent
+      return { ...bot, agent: typeof agent === 'string' && AGENT_RE.test(agent) ? agent : null }
+    }
+    orca.panels.handle('bot.stats', async (input) => {
+      try {
+        return { ok: true, ...(await readBotStats(await namedBot(input), run)) }
+      } catch (e) {
+        return fail('bot.stats', e)
+      }
+    })
+    // Times come from each item's history, so only the items the last board read listed are asked.
+    orca.panels.handle('bot.times', async (input) => {
+      try {
+        const bot = await namedBot(input)
+        const board = last && last.result && last.result.ok ? last.result : null
+        if (!board) return { ok: false, message: 'Refresh the board first.' }
+        const mine = (list) => list.filter((i) => i.bot === bot.name)
+        return { ok: true, ...(await readStatusTimes([...mine(board.items), ...mine(board.finished)], run, now())) }
+      } catch (e) {
+        return fail('bot.times', e)
+      }
+    })
+    const choices = async () => {
+      const { models } = await lists()
+      return Object.entries(models).map(([agent, rows]) => ({ agent, models: rows.map((m) => ({ id: m.id, efforts: m.efforts })) }))
+    }
+    // Orca reports a bot's agent but not its saved model or effort, so neither is shown as current.
+    orca.panels.handle('bot.setup', async (input) => {
+      try {
+        const bot = await namedBot(input)
+        return { ok: true, agent: bot.agent, agents: await choices() }
+      } catch (e) {
+        return fail('bot.setup', e)
+      }
+    })
+    async function planDefault(input) {
+      const bot = await namedBot(input)
+      const refuse = (userMessage) => Object.assign(new Error('refused'), { code: 'refused', userMessage })
+      const list = await choices()
+      const agent = list.find((a) => a.agent === input.agent)
+      if (!agent) throw refuse('Orca does not list that agent.')
+      const model = typeof input.model === 'string' ? input.model : ''
+      const effort = typeof input.effort === 'string' ? input.effort : ''
+      const picked = agent.models.find((m) => m.id === model)
+      if (model && model !== 'default' && !picked) throw refuse('Orca does not list that model for this agent.')
+      if (effort && effort !== 'default' && !(picked ? [picked] : agent.models).some((m) => m.efforts.includes(effort))) throw refuse('That model does not list that effort.')
+      const switched = agent.agent !== bot.agent
+      if (!switched && !model && !effort) throw refuse('Choose a model, an effort or another agent first.')
+      const args = ['bot', 'set', '--bot', bot.name, ...(switched ? ['--agent', agent.agent] : []), ...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : []), '--json']
+      const summary = [`Change the default for ${bot.name}.`]
+      if (switched) summary.push(`Agent: ${agent.agent}${bot.agent ? ` (now ${bot.agent})` : ''}.${model ? '' : ' Orca clears the old agent’s model and effort.'}`)
+      if (model) summary.push(model === 'default' ? 'Model: back to the default. This also clears saved options.' : `Model: ${model}.`)
+      if (effort) summary.push(effort === 'default' ? 'Effort: back to the default.' : `Effort: ${effort}.`)
+      summary.push('It applies to future chats and automations. Open chats that use the bot’s default may switch on their next turn.')
+      return {
+        summary,
+        exec: async () => {
+          const saved = (await command(args, 'Orca did not confirm the change. Check the bot in Orca.')).bot
+          if (!saved || typeof saved.agent !== 'string') return 'Saved.'
+          return `Saved. Orca now has ${saved.agent}, ${saved.launch?.model ?? 'the default model'}, ${saved.launch?.options?.effort ? `${saved.launch.options.effort} effort` : 'default effort'}.`
+        }
+      }
+    }
+
     // The suggested agent, model and effort for a new bot's card, from the same picker every bot uses.
     // Model and usage lists are read at most once a minute, so typing in the form stays quick.
     let listed = null // { at, value }
@@ -632,7 +704,8 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     // and apply (only with that token, from the confirm button).
     orca.panels.handle('action.plan', async (input) => {
       try {
-        const p = input && input.kind === 'setting' ? await own.plan(input, (await listBots()).map((b) => b.name)) : await store.plan(input)
+        const p =
+          input && input.kind === 'bot.default' ? await planDefault(input) : input && input.kind === 'setting' ? await own.plan(input, (await listBots()).map((b) => b.name)) : await store.plan(input)
         listed = null
         return { ok: true, token: addPending(p.exec), summary: p.summary }
       } catch (e) {

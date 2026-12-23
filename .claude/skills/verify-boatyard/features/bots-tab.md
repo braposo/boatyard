@@ -1,6 +1,6 @@
 # Bots tab
 
-One card per bot with counts for each state (Needs you, In progress, Waiting, Planned, Done), alerts, its skills and Open chat.
+One card per bot with counts for each state (Needs you, In progress, Waiting, Planned, Done), alerts and Open chat. The bot's name opens its page (Work, Stats, Setup with skills).
 
 ## Sub-features
 

@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createActivate } from '../worker.mjs'
+import { botPageView } from './botpage.js'
 import { botsView } from './bots.js'
 import { createDefaults } from './defaults.mjs'
 import { defaultsPanel } from './defaultsui.js'
@@ -35,6 +36,7 @@ const data = { botNames: ['Alpha', 'Idle'], items: [{ id: 'u1', number: 1, bot: 
 const btn = (root: N, label: string) => root.find((n) => n.tag === 'button' && n.textContent === label)!
 
 test('overview: one card per bot with the bot dot, alert pills, five-state counts and no items listed', () => {
+  let page = ''
   const richData = {
     botNames: ['Alpha', 'Idle'],
     items: [
@@ -52,7 +54,7 @@ test('overview: one card per bot with the bot dot, alert pills, five-state count
     ],
     finishedKnown: true
   }
-  const root = botsView({ data: richData, now: NOW, request: async () => ({}), openExternal: async () => ({}), onOpen() {} }) as any as N
+  const root = botsView({ data: richData, now: NOW, request: async () => ({}), openExternal: async () => ({}), onOpen() {}, onBot: (b: string) => (page = b) }) as any as N
   const text = root.textContent
   assert.ok(text.includes('Alpha') && text.includes('Idle'))
   assert.ok(text.includes('1 Waiting >3d'), 'non-zero stale alert is a pill')
@@ -69,7 +71,9 @@ test('overview: one card per bot with the bot dot, alert pills, five-state count
   assert.ok(alphaStates[0].className.includes('bot-state-alert'), 'Needs you tile carries the alert highlight')
   const idleStates = root.all((n) => n.className === 'bot-card')[1].all((n) => n.className.split(' ').includes('bot-state'))
   assert.deepEqual(idleStates.map((s) => s.textContent), ['Needs you 0', 'In progress 0', 'Waiting 0', 'Planned 0', 'Done 1'])
-  assert.ok(text.includes('Reading skills…'), 'each card keeps a stable placeholder until skills are read')
+  assert.equal(root.all((n) => n.className.startsWith('bot-skills')).length, 0, 'skill switches live on the bot page, not the card')
+  root.find((n) => n.tag === 'button' && n.attrs['aria-label'] === 'Open the page for Alpha')!.fire('click')
+  assert.equal(page, 'Alpha')
 
   const unknownRoot = botsView({ data: { botNames: ['Alpha'], items: [], finished: [], finishedKnown: false }, now: NOW, request: async () => ({}), openExternal: async () => ({}), onOpen() {} }) as any as N
   const unknownStates = unknownRoot.all((n) => n.className.split(' ').includes('bot-state'))
@@ -232,18 +236,19 @@ test('Cancel changes nothing, and a handler choice is saved through the worker',
   assert.deepEqual(calls.filter((c) => c[0] === 'handler.set'), [['handler.set', { id: 'id-b' }]])
 })
 
-test('skills sit in each bot card; Confirm and Cancel appear inside the card that changed; a read-only bot has no toggles', async () => {
+test('skills sit on the bot page; Confirm and Cancel appear there; a read-only bot has no toggles', async () => {
   const calls: any[] = []
-  const root = botsView({ data, now: NOW, request: skillsRequest(calls), openExternal: async () => ({}), onOpen() {}, draft: {} }) as any as N
-  await settle()
-  const cards = root.all((n) => n.className === 'bot-card')
-  const alphaCard = cards.find((c) => c.textContent.includes('alpha-skill'))!
-  const idleCard = cards.find((c) => c.textContent.includes('Idle'))!
-  const text = alphaCard.textContent
-  assert.ok(text.includes('alpha-skill') && text.includes('old-skill') && text.includes('1 skill on · 1 off') && text.includes('Off. Not deleted.'))
-  assert.ok(idleCard.textContent.includes('did not link a skills folder'), 'a bot with no skills folder says so')
-  assert.ok(root.textContent.includes('Add a skill from library…'))
-  const rows = alphaCard.all((n) => n.className === 'skill')
+  const open = async (bot: string) => {
+    const page = botPageView({ page: { bot, tab: 'setup', filter: 'open', cache: {} }, data: { items: [], finished: [], finishedKnown: true, fetchedAt: NOW }, request: skillsRequest(calls), onOpen() {} }) as any as N
+    await settle()
+    return page
+  }
+  const alpha = await open('Alpha')
+  const text = alpha.textContent
+  assert.ok(text.includes('alpha-skill') && text.includes('old-skill') && text.includes('Skills, 1 on, 1 off') && text.includes('Off. Not deleted.'))
+  assert.ok((await open('Idle')).textContent.includes('did not link a skills folder'), 'a bot with no skills folder says so')
+  assert.ok(text.includes('Add a skill from library…'))
+  const rows = alpha.all((n) => n.className === 'skill')
   const on = rows.find((r) => r.textContent.includes('alpha-skill'))!.find((n) => n.className === 'skill-check')!
   assert.equal(on.attrs.role, 'switch')
   on.checked = false
@@ -251,22 +256,20 @@ test('skills sit in each bot card; Confirm and Cancel appear inside the card tha
   await settle()
   assert.deepEqual(calls.filter((c) => c[0] === 'action.plan').pop()[1], { kind: 'skill.remove', bot: 'alpha', skill: 'alpha-skill' })
   assert.equal(on.checked, true, 'the switch only moves after a confirmed reload')
-  assert.equal(alphaCard.all((n) => n.tag === 'button' && n.textContent === 'Confirm').length, 1, 'Confirm is inside the changed bot’s card')
-  assert.equal(idleCard.all((n) => n.tag === 'button' && n.textContent === 'Confirm').length, 0)
+  assert.equal(alpha.all((n) => n.tag === 'button' && n.textContent === 'Confirm').length, 1)
   const off = rows.find((r) => r.textContent.includes('old-skill'))!.find((n) => n.className === 'skill-check')!
   off.checked = true
   off.fire('change')
   await settle()
   assert.deepEqual(calls.filter((c) => c[0] === 'action.plan').pop()[1], { kind: 'skill.enable', bot: 'alpha', skill: 'old-skill' })
-  const add = root.find((n) => n.tag === 'select' && n.attrs['aria-label'] === 'Skill to add to Alpha')!
+  const add = alpha.find((n) => n.tag === 'select' && n.attrs['aria-label'] === 'Skill to add to Alpha')!
   add.value = 'user-claude:lib-one'
   add.fire('change')
   await settle()
   assert.deepEqual(calls.filter((c) => c[0] === 'action.plan').pop()[1], { kind: 'skill.add', bot: 'alpha', source: 'user-claude:lib-one' })
   assert.equal(calls.filter((c) => c[0] === 'action.apply').length, 0)
-  assert.equal(root.find((n) => n.tag === 'select' && n.attrs['aria-label'] === 'Skill to add to Nolink'), null)
-  // Confirm applies, and the result note shows in the same card after the reload.
-  alphaCard.all((n) => n.tag === 'button' && n.textContent === 'Confirm')[0].fire('click')
+  // Confirm applies, and the result note shows on the page after the reload.
+  alpha.all((n) => n.tag === 'button' && n.textContent === 'Confirm')[0].fire('click')
   await settle()
   assert.equal(calls.filter((c) => c[0] === 'action.apply').length, 1)
 })
