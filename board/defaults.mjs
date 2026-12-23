@@ -10,16 +10,30 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { TYPES, effective, isRoute, parseModel, pick, readSettings, renderRules, resolveRoute } from '../bundled/pick.mjs'
+import { buildCreate } from './offer.mjs'
 import { resourceDirs } from './orcapath.mjs'
 import { writeWhole } from './write.mjs'
 
 export const BUNDLED = fileURLToPath(new URL('../bundled', import.meta.url))
+export const EXAMPLES = fileURLToPath(new URL('../templates/examples', import.meta.url))
+const CHART_MAX = 2000
 const COPIED = ['defaults.json', 'pick.mjs', 'add-skills.mjs', 'shipwright.md', 'checkup.md']
 export const PACK_LABELS = { core: 'Core, every bot', coding: 'Coding', design: 'Design', review: 'Review', research: 'Research and writing', coordination: 'Coordination' }
 const NAME_RE = /^[A-Za-z0-9._:/-]{1,100}$/
 const refuse = (userMessage) => Object.assign(new Error('refused'), { code: 'refused', userMessage })
 const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i])
 const BROKEN = 'Your Boatyard settings.json could not be read, so the defaults are used. Fix or remove that file; Boatyard will not overwrite it.'
+
+/** One card of a setup: the role's own template, the house rules, its skills and where the chart is.
+ *  Agent, model and effort are left for Shipwright to take from the picker at the time. */
+export function setupCard(template, packs, shipped) {
+  const skills = [...new Set(['core', ...(template.packs ?? [])].flatMap((p) => packs[p] ?? []).concat(template.skills ?? []))].filter((n) => shipped.includes(n))
+  const form = { ...template, template: '', reports: `${template.reports}. Reads ~/.orca/boatyard/live/setups.md for its place in the team` }
+  const extra = { skills, packs: ['core', ...(template.packs ?? [])], when: template.when }
+  const card = buildCreate(form, null, extra)
+  // The line on when to use the skills is dropped before the skills are.
+  return !card.ok || card.skillsOnCard || !skills.length ? card : buildCreate(form, null, { ...extra, when: '' })
+}
 
 // One write at a time for each Boatyard folder, whoever asks, so a change is read and saved in one step.
 const queues = new Map()
@@ -48,7 +62,7 @@ export async function scriptProgram(execPath, probe = runsScripts, resources = [
   return null
 }
 
-export function createDefaults({ home = homedir(), bundled = BUNDLED, execPath = process.execPath, resources = execPath === process.execPath ? resourceDirs() : [], probe } = {}) {
+export function createDefaults({ home = homedir(), bundled = BUNDLED, examples = EXAMPLES, execPath = process.execPath, resources = execPath === process.execPath ? resourceDirs() : [], probe } = {}) {
   let chosen = null // the program search, made once
   const root = join(home, '.orca', 'boatyard')
   const live = join(root, 'live')
@@ -94,6 +108,27 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, execPath =
     await put(join(live, 'packs.md'), `# Skill packs\n\nWritten by Boatyard. Change them in Boatyard, Bots, Defaults.\n\n${rows.join('\n')}\n`)
   }
 
+  /** live/setups.md: each setup's chart and the card for each of its bots. An empty chart turns one off. */
+  async function writeSetups(eff) {
+    const shipped = await skillNames()
+    const out = ['# Setups', '', 'Written by Boatyard. Change a chart in Boatyard, Bots, Defaults: edits to this file are overwritten.']
+    for (const setup of eff.setups.filter((x) => x.chart.trim() !== '')) {
+      const bots = []
+      for (const bot of setup.bots) {
+        const template = await json(join(examples, bot.template, 'template.json')).catch(() => null)
+        const card = template && setupCard(template, eff.packs, shipped)
+        if (card?.ok) bots.push({ ...bot, name: template.name, card })
+      }
+      const named = (list) => list.map((b) => b.name).join(', ') || 'none'
+      out.push('', `## ${setup.name}`, '', '```text', setup.chart, '```', '', `Preselected: ${named(bots.filter((b) => b.start))}. Can be added later: ${named(bots.filter((b) => !b.start))}.`)
+      for (const b of bots) {
+        out.push('', `### ${b.name}`, '', `Picker type: \`${b.type}\``, '', '```sh', b.card.command, '```')
+        if (!b.card.skillsOnCard) out.push('', 'Its skills do not fit on the card. After it is created, the owner adds them in Boatyard, Bots.')
+      }
+    }
+    await put(join(live, 'setups.md'), out.join('\n') + '\n')
+  }
+
   /** The commands a bot runs. Orca's own program runs the picker, so nothing else needs installing.
    *  On Windows there is no batch file: cmd.exe would read a model name such as `a&b` as a command. */
   const shLauncher = (program, script) => `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec '${program.replaceAll("'", "'\\''")}' "$(dirname "$0")/${script}" "$@"\n`
@@ -133,6 +168,7 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, execPath =
       const picker = commands(program, 'pick', '<type>', '# The picker cannot run here: apply the order by hand, as below.')
       await put(rules, renderRules(eff, picker, commands(program, 'add-skills', '<names>', '# It cannot run here: ask the owner to use Add chosen skills.')))
     }
+    if (!mine.broken || !(await readFile(join(live, 'setups.md'), 'utf8').catch(() => null))) await writeSetups(eff)
     await writeSkills(eff)
     return live
   }
@@ -168,6 +204,7 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, execPath =
       warning: mine.broken ? BROKEN : null,
       packs: Object.entries(eff.packs).map(([id, list]) => ({ id, label: PACK_LABELS[id] ?? id, list, changed: !sameList(list, d.packs[id]) })),
       skillNames: await skillNames(),
+      setups: eff.setups.map((x) => ({ id: x.id, name: x.name, chart: x.chart, changed: x.changed })),
       rules: eff.rules.map((r) => ({ id: r.id, text: r.text, coding: r.coding === true, changed: r.changed, fallback: d.rules.find((x) => x.id === r.id).text })),
       routes: TYPES.map((t) => ({ type: t, list: eff.routes[t], changed: !sameList(eff.routes[t], d.routes[t]), ...standingOf(t, eff, models, usage, now) })),
       choices: choicesOf(d, models),
@@ -205,6 +242,14 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, execPath =
       const v = back ? rule.text : typeof value === 'string' ? value.trim() : null
       if (v === null || v.length > 300 || /[\u0000-\u001f]/.test(v)) throw refuse('A rule is one line of at most 300 characters. Leave it empty to turn it off.')
       apply = (next) => inside(next, 'rules', id, v, v === rule.text)
+      text = v || '(turned off)'
+    } else if (key === 'chart') {
+      const setup = d.setups.find((x) => x.id === id)
+      if (!setup) throw refuse('That setup does not exist.')
+      what = `the ${setup.name} chart`
+      const v = back ? setup.chart : typeof value === 'string' ? value.replace(/\r\n?/g, '\n').replace(/^\n+|\s+$/g, '') : null
+      if (v === null || v.length > CHART_MAX || /[\u0000-\u0008\u000b-\u001f\u007f]|```/.test(v)) throw refuse(`A chart is plain text of at most ${CHART_MAX} characters, without three backticks in a row. Leave it empty to turn the setup off.`)
+      apply = (next) => inside(next, 'charts', id, v, v === setup.chart)
       text = v || '(turned off)'
     } else if (key === 'route') {
       if (!TYPES.includes(id)) throw refuse('That type of work does not exist.')

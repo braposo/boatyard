@@ -501,6 +501,7 @@ textarea.field-input { min-height: 64px; }
 .default-tag.changed { background: var(--orca-primary, #222); border-color: transparent; color: var(--orca-primary-foreground, #fff); font-weight: 600; }
 .default-value { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
 .default-value.none { color: var(--wb-dim); }
+.default-chart { margin: 0; font: 12px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .default-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .default-actions .btn-quiet { border-color: transparent; color: var(--wb-dim); }
 .default-actions .btn-quiet:hover { color: var(--orca-foreground, #1a1a1a); }

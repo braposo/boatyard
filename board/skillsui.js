@@ -78,6 +78,7 @@ export function shipwrightStart(start) {
   box.setAttribute('aria-label', 'Get Shipwright')
   box.append(el('h3', 'sub-head', 'First, get Shipwright, the bot that designs your bots'))
   box.append(el('p', 'confirm-line', start.hasBot ? 'Paste this into any bot’s chat, then press Create bot on the card Orca shows.' : 'In Orca, make a new bot and call it Shipwright. Then paste this as its first message.'))
+  box.append(el('p', 'field-hint', 'Then say hello to Shipwright. It offers a software factory setup, or just Shipwright.'))
   const ta = el('textarea', 'offer-text')
   ta.readOnly = true
   ta.rows = start.hasBot ? 7 : 3

@@ -592,7 +592,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       const form = {
         name: 'Shipwright',
         purpose: 'Designs new bots and helps me decide whether I need one',
-        does: 'Before any request, reads ~/.orca/boatyard/live/shipwright.md and follows it'
+        does: 'Before any request, reads ~/.orca/boatyard/live/shipwright.md and follows it. In its first reply, offers to set up your bots'
       }
       const core = (await own.read()).packs?.core ?? []
       const r = buildCreate(form, null, { suggestion: await suggest('complex'), skills: core, packs: ['core'] })

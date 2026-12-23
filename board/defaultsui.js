@@ -197,6 +197,28 @@ export function defaultsPanel({ request }) {
     return s
   }
 
+  function setupsCard() {
+    const s = card('Setups', 'What Shipwright offers to set up. The bots in a setup read its chart, so a change reaches them too.')
+    for (const x of data.setups ?? []) {
+      const id = `chart-${x.id}`
+      s.append(entry({
+        id, label: `${x.name} chart`, changed: x.changed, key: 'chart', settingId: x.id,
+        view: () => (x.chart ? el('pre', 'default-chart', x.chart) : textValue('', 'Turned off')),
+        editor: (form) => {
+          const t = el('textarea', 'field-input default-chart')
+          t.rows = 14
+          t.maxLength = 2000
+          t.value = x.chart
+          t.setAttribute('aria-label', `${x.name} chart. Leave it empty to turn the setup off.`)
+          refs.set(`first-${id}`, t)
+          form.append(t, el('p', 'field-hint', 'Leave it empty to turn the setup off.'))
+          return () => t.value
+        }
+      }))
+    }
+    return s
+  }
+
   function packsCard() {
     const s = card('Skill packs', 'Every new bot gets the core pack, and the packs of its role. Bots you already have do not change.')
     for (const p of data.packs ?? []) {
@@ -304,7 +326,7 @@ export function defaultsPanel({ request }) {
       w.setAttribute('role', 'alert')
       wrap.append(w)
     }
-    wrap.append(rulesCard(), packsCard(), modelsCard(), privateCard(), lessUsedCard())
+    wrap.append(rulesCard(), setupsCard(), packsCard(), modelsCard(), privateCard(), lessUsedCard())
     refs.get(focusId)?.focus?.()
     focusId = null
   }
