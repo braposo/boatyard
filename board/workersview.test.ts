@@ -39,23 +39,23 @@ test('lists each agent with name, bot, agent, model, workspace, status and time;
   const v = createWorkersView({ request: async (name: string) => { calls.push(name); return list([row(), row({ key: 'k2', name: 'Review', bot: null, model: null, state: 'waiting', stateLabel: 'Waiting' })]) } })
   await v.load()
   const text = v.node.textContent
-  for (const part of ['Parser fix', 'Alpha', 'claude model-a', 'feature-a', 'Working 2h 5m', 'Waiting', 'Running workers']) assert.ok(text.includes(part), part)
+  for (const part of ['Parser fix', 'Alpha', 'Claude model-a', 'feature-a', 'Working 2h 5m', 'Waiting', 'Running workers']) assert.ok(text.includes(part), part)
   assert.deepEqual(calls, ['workers.read'])
-  assert.equal(button(v.node, 'Show output').length, 2)
-  assert.equal(button(v.node, 'Focus').length, 2)
+  assert.equal(button(v.node, 'Output').length, 2)
+  assert.equal(button(v.node, 'Go to terminal').length, 2)
 })
 
 test('Show output reads once on click and shows the lines; Focus asks Orca; nothing else is called', async () => {
   const calls: any[] = []
   const v = createWorkersView({ request: async (name: string, input: any) => { calls.push([name, input]); return name === 'workers.read' ? list([row()]) : name === 'workers.output' ? { ok: true, lines: ['hello', 'world'] } : { ok: true } } })
   await v.load()
-  button(v.node, 'Show output')[0].click()
+  button(v.node, 'Output')[0].click()
   await settle()
   assert.deepEqual(calls.at(-1), ['workers.output', { key: 'k1' }])
   const pre = v.node.all((n) => n.tag === 'pre')[0]
   assert.equal(pre.textContent, 'hello\nworld')
   assert.ok(button(v.node, 'Refresh output').length === 1 && button(v.node, 'Hide output').length === 1)
-  button(v.node, 'Focus')[0].click()
+  button(v.node, 'Go to terminal')[0].click()
   await settle()
   assert.deepEqual(calls.at(-1), ['workers.focus', { key: 'k1' }])
   button(v.node, 'Hide output')[0].click()
@@ -67,7 +67,7 @@ test('open output survives a refresh while the agent is listed and goes when it 
   let rows = [row()]
   const v = createWorkersView({ request: async (name: string) => (name === 'workers.read' ? list(rows) : { ok: true, lines: ['kept'] }) })
   await v.load()
-  button(v.node, 'Show output')[0].click()
+  button(v.node, 'Output')[0].click()
   await settle()
   await v.load()
   assert.equal(v.node.all((n) => n.tag === 'pre')[0].textContent, 'kept')
@@ -82,7 +82,7 @@ test('open output survives a refresh while the agent is listed and goes when it 
 test('an agent with no terminal has no buttons; errors are shown with a retry', async () => {
   const v = createWorkersView({ request: async () => list([row({ key: null, canRead: false, canFocus: false })]) })
   await v.load()
-  assert.equal(button(v.node, 'Focus').length, 0)
+  assert.equal(button(v.node, 'Go to terminal').length, 0)
   assert.ok(v.node.textContent.includes('no terminal'))
   const bad = createWorkersView({ request: async () => { throw new Error('x') } })
   await bad.load()
@@ -90,16 +90,16 @@ test('an agent with no terminal has no buttons; errors are shown with a retry', 
   assert.equal(button(bad.node, 'Try again').length, 1)
   const refused = createWorkersView({ request: async (n: string) => (n === 'workers.read' ? list([row()]) : { ok: false, message: 'Orca could not read that terminal.' }) })
   await refused.load()
-  button(refused.node, 'Show output')[0].click()
+  button(refused.node, 'Output')[0].click()
   await settle()
   assert.ok(refused.node.textContent.includes('Orca could not read that terminal.'))
 })
 
-test('stats show the four tiles and one quiet breakdown, from reported numbers only', async () => {
+test('stats show the three tiles and one quiet breakdown, from reported numbers only', async () => {
   const v = createWorkersView({ request: async () => list([row({ state: 'blocked', stateLabel: 'Blocked' })], [fin()]) })
   await v.load()
   const t = v.node.textContent
-  for (const part of ['Needs attention', '1 blocked · 0 waiting', 'Working', '2 of 2 with a terminal', 'Finished', '1 open · 1 settled', 'Failed', 'in recent bot work', 'Agents', 'claude 2', 'Models', 'model-a 1', '1 not reported', '2 workspaces', '1 PR']) assert.ok(t.includes(part), part)
+  for (const part of ['Blocked', '1 blocked · 0 waiting', 'Running', '1 working · 2 with a terminal', 'Finished', '1 still open · 1 failed', 'Agents', 'claude 2', 'Models', 'model-a: 1', '1 not reported', '2 workspaces', '1 PR']) assert.ok(t.includes(part), part)
   assert.equal(v.node.all((n) => n.className.includes('wk-tile-alert')).length, 1, 'highlighted only when something needs attention')
   assert.ok(!/token|cost|\$/i.test(t))
   const quiet = createWorkersView({ request: async () => ({ ...list([row()]), stats: stats({ attention: { total: 0, blocked: 0, waiting: 0 }, models: [], modelsUnreported: 2 }) }) })
@@ -108,10 +108,10 @@ test('stats show the four tiles and one quiet breakdown, from reported numbers o
   assert.ok(!quiet.node.textContent.includes('Models'), 'no models are listed when Orca reported none')
 })
 
-test('an urgent row gets the primary Focus button; a working row does not', async () => {
+test('an urgent row gets the primary Go to terminal button; a working row does not', async () => {
   const v = createWorkersView({ request: async () => list([row({ key: 'u', state: 'blocked', stateLabel: 'Blocked' }), row({ key: 'k2' })]) })
   await v.load()
-  const focus = button(v.node, 'Focus')
+  const focus = button(v.node, 'Go to terminal')
   assert.equal(focus.filter((b) => b.className.includes('btn-primary')).length, 1)
   assert.equal(v.node.all((n) => n.className.includes('wk-urgent')).length, 1)
 })
@@ -123,7 +123,7 @@ test('finished workers: PR chip opens a GitHub link on a click, output only whil
   await v.load()
   const t = v.node.textContent
   assert.ok(t.includes('Finished workers') && t.includes('Done · terminal open') && t.includes('Failed') && t.includes('Terminal closed'))
-  assert.equal(button(v.node, 'Show output').length, 1)
+  assert.equal(button(v.node, 'Output').length, 1)
   assert.deepEqual(opened, [])
   v.node.all((n) => n.tag === 'button' && n.className === 'chip')[0].click()
   v.node.all((n) => n.tag === 'button' && n.className === 'chip')[1].click()
@@ -134,7 +134,7 @@ test('finished workers: PR chip opens a GitHub link on a click, output only whil
 test('output opens inside its own row with Refresh output and Hide output', async () => {
   const v = createWorkersView({ request: async (n: string) => (n === 'workers.read' ? list([row()]) : { ok: true, lines: ['a'] }) })
   await v.load()
-  button(v.node, 'Show output')[0].click()
+  button(v.node, 'Output')[0].click()
   await settle()
   const article = v.node.all((n) => n.tag === 'article')[0]
   assert.ok(article.all((n) => n.tag === 'pre').length === 1, 'the preview sits in the row, not in a grid cell')

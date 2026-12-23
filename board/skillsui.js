@@ -119,7 +119,7 @@ function skillRow({ name, description, label, checked, disabled, onToggle, id })
   return li
 }
 
-const OFF_NOTE = 'Off · moved to skills-disabled/ (not deleted).'
+const OFF_NOTE = 'Off. Not deleted.'
 const BOT_FIELDS = [
   ['name', 'Name', 'input', 'Letters, numbers, spaces, dots, dashes.'],
   ['purpose', 'Purpose', 'text', 'One job, in a sentence.'],
@@ -128,23 +128,23 @@ const BOT_FIELDS = [
 ]
 
 /** One bot's Skills block, inside that bot's own card. Confirm and Cancel appear right here. */
-export function botSkills({ request, bot, library, reload, initialNote = '' }) {
+export function botSkills({ request, bot, library, reload, initialNote = '', openSet = new Set() }) {
   const box = el('div', 'bot-skills')
-  const head = el('div', 'bot-skills-head')
-  head.append(el('h4', 'bot-skills-title', 'Skills'))
-  box.append(head)
   const note = status()
   const confirmHost = el('div', 'confirm-host')
   if (!bot) {
-    head.append(el('span', 'bot-skills-meta', 'Read-only'))
-    box.append(el('p', 'template-note', 'Orca did not link a skills folder for this bot.'))
+    box.append(el('p', 'template-note', 'Skills are read-only: Orca did not link a skills folder for this bot.'))
     return box
   }
-  head.append(el('span', 'bot-skills-meta', `${bot.on.length} on · ${bot.off.length} off`))
-  if (!bot.writable) {
-    head.lastChild.textContent = 'Read-only'
-    box.append(el('p', 'template-note', bot.reason))
-  }
+  // Folded into one row, so the bot's health stays in view.
+  const fold = el('details', 'bot-skills-fold')
+  fold.open = openSet.has(bot.folder)
+  fold.addEventListener('toggle', () => (fold.open ? openSet.add(bot.folder) : openSet.delete(bot.folder)))
+  const summary = el('summary', 'bot-skills-head')
+  summary.append(el('span', 'bot-skills-title', `${bot.on.length} ${bot.on.length === 1 ? 'skill' : 'skills'} on${bot.off.length ? ` · ${bot.off.length} off` : ''}${bot.writable ? '' : ' · Read-only'}`))
+  fold.append(summary)
+  box.append(fold)
+  if (!bot.writable) fold.append(el('p', 'template-note', bot.reason))
   const ul = el('ul', 'skill-list')
   const done = (m) => reload(bot.name, m)
   for (const s of bot.on) {
@@ -160,7 +160,7 @@ export function botSkills({ request, bot, library, reload, initialNote = '' }) {
     } }))
   }
   if (!bot.on.length && !bot.off.length) ul.append(el('li', 'lane-empty', 'No skills.'))
-  box.append(ul)
+  fold.append(ul)
   if (bot.writable) {
     const have = new Set([...bot.on, ...bot.off].map((s) => s.name))
     const opts = []
@@ -180,7 +180,7 @@ export function botSkills({ request, bot, library, reload, initialNote = '' }) {
       sel.addEventListener('change', () => {
         if (sel.value) confirmFlow({ request, input: { kind: 'skill.add', bot: bot.folder, source: sel.value }, host: confirmHost, note, done })
       })
-      box.append(sel)
+      fold.append(sel)
     }
   }
   box.append(confirmHost, note)
@@ -214,7 +214,7 @@ export function createBuilder({ request, skills, draft, reload }) {
   modes.setAttribute('role', 'group')
   modes.setAttribute('aria-label', 'How to start')
   const modeButtons = {}
-  for (const [id, label] of [['template', 'From template'], ['custom', 'Custom design (4 fields)']]) {
+  for (const [id, label] of [['template', 'From template'], ['custom', 'Start from scratch']]) {
     const b = button(label, 'seg-btn', () => setMode(id))
     modeButtons[id] = b
     modes.append(b)
@@ -318,9 +318,9 @@ export function createBuilder({ request, skills, draft, reload }) {
   const step1 = el('section', 'builder-card')
   step1.setAttribute('aria-labelledby', 'step1-head')
   const s1h = el('div', 'step-head')
-  const s1t = el('h3', 'sub-head', 'Step 1 · Command preview')
+  const s1t = el('h3', 'sub-head', '1. Ask a bot to create it')
   s1t.id = 'step1-head'
-  s1h.append(s1t, el('span', 'step-tag', 'Runs nothing'))
+  s1h.append(s1t)
   const out = el('div', 'tpl-preview')
   const note = status()
   const confirmHost = el('div', 'confirm-host')
@@ -382,6 +382,12 @@ export function createBuilder({ request, skills, draft, reload }) {
     const me = ++seq
     const custom = modeNow() === 'custom'
     const sk = chosen()
+    // Nothing typed yet is not a mistake, so it gets a hint and no error.
+    const typed = custom ? customBody() : formBody()
+    if (!typed.name.trim() && !typed.purpose.trim()) {
+      out.replaceChildren(el('p', 'field-hint', 'Add a name and a purpose to see the request.'))
+      return
+    }
     Promise.resolve()
       .then(() => (custom ? request('offer.build', customBody()) : request('create.build', formBody())))
       .then(
@@ -508,9 +514,9 @@ export function createBuilder({ request, skills, draft, reload }) {
   // Step two: after the bot exists, copy the chosen skills into it.
   const step2 = el('section', 'builder-card tpl-step2')
   step2.setAttribute('aria-labelledby', 'step2-head')
-  const s2t = el('h3', 'sub-head', 'Step 2 · After you press Create bot')
+  const s2t = el('h3', 'sub-head', '2. Add extra skills (optional)')
   s2t.id = 'step2-head'
-  step2.append(s2t, el('p', 'field-hint', 'Use this for skills that are not on the card, or if the new bot says it could not add its own.'))
+  step2.append(s2t, el('p', 'field-hint', 'After you press Create bot: use this for skills that are not on the card, or if the new bot says it could not add its own.'))
   const target = el('select', 'field-input')
   target.id = 'tpl-target'
   target.setAttribute('aria-label', 'Bot to add the skills to')

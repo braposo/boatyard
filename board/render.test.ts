@@ -73,7 +73,7 @@ test('the real worker answer renders all five lanes, the archive and usage, with
   assert.equal(root.find((n) => n.id === 'tab-done')?.textContent.includes('2'), true)
   // Usage: one row per provider Orca reports, tied to no item.
   const usage = root.find((n) => n.className === 'usage')!.textContent
-  assert.ok(usage.includes('claude') && usage.includes('Session 36%') && usage.includes('Weekly 51%') && usage.includes('codex') && usage.includes('Session 100%') && usage.includes('Resets'))
+  assert.ok(usage.includes('claude') && usage.includes('Session used 36%') && usage.includes('Week used 51%') && usage.includes('codex') && usage.includes('Session used 100%') && usage.includes('Resets'))
   assert.ok(!usage.includes('gemini'))
   // Nothing Orca does not provide is shown.
   for (const t of ['unknown', 'Unknown', 'Tokens', 'Cost', 'Quota', 'No linked workers', 'Type', 'model model-a']) assert.ok(!text.includes(t), t)
@@ -140,7 +140,7 @@ test('clicking a card reads that item on demand and shows its real fields, then 
   await settle()
   assert.deepEqual(asked, ['u1'])
   const text = root.textContent
-  for (const t of ['#1', 'Synthetic title 1', 'Alpha', 'In progress', 'Synthetic done means', 'Synthetic description', 'claude', 'model-a', 'working', 'Synthetic worker task', 'ws-one', 'Synthetic comment', 'Planned', 'In progress', 'Synthetic note', 'Back to Board', 'You', 'owner']) assert.ok(text.includes(t), t)
+  for (const t of ['#1', 'Synthetic title 1', 'Alpha', 'In progress', 'Synthetic done means', 'Synthetic description', 'Claude model-a', 'Working', 'Synthetic worker task', 'ws-one', 'Synthetic comment', 'Planned', 'In progress', 'Synthetic note', 'Back to Board', 'You', 'owner']) assert.ok(text.includes(t), t)
   assert.ok(text.indexOf('Synthetic note') < text.indexOf('Synthetic comment')) // newest first
   // Only the github.com pull request link is offered; it opens through the host on a click.
   assert.ok(!text.includes('evil.example'))
@@ -212,7 +212,8 @@ test('cards put the title first and one meta line after it, with no repeated sta
   const cards = all(root, (n) => n.tag === 'article' && n.className.startsWith('card'))
   assert.equal(cards.length, 6) // four open and two recent finished
   for (const c of cards) {
-    assert.equal(c.children[0].className, 'title') // title first
+    assert.equal(c.children[0].className, 'card-head') // title first, number beside it
+    assert.equal(c.children[0].children[0].className, 'title')
     assert.equal(c.children[1].className, 'meta-line') // then one compact meta line
     assert.equal(all(c, (n) => n.tag === 'dl').length, 0) // no label/value rows
   }
@@ -339,7 +340,7 @@ test('a finished item shows what the worker reported, as text, with Show more an
   assert.deepEqual(marks, { done: false, cancelled: false })
   const proof = detail.find((n) => n.className === 'proof')!
   const text = proof.textContent
-  for (const t of ['Worker report', 'Synthetic task ctx_1', 'claude', 'Synthetic subject', 'Checked the invented flow.', 'Boatyard has not checked it.', 'Show more', '<img src=x onerror=alert(1)>']) assert.ok(text.includes(t), t)
+  for (const t of ['Worker report', 'Synthetic task ctx_1', 'Claude', 'Synthetic subject', 'Checked the invented flow.', 'Boatyard has not checked it.', 'Show more', '<img src=x onerror=alert(1)>']) assert.ok(text.includes(t), t)
   assert.ok(!/verified/i.test(text) && !text.includes('No proof'))
   assert.equal(proof.find((n) => n.tag === 'img' || n.tag === 'a'), null)
   assert.ok(all(proof, (n) => n.className === 'inline-link').every((b) => b.textContent.startsWith('github.com/')), 'only GitHub links are live')
@@ -370,4 +371,69 @@ test('the Archive marks a done item without proof and leaves a cancelled one alo
   const rows = all(root, (n) => n.className === 'archive-item')
   assert.ok(rows.length >= 2 && rows.every((r) => r.textContent.includes('No proof')), 'done items with no links')
   assert.ok(!calls.some((c) => c.startsWith('bot item show')), 'the marks come from the list already read')
+})
+
+test('with no bots at all the board shows one next step, and it opens the Bots tab', async () => {
+  const empty = { ok: true, items: [], finished: [], finishedKnown: true, usage: [], usageKnown: true, bots: 0, botNames: [], skippedBots: 0, hidden: 0, finishedHidden: 0, fetchedAt: 1, workersRead: 0, workersTotal: 0 }
+  const root = new Node_('div')
+  mount(root as any, async (n: string) => (n === 'board.read' ? empty : { ok: false, message: 'Synthetic' }))
+  await settle()
+  assert.ok(root.textContent.includes('No bots yet') && !root.textContent.includes('Nothing planned.'))
+  buttonWith(root, 'Get Shipwright').click()
+  assert.equal(switchOf(root, 'Bots').attrs['aria-pressed'], 'true')
+})
+
+test('a nearly used limit is said in words on the narrow lines, and the full blocks open on a click', async () => {
+  const usage = [{ provider: 'codex', session: { usedPercent: 0, resetsAt: null }, weekly: { usedPercent: 92, resetsAt: null } }]
+  const root = new Node_('div')
+  mount(root as any, async () => ({ ok: true, items: [], finished: [], finishedKnown: true, usage, usageKnown: true, bots: 1, botNames: ['Alpha'], skippedBots: 0, hidden: 0, finishedHidden: 0, fetchedAt: 1, workersRead: 0, workersTotal: 0 }))
+  await settle()
+  const brief = root.find((n) => n.className === 'usage-brief')!.textContent
+  assert.ok(brief.includes('92%') && brief.includes('Weekly limit nearly used.') && !brief.includes('Session limit'))
+  const more = buttonWith(root, 'Show trends and reset times')
+  more.click()
+  assert.equal(more.attrs['aria-expanded'], 'true')
+  assert.equal(root.find((n) => n.className === 'usage usage-open') !== null, true)
+})
+
+test('Open chat on a question opens the chat that asked, and no chat id reaches the panel', async () => {
+  const askedChat = '11111111-2222-3333-4444-555555555555'
+  const home = '99999999-2222-3333-4444-555555555555'
+  const show = showAnswer('u2') as any
+  show.result.item = { ...show.result.item, status: 'needs_you', chat: { id: home, kind: 'home' }, question: { questions: [{ text: 'Synthetic question?', options: [{ label: 'Yes' }] }] } }
+  show.result.events = [{ id: 'e9', kind: 'status', actor: { kind: 'bot', botId: 'b1', chatId: askedChat }, data: { ask: { questions: [] } }, at: 1797800400000 }]
+  const ran: string[] = []
+  const run = async (args: string[]) => {
+    const k = args.join(' ')
+    ran.push(k)
+    if (k.startsWith('bot item show ')) return JSON.stringify(show)
+    if (k.startsWith('bot chats open ')) return JSON.stringify({ ok: true, result: {} })
+    return cli(args)
+  }
+  const worker = await mountWorker({ default: createActivate({ read: () => readBoard(run), readOne: (uid: string, _r: any, paths: any, asked: any) => readItem(uid, run, paths, asked), run }) }, { host: mockHost({}) })
+  await worker.request('board.read')
+  const answer: any = await worker.request('item.read', { uid: 'u2' })
+  assert.equal(answer.item.canChat, true)
+  assert.ok(!JSON.stringify(answer).includes(askedChat) && !JSON.stringify(answer).includes(home))
+  assert.deepEqual(await worker.request('item.chat', { uid: 'u2' }), { ok: true })
+  assert.equal(ran.at(-1), `bot chats open ${askedChat} --bot Alpha --focus --json`)
+  assert.equal(((await worker.request('item.chat', { uid: 'u1' })) as any).ok, false)
+  await worker.deactivate()
+})
+
+test('a question item shows its context, question line and choices, with nothing to press but Open chat', async () => {
+  const show = showAnswer('u2') as any
+  show.result.item = { ...show.result.item, status: 'needs_you', question: { eventId: 'e9', text: 'Synthetic context.', gist: 'Short', decisions: [{ question: 'Synthetic question line?', replies: [{ label: 'Synthetic first', recommended: true }, { label: 'Synthetic second' }] }] } }
+  const run = async (args: string[]) => (args.join(' ').startsWith('bot item show ') ? JSON.stringify(show) : cli(args))
+  const worker = await mountWorker({ default: createActivate({ read: () => readBoard(run), readOne: (uid: string, _r: any, paths: any, asked: any) => readItem(uid, run, paths, asked), run }) }, { host: mockHost({}) })
+  const root = new Node_('div')
+  mount(root as any, (name: string, input?: any) => worker.request(name, input))
+  await settle()
+  root.find((n) => n.tag === 'button' && String(n.attrs['aria-label']).startsWith('Open item 2'))!.click()
+  await settle()
+  const box = root.find((n) => n.className === 'standing')!
+  for (const t of ['Synthetic context.', 'Synthetic question line?', 'Synthetic first', 'Recommended', 'Synthetic second']) assert.ok(box.textContent.includes(t), t)
+  assert.equal(all(box, (n) => n.tag === 'li').length, 2)
+  assert.equal(all(box.find((n) => n.className === 'decision')!, (n) => n.tag === 'button').length, 0)
+  await worker.deactivate()
 })

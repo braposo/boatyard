@@ -65,7 +65,7 @@ test('custom design: four fields, the exact command in the preview, request text
   const draft: any = {}
   const root = botsView({ data, now: NOW, request: skillsRequest2(calls), openExternal: async () => ({}), onOpen() {}, draft }) as any as N
   await settle()
-  btn(root, 'Custom design (4 fields)').fire('click')
+  btn(root, 'Start from scratch').fire('click')
   const vals = ['Example Bot', 'Keeps things tidy.', 'the owner', 'Never email anyone.']
   ;['name', 'purpose', 'audience', 'never'].forEach((id, i) => { const f = sel(root, `design-${id}`); f.value = vals[i]; f.fire('input') })
   assert.deepEqual(draft.custom, { name: vals[0], purpose: vals[1], audience: vals[2], never: vals[3] })
@@ -82,7 +82,7 @@ test('custom design: four fields, the exact command in the preview, request text
 test('a refused custom form shows the reason and no request text', async () => {
   const root = botsView({ data, now: NOW, request: async (n: string) => (n === 'skills.read' ? skillsAnswer : { ok: false, message: 'Name is required.' }), openExternal: async () => ({}), onOpen() {}, draft: {} }) as any as N
   await settle()
-  btn(root, 'Custom design (4 fields)').fire('click')
+  btn(root, 'Start from scratch').fire('click')
   btn(root, 'Get request text').fire('click')
   await settle()
   assert.ok(root.textContent.includes('Name is required.'))
@@ -114,10 +114,10 @@ test('the Bots tab shows the three-part switch, keeps Usage on the Board only, a
   switches[2].fire('click')
   await settle()
   assert.equal(root.all((n) => n.className === 'usage').length, 0, 'no duplicate Usage strip on Bots')
-  const seg = root.all((n) => n.tag === 'button' && n.className === 'seg-btn' && !n.textContent.includes('From') && !n.textContent.includes('Custom'))
+  const seg = root.all((n) => n.tag === 'button' && n.className === 'seg-btn' && !n.textContent.includes('From') && !n.textContent.includes('scratch'))
   assert.deepEqual(seg.map((b) => b.textContent.replace(/\s+\d+$/, '').trim()), ['Overview', 'Create bot', 'Templates', 'Defaults'])
   assert.ok(seg[0].textContent.includes('2') && seg[2].textContent.includes('2'), 'counts: 2 bots, 1 community + 1 example template')
-  assert.ok(root.textContent.includes('Every write asks for your confirm. Skills are never deleted.'))
+  assert.ok(root.textContent.includes('Boatyard asks before it changes anything. Skills are never deleted.'))
   const panels = root.all((n) => n.className.startsWith('panel '))
   const shown = () => panels.filter((p) => !p.hidden).map((p) => p.className.replace('panel panel-', ''))
   assert.deepEqual(shown(), ['overview'])
@@ -172,7 +172,7 @@ test('the template picker fills the form and toggles skills, and the request tex
   const bundled = checks.find((c) => c.checked === true && c.disabled === false)!
   assert.ok(builder.textContent.includes('Not found on this computer'))
   assert.ok(checks.some((c) => c.disabled === true), 'an unresolved skill cannot be chosen')
-  assert.ok(root.textContent.includes('Step 1 · Command preview') && root.textContent.includes('Runs nothing') && root.textContent.includes('Step 2 · After you press Create bot'))
+  assert.ok(root.textContent.includes('1. Ask a bot to create it') && root.textContent.includes('2. Add extra skills (optional)'))
   assert.ok(root.textContent.includes('Skills added after you create it: bundled.'))
   bundled.checked = false
   bundled.fire('change')
@@ -214,7 +214,7 @@ test('skills sit in each bot card; Confirm and Cancel appear inside the card tha
   const alphaCard = cards.find((c) => c.textContent.includes('alpha-skill'))!
   const idleCard = cards.find((c) => c.textContent.includes('Idle'))!
   const text = alphaCard.textContent
-  assert.ok(text.includes('alpha-skill') && text.includes('old-skill') && text.includes('1 on · 1 off') && text.includes('Off · moved to skills-disabled/ (not deleted)'))
+  assert.ok(text.includes('alpha-skill') && text.includes('old-skill') && text.includes('1 skill on · 1 off') && text.includes('Off. Not deleted.'))
   assert.ok(idleCard.textContent.includes('did not link a skills folder'), 'a bot with no skills folder says so')
   assert.ok(root.textContent.includes('Add a skill from library…'))
   const rows = alphaCard.all((n) => n.className === 'skill')

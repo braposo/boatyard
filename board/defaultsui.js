@@ -56,7 +56,7 @@ export function defaultsPanel({ request }) {
     if (id) refs.set(id, b)
     return b
   }
-  const tag = (changed) => el('span', changed ? 'default-tag changed' : 'default-tag', changed ? 'Changed' : 'Default')
+  const tags = (changed) => (changed ? [el('span', 'default-tag changed', 'Changed')] : [])
 
   const show = (id, focus) => {
     editing = id
@@ -96,7 +96,9 @@ export function defaultsPanel({ request }) {
   function entry({ id, label, changed, key, settingId, view, editor, start }) {
     const box = el('div', 'default-item')
     const head = el('div', 'default-head')
-    head.append(el('h4', 'default-name', label), tag(changed))
+    const side = el('div', 'default-side')
+    side.append(...tags(changed))
+    head.append(el('h4', 'default-name', label), side)
     box.append(head)
     const { host, note, send } = change(id)
     const row = el('div', 'default-actions')
@@ -108,10 +110,10 @@ export function defaultsPanel({ request }) {
       row.append(button('Save', null, () => send(key, value(), settingId), { cls: 'btn btn-primary' }), button('Cancel', null, () => close(id), { cls: 'btn btn-quiet' }))
     } else {
       box.append(view())
-      row.append(button('Edit', `edit-${id}`, () => {
+      side.append(button('Edit', `edit-${id}`, () => {
         start?.()
         show(id, `first-${id}`)
-      }, { aria: `Edit ${label}` }))
+      }, { cls: 'link-btn default-edit', aria: `Edit ${label}` }))
     }
     if (changed) row.append(button('Put back the default', null, () => send(key, null, settingId), { cls: 'btn btn-quiet', aria: `Put back the default for ${label}` }))
     box.append(row, host, note)
@@ -219,7 +221,7 @@ export function defaultsPanel({ request }) {
       const summary = el('summary', 'work-summary')
       const words = el('span', 'work-words')
       words.append(el('span', 'default-name', TYPE_LABELS[r.type] ?? r.type), el('span', 'work-now', r.used === null || r.used === undefined ? (r.here ? 'Nothing available now' : '') : modelName(r.list[r.used])))
-      summary.append(words, tag(r.changed))
+      summary.append(words, ...tags(r.changed))
       details.append(summary, entry({
         id, label: `${TYPE_LABELS[r.type] ?? r.type} order`, changed: r.changed, key: 'route', settingId: r.type,
         view: () => {

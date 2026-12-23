@@ -330,7 +330,7 @@ test('UI: Stop and Close confirm inside their row; Cancel runs nothing; Confirm 
   await v.load()
   const root = v.node as any as N
   assert.ok(!root.textContent.includes('no terminal'))
-  buttons(root, 'Open workspace')[0].click()
+  buttons(root, 'Workspace')[0].click()
   await settle()
   assert.deepEqual(calls.at(-1), ['workers.openWorkspace', { key: 'a' }])
   buttons(root, 'Close')[0].click()

@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { launcherPath } from './orcapath.mjs'
 import { normalizeBotWork, normalizeSupervised } from './ledger.mjs'
-import { MAX_PAGES, MAX_WORKERS, applyWorkerInfo, normalizeDetail, isItemRef, workspacePath, isCursor, isDispatchRef, normalizeBots, normalizePages, normalizeUsage, normalizeWorkList, normalizeWorkerInfo } from './normalize.mjs'
+import { MAX_PAGES, MAX_WORKERS, applyWorkerInfo, askedFrom, normalizeDetail, isItemRef, workspacePath, isCursor, isDispatchRef, normalizeBots, normalizePages, normalizeUsage, normalizeWorkList, normalizeWorkerInfo } from './normalize.mjs'
 
 const ENV_KEYS = ['PATH', 'Path', 'SystemRoot', 'USERPROFILE', 'HOME', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP']
 
@@ -162,9 +162,12 @@ export async function readBoard(run = runCli) {
 /** One item's detail, read on demand when its card is opened: `bot item show <uid>` plus
  *  `worker-show` for each linked worker (at most 10). A worker that cannot be read only loses its
  *  model and workspace. `uid` must match a strict pattern; the answer must be for that item. */
-export async function readItem(uid, run = runCli, paths = new Map()) {
+export async function readItem(uid, run = runCli, paths = new Map(), asked = {}) {
   if (!isItemRef(uid)) throw badOutput()
-  const detail = normalizeDetail(await getJson(run, itemShowArgs(uid)), uid)
+  const page = await getJson(run, itemShowArgs(uid))
+  const detail = normalizeDetail(page, uid)
+  // For the worker only, like the paths: the chat ids never reach a panel.
+  if (detail.question) Object.assign(asked, askedFrom(page))
   const refs = [...new Set(detail.workers.map((w) => w.ref).filter(isDispatchRef))].slice(0, 10)
   const infoByRef = new Map()
   await Promise.all(

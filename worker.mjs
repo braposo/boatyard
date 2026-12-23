@@ -19,7 +19,7 @@ import { HISTORY_KEY, addSnapshot, analyzeUsage, sanitize, toStored } from './bo
 import { OUTPUT_LINES, buildWorkers, cleanOutput, createAgentAlerts, createThrottle, diffNeedsYou, needsYouNotice, readAgents, statusBarState, MAX_WORKERS } from './board/live.mjs'
 
 const MESSAGES = {
-  cli_missing: 'The Orca command line was not found on this computer.',
+  cli_missing: 'The Orca command line was not found on this computer. Restart Orca, then try again.',
   cli_failed: 'The Orca command line could not read that.',
   timeout: 'Reading the board timed out.',
   bad_output: 'The board answer was not in the expected shape.',
@@ -44,6 +44,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     let inflight = null
     let last = null // { at, result } held in memory only, to absorb repeated clicks
     const openable = new Map() // `${uid} ${ref}` -> workspace id, from the last item.read; memory only
+    const askChats = new Map() // uid -> the chat a held question was asked from; memory only
     let known = new Set() // ids from the last board read, in memory only; item.read answers only for these
     const scope = { bot: 'All bots', where: 'This computer' }
 
@@ -435,6 +436,19 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       }
     })
 
+    // Opens the chat a question was asked from. The panel names only the item.
+    orca.panels.handle('item.chat', async (input) => {
+      try {
+        const asked = askChats.get(input && typeof input === 'object' ? input.uid : null)
+        const bot = asked ? (await listBots()).find((b) => b.id === asked.botId) : null
+        if (!bot || bot.name.startsWith('-')) return { ok: false, message: 'That chat could not be found. Reopen the item and try again.' }
+        await command(['bot', 'chats', 'open', asked.chat, '--bot', bot.name, '--focus', '--json'], 'Orca could not open that chat.')
+        return { ok: true }
+      } catch (e) {
+        return fail('item.chat', e)
+      }
+    })
+
     // A worker's workspace is offered only when workspace.list has a real workspace at that exact
     // path. The id stays here; the panel only learns `canOpen`.
     async function resolveWorkspaces(uid, item, paths) {
@@ -466,8 +480,12 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       if (typeof uid !== 'string' || !known.has(uid)) return { ok: false, code: 'not_listed', message: MESSAGES.not_listed }
       try {
         const paths = new Map()
-        const item = await readOne(uid, undefined, paths)
+        const asked = {}
+        const item = await readOne(uid, undefined, paths, asked)
         await resolveWorkspaces(uid, item, paths)
+        if (asked.chat) askChats.set(uid, asked)
+        else askChats.delete(uid)
+        item.canChat = Boolean(asked.chat)
         return { ok: true, item }
       } catch (e) {
         const code = e && Object.hasOwn(MESSAGES, e.code) ? e.code : 'cli_failed'

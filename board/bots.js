@@ -61,7 +61,7 @@ function botCard({ r, now, onOpen, onChat, chatError, skillsNode }) {
   if (r.staleCount > 0) alerts.push(pill(`${r.staleCount} Waiting >${CHECKUP_DAYS}d`, 'warn'))
   if (r.failed > 0) alerts.push(pill(`${r.failed} Failed worker (${CHECKUP_DAYS}d)`, 'danger'))
   if (alerts.length) line.append(...alerts)
-  else line.append(pill(r.open === 0 ? 'Idle' : 'Healthy', 'quiet'))
+  else line.append(pill(r.open === 0 ? 'Idle' : 'Nothing overdue', 'quiet'))
   line.append(el('span', 'bot-counts', r.open === 0 ? 'No open items.' : `${r.byStatus.planned} planned · ${r.byStatus.in_progress} in progress · ${r.byStatus.waiting} waiting`))
   li.append(line)
   if (r.oldest) {
@@ -166,7 +166,7 @@ export function botsView({ data, now, request, openExternal, onOpen, draft = {} 
     buttons[id] = b
     seg.append(b)
   }
-  bar.append(seg, el('p', 'bots-note', 'Every write asks for your confirm. Skills are never deleted.'))
+  bar.append(seg, el('p', 'bots-note', 'Boatyard asks before it changes anything. Skills are never deleted.'))
   const panels = { overview: el('div', 'panel panel-overview'), create: el('div', 'panel panel-create'), templates: el('div', 'panel panel-templates'), defaults: el('div', 'panel panel-defaults') }
   wrap.append(bar, panels.overview, panels.create, panels.templates, panels.defaults)
   const sub = () => (Object.hasOwn(panels, draft.sub) ? draft.sub : 'overview')
@@ -216,7 +216,7 @@ export function botsView({ data, now, request, openExternal, onOpen, draft = {} 
       if (!skills) node = skeleton()
       else {
         const mine = skills.bots.find((b) => b.name === r.bot) || null
-        node = botSkills({ request, bot: mine, library: skills.library, reload, initialNote: lastNote && lastNote.bot === r.bot ? lastNote.text : '' })
+        node = botSkills({ request, bot: mine, library: skills.library, reload, openSet: (draft.skillsOpen ??= new Set()), initialNote: lastNote && lastNote.bot === r.bot ? lastNote.text : '' })
       }
       list.append(botCard({ r, now, onOpen, onChat: openChat, chatError: chatErrors.get(r.bot) ?? '', skillsNode: node }))
     }
