@@ -14,7 +14,7 @@ Look at the Orca status bar. The Needs you lane on the Board lists the items.
 
 ## Driving it with panel.py and plugin shot
 
-- Run `orca plugin shot local.watchbuoy --status-bar --out <proof>/status.png`.
+- Run `orca plugin shot local.boatyard --status-bar --out <proof>/status.png`.
 - Correct: the number equals the Needs you lane count on the Board.
 - Proof: the status bar shot and a Board shot taken together.
 - Changes anything: no.

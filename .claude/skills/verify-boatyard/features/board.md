@@ -14,7 +14,7 @@ Open Boatyard. Board is the first tab. Archive is the last.
 
 ## Driving it with panel.py and plugin shot
 
-- Run `panel.py click "Board"`, then `orca plugin shot local.watchbuoy --panel board`. The narrow sidebar shows a lane switcher. A wide panel shows five columns.
+- Run `panel.py click "Board"`, then `orca plugin shot local.boatyard --panel board`. The narrow sidebar shows a lane switcher. A wide panel shows five columns.
 - Correct: the header says `Updated <time> · N open · M bots`, and N equals the items in `orca bot list` plus `orca bot item list --bot <name>` for each bot.
 - Check: compare the lane counts with `board.read` through `dev request`, then compare two or three items with `orca bot item list`.
 - Proof: the shot and the counts. Do not paste titles into anything committed.

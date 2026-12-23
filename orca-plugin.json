@@ -1,12 +1,54 @@
 {
   "manifestVersion": 2,
   "execution": "trusted-worker",
-  "id": "watchbuoy",
+  "id": "boatyard",
   "name": "Boatyard",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "license": "MIT",
   "icon": "icon.png",
-  "description": "Read-only board of every bot's items, an archive, provider usage, a Bots tab, and a live Workers view of running agents, with open, keep open, stop and close controls. A status bar count and desktop alerts tell you when something needs you. Local only; stopping, closing and file changes wait for your confirm.",
+  "cover": {
+    "path": "images/cover.png",
+    "alt": "Boatyard wide board in dark mode showing provider usage trends and five item lanes"
+  },
+  "screenshots": [
+    {
+      "path": "images/board-dark.png",
+      "alt": "Boatyard five-column board and provider usage meters with trend bars in dark mode",
+      "caption": "Five-column board with provider usage and trend bars",
+      "theme": "dark"
+    },
+    {
+      "path": "images/board-light.png",
+      "alt": "Boatyard five-column board and provider usage meters with trend bars in light mode",
+      "caption": "Wide board and usage strip in light mode",
+      "theme": "light"
+    },
+    {
+      "path": "images/item-detail.png",
+      "alt": "Boatyard item detail view showing a Needs you question, worker proof report, and timeline",
+      "caption": "Item detail with Needs you choices, Proof report, and timeline",
+      "theme": "light"
+    },
+    {
+      "path": "images/bots-overview.png",
+      "alt": "Boatyard Bots overview showing per-bot cards with five-state counts and overdue alerts",
+      "caption": "Bots overview with five-state counts and overdue pills",
+      "theme": "dark"
+    },
+    {
+      "path": "images/bot-stats.png",
+      "alt": "Boatyard Bot page Stats tab showing open counts, median status times, and automation metrics",
+      "caption": "Per-bot Stats with status medians and automation usage",
+      "theme": "light"
+    },
+    {
+      "path": "images/workers-tab.png",
+      "alt": "Boatyard Workers tab showing blocked, running, and finished workers with inline terminal output",
+      "caption": "Live Workers ledger with inline output and controls",
+      "theme": "dark"
+    }
+  ],
+  "description": "Board of every bot's items, provider usage, running workers, and a bot and skill builder, with Needs you alerts. Local only; changes wait for your confirmation.",
   "engines": {
     "orca": ">=1.4.291"
   },

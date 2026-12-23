@@ -5,7 +5,7 @@ description: "Prove a Boatyard feature on the real running Orca plugin: open the
 
 # Verify Boatyard
 
-Boatyard was called Watchbuoy and keeps the plugin id `watchbuoy`, so every `orca plugin` command names `local.watchbuoy`.
+Boatyard was called Watchbuoy and now uses the plugin id `boatyard`, so every `orca plugin` command names `local.boatyard`.
 
 Boatyard is an Orca plugin with an HTML sidebar panel, a wide board editor and a worker. It reads real bots, items, workers and terminals, and some buttons change them. Read **Safety** before you click anything.
 
@@ -25,8 +25,8 @@ Feature by feature steps are in [features/README.md](features/README.md).
 The plugin is normally already loaded as a development plugin.
 
 ```
-orca plugin list                      # local.watchbuoy should say running, dev
-orca plugin open local.watchbuoy --panel board
+orca plugin list                      # local.boatyard should say running, dev
+orca plugin open local.boatyard --panel board
 ```
 
 `open` shows the panel in the right sidebar. It does not bring Orca to the front.
@@ -38,9 +38,9 @@ Read only. Run it first, and again after anything surprising.
 
 ```
 orca plugin list
-orca plugin logs local.watchbuoy
-orca plugin dev request local.watchbuoy board.read --json
-orca plugin shot local.watchbuoy --panel board --out <proof>/doctor.png --json
+orca plugin logs local.boatyard
+orca plugin dev request local.boatyard board.read --json
+orca plugin shot local.boatyard --panel board --out <proof>/doctor.png --json
 ```
 
 Healthy: status running, no log errors, `result.ok` is true, and the shot reports `errors: []`.

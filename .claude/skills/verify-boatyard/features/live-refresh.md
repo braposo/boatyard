@@ -15,7 +15,7 @@ Leave the panel open while agents work.
 
 - Take a shot, wait for a minute or more while an agent changes state, take another. Do not press Refresh.
 - Correct: the Updated time or a lane count changes by itself.
-- `orca plugin dev emit local.watchbuoy workspace.created --data '{"workspaceId":"proof","kind":"worktree","path":"/proof","branch":"proof"}'` fires a test event at the worker. `delivered.worker` must be true.
+- `orca plugin dev emit local.boatyard workspace.created --data '{"workspaceId":"proof","kind":"worktree","path":"/proof","branch":"proof"}'` fires a test event at the worker. `delivered.worker` must be true.
 - Proof: both shots with their times.
 - Changes anything: no. Do not emit `agent.status.changed`, which can notify the owner.
 

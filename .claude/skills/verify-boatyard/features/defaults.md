@@ -13,7 +13,7 @@ Bots tab, Defaults. Open a kind of work to see its order.
 ## Driving it with panel.py and plugin shot
 
 - `panel.py click "Bots"`, `panel.py click "Defaults"`, then a shot, in light and in dark.
-- Read check: `orca plugin dev request local.watchbuoy defaults.read --json`.
+- Read check: `orca plugin dev request local.boatyard defaults.read --json`.
 - Correct: five rules and five kinds of work, all Default on a clean setup, one model per kind marked "Used now".
 - Write check: change the wait, read the confirm box, Confirm, check `~/.orca/boatyard/settings.json` holds only that key, then Put back and check it is gone.
 - Order check: Edit a kind of work, move a model, Save, read the confirm box, Cancel. Nothing changes.

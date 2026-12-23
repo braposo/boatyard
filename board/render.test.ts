@@ -465,7 +465,7 @@ test('worker: view.full writes its board file once and opens it in the plugin ed
   const calls: string[][] = []
   const run = async (args: string[]) => {
     calls.push(args)
-    return args[1] === 'list' ? JSON.stringify({ ok: true, result: { plugins: [{ name: 'Boatyard', status: 'running', pluginKey: 'local.watchbuoy' }] } }) : '{"ok":true}'
+    return args[1] === 'list' ? JSON.stringify({ ok: true, result: { plugins: [{ name: 'Boatyard', status: 'running', pluginKey: 'local.boatyard' }] } }) : '{"ok":true}'
   }
   const worker = await mountWorker({ default: createActivate({ run, home, read: async () => new Promise(() => {}), agents: async () => ({ agentsByWorkspace: new Map() }) }) }, { host: mockHost({}) })
   const file = join(home, '.orca', 'boatyard', 'Boatyard', 'Board.boatyard.json')
@@ -473,6 +473,6 @@ test('worker: view.full writes its board file once and opens it in the plugin ed
   await writeFile(file, 'kept')
   assert.deepEqual(await worker.request('view.full'), { ok: true })
   assert.equal(await readFile(file, 'utf8'), 'kept')
-  assert.deepEqual(calls.filter((c) => c[1] === 'open'), [['plugin', 'open', 'local.watchbuoy', '--editor', file], ['plugin', 'open', 'local.watchbuoy', '--editor', file]])
+  assert.deepEqual(calls.filter((c) => c[1] === 'open'), [['plugin', 'open', 'local.boatyard', '--editor', file], ['plugin', 'open', 'local.boatyard', '--editor', file]])
   await rm(home, { recursive: true, force: true })
 })
