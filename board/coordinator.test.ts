@@ -41,7 +41,7 @@ test('the published Coordinator instructions hold the nine general rules', async
     "6. When asked what is pending, say what can run at the same time and what depends on what.",
     "7. Say what is really ready: what was tested, what was not, and what still needs the owner.",
     "8. If something needs access no bot has, say exactly what is needed and ask the owner.",
-    "9. **Confirm big requests.** If a request has three or more separate changes, involves more than one bot or project, or includes spending, deploying or something hard to undo, reply first with what you understood, your main assumptions and who will do it. Hand nothing off until the owner confirms. If the owner corrects one point and nothing else, treat that as confirmation unless they ask to see it again. Small, clear requests go straight through. If the owner says not to wait, send the summary and carry on; approval limits still apply.",
+    "9. **Confirm big requests.** If a request has three or more separate changes, involves more than one bot or project, or includes spending, deploying or something hard to undo, reply first with what you understood, your main assumptions and who will do it. Hand nothing off until the owner confirms. If the owner corrects one point and nothing else, treat that as confirmation unless they ask to see it again. Small, clear requests go straight through. So does a memory sync, even to several bots: it needs no confirmation. If the owner says not to wait, send the summary and carry on; approval limits still apply.",
   ]) assert.ok(lines.includes(rule), rule)
   rmSync(home, { recursive: true, force: true })
 })
