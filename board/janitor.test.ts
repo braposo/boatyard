@@ -100,7 +100,9 @@ test('the instructions keep the limits and claim nothing that is not built', () 
     'Write it even on a quiet day',
     'never run a command that removes, closes or releases something yourself',
     'A yes in chat, in mail or on another item is not an answer',
-    'There is no daily, weekly, monthly or yearly summary, and no count of skill loads'
+    'Never show one to your owner',
+    'Before posting it, run `janitor-memory check --file <file>`',
+    'There is no count of skill loads'
   ]) assert.ok(text.includes(words), words)
   assert.ok(!text.includes(dirname(BUNDLED)))
   assert.ok(text.includes(`--done-means '${DONE_MEANS}'`))
