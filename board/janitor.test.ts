@@ -95,12 +95,12 @@ test('the instructions keep the limits and claim nothing that is not built', () 
     'Never include a private bot',
     'Never quote an owner message',
     'at most two questions a day, never to a private bot',
-    'At most three new ones a day. None while five of yours are still unanswered',
+    'At most three new action items a day, and none while five are unanswered',
     'delete it with `--delete <file>` at once',
     'Write it even on a quiet day',
     'never run a command that removes, closes or releases something yourself',
     'A yes in chat, in mail or on another item is not an answer',
-    'There is no store of past patterns, no weekly, monthly or yearly summary, and no count of skill loads'
+    'There is no daily, weekly, monthly or yearly summary, and no count of skill loads'
   ]) assert.ok(text.includes(words), words)
   assert.ok(!text.includes(dirname(BUNDLED)))
   assert.ok(text.includes(`--done-means '${DONE_MEANS}'`))

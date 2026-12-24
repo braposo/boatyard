@@ -59,7 +59,7 @@ Its instructions are `bundled/janitor.md`, published with this computer's comman
 orca bot create --offer --name Janitor --purpose 'Reviews how my bots are doing and suggests changes' --agent claude --model claude-sonnet-5-6 --effort medium --watches 'Bot items, runs, usage and the messages I type to active items' --does 'Before any work, reads ~/.orca/boatyard/live/janitor.md and follows it. Never: change anything without my yes. Reads ~/.orca/boatyard/live/rules.md before starting any work, and follows it. Add these skills once, before other work (core): ~/.orca/boatyard/live/add-skills in-your-own-words principle-prove-it-works unslop reflect sync-memory' --reports 'One daily report and at most three action items a day'
 ```
 
-It is also preselected in the Software factory setup, so Shipwright offers it with that team. Nothing schedules the daily run yet, so ask the bot for it. It keeps no store of past patterns and no weekly or monthly summaries, and skill loads are not counted.
+It is also preselected in the Software factory setup, so Shipwright offers it with that team. Nothing schedules the daily run yet, so ask the bot for it. It keeps a ledger of patterns in `~/.orca/boatyard/janitor/`, run through `live/janitor-ledger`: the script dates and counts them, holds the limits on suggestions, and refuses text that names a private bot, looks like a secret or copies six words in a row from your messages. It keeps no daily, weekly or monthly summaries, and skill loads are not counted.
 
 ### Collector script
 

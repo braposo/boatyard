@@ -111,6 +111,13 @@ function readTyped(dir, chats, { since, until }) {
   })
 }
 
+/** The owner's messages the digest could have shown since a time, for checking that none is copied. */
+export async function typedSince({ botsRoot, bySlug, kept, privateIds }, dataDir, since, until) {
+  const { places } = await readPlaces(dataDir, { botsRoot, bySlug, kept, privateIds })
+  const chats = await readActiveChats(dataDir, { kept, places, botId: null, selfId: null, since })
+  return (await readTyped(dataDir, chats, { since, until })).rows.map((r) => r.text)
+}
+
 // ---- the temporary file ----
 /** Is this folder one that this script made? A link is refused, so nothing outside is ever deleted. */
 function isOurs(folder, temp) {
