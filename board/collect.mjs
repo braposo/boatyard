@@ -37,19 +37,19 @@ function parseTime(text, now) {
 }
 
 export function parseArgs(argv, now) {
-  const out = { since: '24h', until: 'now', bot: null, json: false }
+  const out = { since: '24h', until: 'now', bot: null, self: null, json: false }
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i]
     if (a === '--json') out.json = true
-    else if (['--since', '--until', '--bot'].includes(a) && argv[i + 1] !== undefined) out[a.slice(2)] = argv[(i += 1)]
-    else throw stop('Use: --since <24h|7d|today|date> --until <now|date> --bot <name> --json')
+    else if (['--since', '--until', '--bot', '--self'].includes(a) && argv[i + 1] !== undefined) out[a.slice(2)] = argv[(i += 1)]
+    else throw stop('Use: --since <24h|7d|today|date> --until <now|date> --bot <name> --self <your bot name> --json')
   }
   const since = parseTime(out.since, now)
   const until = parseTime(out.until, now)
   if (!Number.isFinite(since) || !Number.isFinite(until)) throw stop('A time must look like 24h, 7d, today, 2026-01-31 or 2026-01-31T07:00.')
   if (since >= until || until > now) throw stop('The period must start before it ends, and end no later than now.')
   if (since < now - MAX_WINDOW_DAYS * DAY_MS) throw stop(`The period can start at most ${MAX_WINDOW_DAYS} days ago: Claude deletes its older logs.`)
-  return { since, until, bot: out.bot, json: out.json }
+  return { since, until, bot: out.bot, self: out.self, json: out.json }
 }
 
 // ---- bots ----
@@ -361,7 +361,7 @@ export function summarise({ window, now, bots, data, missing = [] }) {
 
   const visible = (id) => !window.botId || id === window.botId
   const nameOf = (id) => bots.get(id)?.name ?? null
-  const stuck = items ? stuckItems(open, health, now).filter((s) => visible(s.bot)).map((s) => ({ ...s, bot: nameOf(s.bot) })) : null
+  const stuck = items ? stuckItems(open, health, now).filter((s) => visible(s.bot) && s.bot !== window.selfId).map((s) => ({ ...s, bot: nameOf(s.bot) })) : null
   const heavy = chats
     ? chats
         .filter((c) => visible(c.owner) && (c.busiestDay > HEAVY_TOKENS || (c.requests >= HEAVY_MIN_REQUESTS && c.averageContext > HEAVY_CONTEXT)))

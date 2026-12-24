@@ -13,7 +13,7 @@ const MIN = 60000
 const ago = (ms: number) => NOW - ms
 
 test('a period: hours, days, today, local dates, and refusals', () => {
-  assert.deepEqual(parseArgs([], NOW), { since: ago(DAY_MS), until: NOW, bot: null, json: false })
+  assert.deepEqual(parseArgs([], NOW), { since: ago(DAY_MS), until: NOW, bot: null, self: null, json: false })
   assert.equal(parseArgs(['--since', '7d'], NOW).since, ago(7 * DAY_MS))
   assert.equal(parseArgs(['--since', 'today'], NOW).since, new Date(2027, 0, 20).getTime())
   assert.equal(parseArgs(['--since', '2027-01-18', '--until', '2027-01-19'], NOW).until, new Date(2027, 0, 19).getTime())
@@ -230,6 +230,19 @@ test('one bot and another period; a private or unknown name is refused the same 
     const said = await Promise.all(['Quill', 'Nobody'].map((n) => c.go('--bot', n).then(() => 'ran', (e: any) => e.message)))
     assert.equal(said[0], said[1])
     assert.match(said[0], /no bot with that name/)
+  } finally {
+    c.clean()
+  }
+})
+
+test('the asking bot’s own items are left out of the stuck list, and nothing else changes', async () => {
+  const c = computer()
+  try {
+    const all = (await c.go()).summary
+    const { summary } = await c.go('--self', 'mason')
+    assert.deepEqual([summary.health.stuck, summary.health.stuckTotal], [[], 0])
+    assert.deepEqual([summary.bots, summary.totals], [all.bots, all.totals])
+    await assert.rejects(c.go('--self', 'Quill'), /no bot with that name/)
   } finally {
     c.clean()
   }

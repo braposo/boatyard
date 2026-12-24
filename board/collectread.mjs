@@ -275,18 +275,19 @@ export async function begin(argv, { now, run, home }) {
   }
   const folders = readBotFolders(botsRoot)
   const { kept, privateIds, bySlug } = splitBots(folders, listed, privateNames)
-  let botId = null
-  if (args.bot !== null) {
-    const named = [...kept.values()].filter((b) => b.name.toLowerCase() === args.bot.toLowerCase())
-    botId = (named.find((b) => b.listed) ?? named[0])?.id
-    if (!botId) throw stop('There is no bot with that name to report on.')
+  const idOf = (name) => {
+    if (name === null) return null
+    const named = [...kept.values()].filter((b) => b.name.toLowerCase() === name.toLowerCase())
+    const id = (named.find((b) => b.listed) ?? named[0])?.id
+    if (!id) throw stop('There is no bot with that name to report on.')
+    return id
   }
-  return { args, botsRoot, privateNames, listed, folders, kept, privateIds, bySlug, botId }
+  return { args, botsRoot, privateNames, listed, folders, kept, privateIds, bySlug, botId: idOf(args.bot), selfId: idOf(args.self) }
 }
 
 /** Reads everything for one period and returns the summary. Paths and `run` can be replaced in tests. */
 export async function collect(argv, { now = Date.now(), run = runCli, home = homedir(), dataDir = orcaDataDir(), logRoots } = {}) {
-  const { args, botsRoot, folders, kept, privateIds, bySlug, botId } = await begin(argv, { now, run, home })
+  const { args, botsRoot, folders, kept, privateIds, bySlug, botId, selfId } = await begin(argv, { now, run, home })
   const missing = []
   const attempt = async (label, read) => {
     try {
@@ -296,7 +297,7 @@ export async function collect(argv, { now = Date.now(), run = runCli, home = hom
       return null
     }
   }
-  const window = { since: args.since, until: args.until, botId }
+  const window = { since: args.since, until: args.until, botId, selfId }
   const who = await attempt('who each chat belongs to', () => readPlaces(dataDir, { botsRoot, bySlug, kept, privateIds }))
   const found = await attempt('items', () => readItems(dataDir, kept))
   const turns = who && (await attempt('working time', () => readTurns(dataDir, who.places, window)))

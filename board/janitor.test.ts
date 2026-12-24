@@ -36,7 +36,7 @@ test('the Janitor’s instructions and scripts are published, and the published 
   const text = read(join(live, 'janitor.md'))
   assert.ok(text.startsWith(read(join(BUNDLED, 'janitor.md'))))
   for (const name of ['janitor-collect', 'janitor-digest']) {
-    assert.ok(text.includes(`~/.orca/boatyard/live/${name} --since <start>`), name)
+    assert.ok(text.includes(`~/.orca/boatyard/live/${name} --since <start> --self "<your bot name>"`), name)
     const script = /\$\(dirname "\$0"\)\/([^"]+)"/.exec(read(join(live, name)))![1]
     assert.ok(existsSync(join(live, script)), name)
   }
@@ -66,6 +66,14 @@ test('where scripts cannot run, no launcher is left and the instructions say so'
   for (const name of ['janitor-collect', 'janitor-digest']) assert.ok(!existsSync(join(d.paths.live, name)), name)
   assert.match(read(join(d.paths.live, 'janitor.md')), /cannot run here/)
   rmSync(home, { recursive: true, force: true })
+})
+
+test('no command in the instructions lists what a script has not filtered', () => {
+  const text = read(join(BUNDLED, 'janitor.md'))
+  const commands = [...text.matchAll(/`(orca [^`]*)`/g)].map((m) => m[1])
+  const allowed = /^orca (bot item (list --bot <your (own|bot) name>|show|add|set|done|cancel)|orchestration send --to bot:<name>)|^orca (bot list|automations)$/
+  for (const c of commands) assert.match(c, allowed)
+  assert.ok(text.includes('Never run `orca bot list`, `orca automations`, or any other command that lists or shows'))
 })
 
 test('the instructions keep the limits and claim nothing that is not built', () => {

@@ -72,7 +72,7 @@ export function buildDigest({ rows, chats, names, since, until, max = MAX_BYTES 
 
 // ---- reading ----
 /** Chats of active items: open now, or closed since the period began. */
-function readActiveChats(dir, { kept, places, botId, since }) {
+function readActiveChats(dir, { kept, places, botId, selfId, since }) {
   return withDbs(dir, ['bot-items.sqlite'], (db) => {
     const rows = db.all(
       `select number, chat_id chat from items where chat_id is not null and owner_bot_id in (select value from json_each(?))
@@ -85,7 +85,7 @@ function readActiveChats(dir, { kept, places, botId, since }) {
       const chat = plain(raw)
       const owner = places.get(chat)
       // The chat itself must belong to a bot that is not private, whoever owns the item.
-      if (!kept.has(owner) || (botId && owner !== botId)) continue
+      if (!kept.has(owner) || owner === selfId || (botId && owner !== botId)) continue
       if (!chats.has(chat)) chats.set(chat, { bot: kept.get(owner).name, items: [] })
       chats.get(chat).items.push(number)
     }
@@ -150,14 +150,14 @@ function save(body, temp) {
 
 /** Writes the digest and returns its path with counts, never any text. No message, no file. */
 export async function digest(argv, { now = Date.now(), run = runCli, home = homedir(), dataDir = orcaDataDir(), temp = tmpdir() } = {}) {
-  const { args, botsRoot, privateNames, listed, folders, kept, privateIds, bySlug, botId } = await begin(argv, { now, run, home })
+  const { args, botsRoot, privateNames, listed, folders, kept, privateIds, bySlug, botId, selfId } = await begin(argv, { now, run, home })
   sweep(temp, now)
   const { since, until } = args
   let chats
   let found
   try {
     const { places } = await readPlaces(dataDir, { botsRoot, bySlug, kept, privateIds })
-    chats = await readActiveChats(dataDir, { kept, places, botId, since })
+    chats = await readActiveChats(dataDir, { kept, places, botId, selfId, since })
     found = await readTyped(dataDir, chats, { since, until })
   } catch {
     throw stop('Orca’s records could not be read, so no digest was made.') // the reason could quote a file

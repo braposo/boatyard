@@ -103,6 +103,7 @@ test('nothing new makes no file, and one bot can be asked for', async () => {
   try {
     assert.deepEqual([(await c.go('--since', '1h')).file, readdirSync(c.temp)], [null, []])
     assert.equal((await c.go('--bot', 'mason')).messages, 4)
+    assert.equal((await c.go('--self', 'mason')).messages, 0) // the asking bot's own chats
     await assert.rejects(c.go('--bot', 'Quill'), { code: 'stop' })
   } finally {
     c.clean()

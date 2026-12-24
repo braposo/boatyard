@@ -20,7 +20,7 @@ export const EXAMPLES = fileURLToPath(new URL('../templates/examples', import.me
 const BOARD = fileURLToPath(new URL('.', import.meta.url))
 /** The Janitor's two scripts and what they import, published in this layout so the imports still resolve. */
 const JANITOR_BOARD = ['collectread.mjs', 'collect.mjs', 'digest.mjs', 'botstats.mjs', 'checkup.mjs', 'controls.mjs', 'ledger.mjs', 'normalize.mjs', 'orcapath.mjs', 'read.mjs']
-const JANITOR_COMMANDS = [['janitor-collect', 'collectread.mjs', '--since <start>', 'Collector'], ['janitor-digest', 'digest.mjs', '--since <start>', 'Digest (read the file, then run it again with --delete "<file>")']]
+const JANITOR_COMMANDS = [['janitor-collect', 'collectread.mjs', '--since <start> --self "<your bot name>"', 'Collector'], ['janitor-digest', 'digest.mjs', '--since <start> --self "<your bot name>"', 'Digest (read the file, then run it again with --delete "<file>")']]
 const CHART_MAX = 2000
 const RULE_MAX = 300
 const OWN_RULES_MAX = 30
