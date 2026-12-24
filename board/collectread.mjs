@@ -104,7 +104,7 @@ function readPlaces(dir, { botsRoot, bySlug, kept, privateIds }) {
     const places = placeChats({ chats, bySlug, kept, privateIds, dispatches, itemChats, privateCwd })
     const handles = new Map()
     for (const c of chats) if (c.provider === 'claude') for (const h of JSON.parse(c.handles)) if (h) handles.set(h, [...(handles.get(h) ?? []), c.id])
-    return { places, handles, workspaces: new Set(chats.filter((c) => [PRIVATE, UNKNOWN].includes(places.get(c.id))).map((c) => c.workspace)) }
+    return { places, handles, assignees: new Set(dispatches.map((d) => d.assignee)), workspaces: new Set(chats.filter((c) => [PRIVATE, UNKNOWN].includes(places.get(c.id))).map((c) => c.workspace)) }
   })
 }
 const plain = (id) => (typeof id === 'string' ? id.replace(/^orca_session_id:/, '') : null)
@@ -148,6 +148,29 @@ function readTurns(dir, places, { since, until }) {
     return {
       rows: rows.filter((r) => r.start < until && (r.end === null ? r.state === 'running' : r.end > since)).map((r) => ({ chat: r.chat, owner: places.get(r.chat), start: r.start, end: r.end })),
       unplaced: active.filter((r) => r.at >= since).length
+    }
+  })
+}
+
+/** Finished and unfinished turns of this period and the one before, with the waits for the owner inside
+ *  them. An approval or question is recorded when it is put to the owner and again when answered. */
+function readResponses(dir, { places, assignees }, { since, until }) {
+  const allowed = JSON.stringify([...places].filter(([, p]) => p !== PRIVATE && p !== UNKNOWN).map(([id]) => id))
+  const mine = 'session_id in (select value from json_each(?))'
+  return withDbs(dir, ['agent-session-domain.db'], (db) => {
+    const waits = new Map()
+    for (const w of db.all(`select session_id chat, json_extract(payload_json,'$.observedAt') asked, json_extract(payload_json,'$.body.resolution.resolvedAt') answered from journal_items where kind in ('approval','question') and ${mine}`, allowed)) {
+      if (!Number.isFinite(w.asked)) throw new Error('shape')
+      waits.set(w.chat, [...(waits.get(w.chat) ?? []), [w.asked, Number.isFinite(w.answered) ? w.answered : null]])
+    }
+    const rows = db.all(`select session_id chat, json_extract(payload_json,'$.body.startedAt') start, turn_completed_at end, lifecycle_state state, json_extract(payload_json,'$.body.outcome') outcome from journal_items where kind = 'turn' and turn_completed_at is not null and ${mine}`, allowed)
+    const completed = rows.filter((r) => r.state === 'completed')
+    if (rows.some((r) => !Number.isFinite(r.start) || !Number.isFinite(r.end)) || (completed.length && !completed.some((r) => typeof r.outcome === 'string'))) throw new Error('shape')
+    return {
+      oldest: rows.reduce((t, r) => Math.min(t, r.start), Infinity),
+      turns: rows
+        .filter((r) => r.end >= since - (until - since) && r.end < until)
+        .map((r) => ({ chat: r.chat, owner: places.get(r.chat), worker: assignees.has(r.chat), start: r.start, end: r.end, finished: r.state === 'completed' && r.outcome === 'success', waits: waits.get(r.chat) ?? [] }))
     }
   })
 }
@@ -272,19 +295,20 @@ export async function collect(argv, { now = Date.now(), run = runCli, home = hom
   const who = await attempt('who each chat belongs to', () => readPlaces(dataDir, { botsRoot, bySlug, kept, privateIds }))
   const found = await attempt('items', () => readItems(dataDir, kept))
   const turns = who && (await attempt('working time', () => readTurns(dataDir, who.places, window)))
+  const responses = who && (await attempt('turn times', () => readResponses(dataDir, who, window)))
   const workers = who && (await attempt('workers', () => readWorkers(dataDir, who.places)))
   const roots = logRoots ?? [join(home, '.claude', 'projects'), ...list(join(dataDir, 'claude-profiles')).map((d) => join(dataDir, 'claude-profiles', d.name, 'home', 'projects'))]
   // Account folders usually link to one shared log folder: each is read once.
   const real = [...new Set(roots.filter(existsSync).map((r) => realpathSync(r)))]
   const usage = who && (await attempt('Claude tokens', () => readUsage({ roots: real, ...who, bySlug, botsRoot, turns }, window)))
-  if (!who) missing.push('working time', 'workers', 'Claude tokens')
+  if (!who) missing.push('working time', 'turn times', 'workers', 'Claude tokens')
   const [automations, limits, workspacesToClean] = await Promise.all([
     attempt('automation runs', () => readAutomations(run, kept, window)),
     attempt('weekly limits', async () => normalizeUsage(JSON.parse(await run(['account', 'list', '--json'])))),
     who ? attempt('workspaces to clean up', () => countCleanable(run, who.workspaces)) : null
   ])
   const memory = await attempt('memory sizes', () => memorySizes(botsRoot, folders, kept))
-  const data = { items: found?.items ?? null, events: found?.events ?? null, turns, workers, usage, automations, limits, workspacesToClean, memory }
+  const data = { items: found?.items ?? null, events: found?.events ?? null, turns, responses, workers, usage, automations, limits, workspacesToClean, memory }
   return { summary: summarise({ window, now, bots: kept, data, missing }), json: args.json }
 }
 

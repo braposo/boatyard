@@ -1,6 +1,7 @@
 // The Janitor's collector, the pure half: who a chat belongs to, how long each bot worked, what is
 // stuck, and the small summary. No files, no CLI, no text from a chat. Every value here is a number,
 // an id, a name, a status or a time. A source that could not be read is null, never zero.
+import { median } from './botstats.mjs'
 import { checkup } from './checkup.mjs'
 
 export const DAY_MS = 86400000
@@ -10,6 +11,10 @@ export const HEAVY_TOKENS = 20e6
 export const HEAVY_CONTEXT = 200000
 /** An average over fewer requests than this says little, so it never makes a chat heavy. */
 export const HEAVY_MIN_REQUESTS = 20
+/** With fewer finished turns than this in either period, a change is chance as often as not. */
+export const TREND_MIN_TURNS = 10
+const TREND_RATIO = 1.25
+const TREND_SECONDS = 10
 export const LIMIT_PERCENT = 90
 export const MEMORY_BYTES = 4096
 export const MAX_JSON = 16 * 1024
@@ -179,6 +184,48 @@ export function union(spans) {
   return total
 }
 
+const seconds = (ms) => Math.round(ms / 1000)
+
+/** How long turns took, for turns that ended in the period, against the period of the same length
+ *  before it. turns: { chat, start, end, finished, waits } where a wait is an approval or a question
+ *  put to the owner, [asked, answered], answered null when Orca does not say. Waits are taken out.
+ *  Only turns that finished their work count: a failed or stopped one is short or long for other
+ *  reasons. Commands and tools stay in, because Orca does not time them all.
+ *  `reachesBack` is false when Orca's records start after the earlier period does. */
+export function turnTimes(turns, { since, until }, reachesBack) {
+  const before = since - (until - since)
+  const times = { now: [], earlier: [] }
+  let skipped = 0
+  for (const t of turns) {
+    const current = t.end >= since && t.end < until
+    if (!current && !(t.end >= before && t.end < since)) continue
+    const waits = t.waits.filter(([asked, answered]) => asked < t.end && (answered === null || answered > t.start))
+    if (!t.finished || waits.some(([, answered]) => answered === null)) {
+      if (current) skipped += 1
+      continue
+    }
+    const waited = union(waits.map(([a, b]) => [Math.max(a, t.start), Math.min(b, t.end)]))
+    times[current ? 'now' : 'earlier'].push({ chat: t.chat, ms: t.end - t.start - waited })
+  }
+  const { now, earlier } = times
+  if (!now.length) return { turns: 0, skipped }
+  const slowest = now.reduce((a, b) => (b.ms > a.ms ? b : a))
+  const typical = median(now.map((t) => t.ms))
+  const was = reachesBack && earlier.length ? median(earlier.map((t) => t.ms)) : null
+  const enough = was !== null && now.length >= TREND_MIN_TURNS && earlier.length >= TREND_MIN_TURNS
+  const moved = (a, b) => a >= b * TREND_RATIO && a - b >= TREND_SECONDS * 1000
+  return {
+    turns: now.length,
+    skipped,
+    typicalSeconds: seconds(typical),
+    slowestSeconds: seconds(slowest.ms),
+    slowestChat: slowest.chat,
+    earlierTurns: reachesBack ? earlier.length : null,
+    earlierTypicalSeconds: was === null ? null : seconds(was),
+    trend: !enough ? null : moved(typical, was) ? 'longer' : moved(was, typical) ? 'shorter' : 'same'
+  }
+}
+
 /** One usage row from a Claude log line, or null. Only numbers, ids, the time and the folder are taken. */
 export function usageRow(line) {
   if (!line.includes('"assistant"')) return null
@@ -242,7 +289,7 @@ const tally = (list, key) => list.reduce((m, x) => m.set(x[key], (m.get(x[key]) 
 export function summarise({ window, now, bots, data, missing = [] }) {
   const { since, until } = window
   const inside = (t) => Number.isFinite(t) && t >= since && t < until
-  const { items, events, turns, usage, workers, automations } = data
+  const { items, events, turns, usage, workers, automations, responses } = data
   const chats = usage ? chatTokens(usage.rows, until) : null
   const total = chats ? chats.reduce((n, c) => n + c.tokens, 0) : null
 
@@ -263,6 +310,7 @@ export function summarise({ window, now, bots, data, missing = [] }) {
     spans.get(t.owner).push([a, b])
   }
 
+  const timesOf = (id, worker) => (responses ? turnTimes(responses.turns.filter((t) => t.owner === id && t.worker === worker), window, responses.oldest <= since - (until - since)) : null)
   const row = (id) => {
     const h = health.find((x) => x.bot === id)
     const mine = (chats ?? []).filter((c) => c.owner === id)
@@ -288,6 +336,8 @@ export function summarise({ window, now, bots, data, missing = [] }) {
       workingMinutes: turns ? minutes(union(own)) : null,
       agentMinutes: turns ? minutes(own.reduce((n, [a, b]) => n + b - a, 0)) : null,
       turns: turns ? own.length : null,
+      ownTurnTimes: timesOf(id, false),
+      workerTurnTimes: timesOf(id, true),
       claudeTokens: usage ? tokens : null,
       sharePercent: usage && total ? Math.round((1000 * tokens) / total) / 10 : null,
       averageContext: requests ? Math.round(mine.reduce((n, c) => n + c.averageContext * c.requests, 0) / requests) : null,
@@ -317,6 +367,7 @@ export function summarise({ window, now, bots, data, missing = [] }) {
         .map((c) => ({ chat: c.chat, bot: nameOf(c.owner), tokens: c.tokens, busiestDay: c.busiestDay, requests: c.requests, averageContext: c.averageContext }))
     : null
   const notMeasured = [...missing, 'Codex and Antigravity tokens', 'skill loads', 'retired models', 'overlapping bots']
+  if (responses && responses.oldest > since - (until - since)) notMeasured.push('change in turn times (Orca has no turns from the start of the period before)')
   const noLog = (usage?.withoutLog ?? []).filter((owner) => !window.botId || owner === window.botId).length
   if (noLog) notMeasured.push(`tokens of ${count(noLog, 'Claude chat')} with no log`)
   const all = [...spans.values()].flat()
@@ -370,6 +421,8 @@ const NM = 'not measured'
 const million = (n) => (n === null ? NM : n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : `${Math.round(n / 1000)}k`)
 const span = (m) => (m === null ? NM : m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${m}m`)
 const count = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`
+const clock = (sec) => (sec >= 3600 ? span(Math.round(sec / 60)) : sec >= 60 ? `${Math.floor(sec / 60)}m ${String(sec % 60).padStart(2, '0')}s` : `${sec}s`)
+const pace = (t) => (t === null ? NM : t.turns === 0 ? 'none' : `${clock(t.typicalSeconds)} / ${clock(t.slowestSeconds)}${t.trend === 'longer' || t.trend === 'shorter' ? ` (${t.trend}, was ${clock(t.earlierTypicalSeconds)})` : ''}`)
 const val = (v) => (v === null || v === undefined ? NM : String(v))
 
 /** The short readable form, from the same capped summary the machine form prints. */
@@ -377,17 +430,18 @@ export function toText(s) {
   const when = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
   const lines = [`${s.bot ? `${s.bot}, ` : ''}${when(s.since)} to ${when(s.until)}`]
   if (s.totals) lines.push(`${val(s.totals.done)} items done, ${val(s.totals.opened)} opened, ${million(s.totals.claudeTokens)} Claude tokens, something running for ${span(s.totals.workingMinutes)}`)
-  lines.push('', '| Bot | Done | Needed you (now) | Working | Claude tokens | Notes |', '| --- | --- | --- | --- | --- | --- |')
+  lines.push('', '| Bot | Done | Needed you (now) | Working | Turn: typical / slowest | Claude tokens | Notes |', '| --- | --- | --- | --- | --- | --- | --- |')
   for (const b of s.bots) {
     const notes = [
       b.removed ? 'removed bot' : '',
       b.workers ? `${count(b.workers, 'worker')}${b.workersFailed ? `, ${b.workersFailed} failed` : ''}${b.workersStopped ? `, ${b.workersStopped} stopped` : ''}` : '',
+      b.workerTurnTimes?.turns ? `worker turns ${pace(b.workerTurnTimes)}` : '',
       b.agentMinutes > b.workingMinutes * 1.5 && b.agentMinutes - b.workingMinutes > 30 ? `${span(b.agentMinutes)} agent time` : '',
       b.averageContext > HEAVY_CONTEXT ? `${Math.round(b.averageContext / 1000)}k average context` : '',
       b.automationsFailed ? `${count(b.automationsFailed, 'automation run')} failed` : ''
     ].filter(Boolean)
     const items = 'done' in b ? [val(b.done), b.neededYou === null ? NM : `${b.neededYou} (${b.needsYouNow})`] : ['', '']
-    lines.push(`| ${b.bot} | ${items.join(' | ')} | ${span(b.workingMinutes)} | ${million(b.claudeTokens)}${b.sharePercent === null ? '' : `, ${b.sharePercent}%`} | ${notes.join('; ')} |`)
+    lines.push(`| ${b.bot} | ${items.join(' | ')} | ${span(b.workingMinutes)} | ${pace(b.ownTurnTimes)} | ${million(b.claudeTokens)}${b.sharePercent === null ? '' : `, ${b.sharePercent}%`} | ${notes.join('; ')} |`)
   }
   const h = s.health
   lines.push('')

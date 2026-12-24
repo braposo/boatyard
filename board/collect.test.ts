@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { assert, test } from 'orca/testing'
-import { DAY_MS, OUTSIDE, PRIVATE, UNKNOWN, addUsage, chooseLogs, encodePath, parseArgs, placeChats, slugOfLogDir, splitBots, toJson, toText, union, usageRow } from './collect.mjs'
+import { DAY_MS, OUTSIDE, PRIVATE, UNKNOWN, addUsage, chooseLogs, encodePath, parseArgs, placeChats, slugOfLogDir, splitBots, toJson, toText, turnTimes, union, usageRow } from './collect.mjs'
 import { collect } from './collectread.mjs'
 
 // Synthetic data only. "Quill" is the made-up private bot, and SECRET marks text that must never come out.
@@ -84,6 +84,24 @@ test('overlapping time counts once, and one answer written on several lines coun
   for (const odd of ['{"type":"assistant"', '{"type":"user","x":"assistant"}', '{"type":"assistant","message":{"id":"x"}}']) assert.equal(usageRow(odd), null)
 })
 
+test('turn times: waits for the owner come out, unfinished turns stay out, and a change needs enough turns', () => {
+  const window = { since: ago(10 * HOUR), until: NOW }
+  const t = (endedAgo: number, sec: number, more: any = {}) => ({ chat: 'c', start: ago(endedAgo) - sec * 1000, end: ago(endedAgo), finished: true, waits: [], ...more })
+  const end = ago(HOUR)
+  // Ten minutes long. Two overlapping waits cover 7 of them; one began before the turn, one is another turn's.
+  const waited = t(HOUR, 600, { chat: 'slow', waits: [[end - 480000, end - 120000], [end - 300000, end - 60000], [end - 900000, end - 600000], [end + 1000, end + 2000]] })
+  const one = turnTimes([waited, t(HOUR, 20), t(HOUR, 40), t(HOUR, 9000, { finished: false }), t(HOUR, 9000, { waits: [[end - 5000, null]] })], window, true)
+  assert.deepEqual([one.turns, one.skipped, one.typicalSeconds, one.slowestSeconds, one.slowestChat, one.trend], [3, 2, 40, 180, 'slow', null])
+  const many = (n: number, sec: number, endedAgo: number) => Array.from({ length: n }, () => t(endedAgo, sec))
+  const trend = (now: number, was: number, n = 10, back = true) => turnTimes([...many(n, now, HOUR), ...many(10, was, 11 * HOUR), ...many(50, 9999, 21 * HOUR)], window, back)
+  assert.deepEqual([trend(60, 40).trend, trend(40, 60).trend, trend(60, 55).trend], ['longer', 'shorter', 'same'])
+  assert.equal(trend(12, 6).trend, 'same') // double, but only six seconds
+  assert.equal(trend(60, 40, 9).trend, null)
+  const short = trend(60, 40, 10, false)
+  assert.deepEqual([short.trend, short.earlierTurns, short.earlierTypicalSeconds], [null, null, null])
+  assert.deepEqual(turnTimes([], window, true), { turns: 0, skipped: 0 })
+})
+
 // ---- a whole made-up computer ----
 function computer({ settings = { privateBots: ['Quill'] } as any } = {}) {
   const homeDir = mkdtempSync(join(tmpdir(), 'collect-'))
@@ -104,13 +122,15 @@ function computer({ settings = { privateBots: ['Quill'] } as any } = {}) {
     d.close()
   }
   const record = (id: string, kind: string, workspaceId: string, launchDirectory?: string) => [id, JSON.stringify({ provider: 'claude', location: { workspaceKind: kind, workspaceId }, launchDirectory, conversationName: 'SECRET', lastTurn: { prompt: 'SECRET' }, providerHandleChain: [{ handle: { sessionId: `cl-${id}` } }] })]
-  const turn = (id: string, start: number, end: number | null, state = 'completed') => [id, 'turn', state, end, JSON.stringify({ body: { startedAt: start, text: 'SECRET' } })]
+  const turn = (id: string, start: number, end: number | null, state = 'completed') => [id, 'turn', state, end, JSON.stringify({ body: { startedAt: start, outcome: 'success', text: 'SECRET' } })]
+  const wait = (id: string, asked: number, answered: number) => [id, 'approval', 'resolved', null, JSON.stringify({ observedAt: asked, body: { title: 'SECRET', resolution: { resolvedAt: answered } } })]
   db('agent-session-domain.db', 'create table agent_session_records(session_id,record_json); create table journal_items(session_id,kind,lifecycle_state,turn_completed_at real,payload_json); create table journal_rewind_checkpoints(session_id,cwd); create table journal_chat_state(session_id,last_activity_at)', [
     ['agent_session_records', [record('m1', 'folder', 'h1', join(botsRoot, 'mason')), record('q1', 'folder', 'h2', join(botsRoot, 'quill')), record('w1', 'git-worktree', 't1'), record('w2', 'git-worktree', 't2'), record('qw', 'git-worktree', 't3'), record('free', 'git-worktree', 't4')]],
     ['journal_items', [
       turn('m1', ago(2 * HOUR), ago(HOUR)), turn('w1', ago(100 * MIN), ago(40 * MIN)), turn('w2', ago(100 * MIN), ago(40 * MIN)),
       turn('m1', ago(25 * HOUR), ago(23.5 * HOUR)), turn('m1', ago(5 * MIN), null, 'running'), turn('m1', ago(3 * DAY_MS), ago(2 * DAY_MS)),
-      turn('q1', ago(10 * HOUR), ago(3 * HOUR)), turn('qw', ago(10 * HOUR), ago(3 * HOUR)), turn('free', ago(30 * MIN), ago(20 * MIN))
+      turn('q1', ago(10 * HOUR), ago(3 * HOUR)), turn('qw', ago(10 * HOUR), ago(3 * HOUR)), turn('free', ago(30 * MIN), ago(20 * MIN)),
+      wait('m1', ago(110 * MIN), ago(70 * MIN)), wait('q1', ago(9 * HOUR), ago(4 * HOUR))
     ]]
   ])
   const day = (ms: number) => new Date(ago(ms)).toISOString().slice(0, 19).replace('T', ' ')
@@ -173,6 +193,9 @@ test('a whole run: figures per bot, stuck items, health, and nothing of the priv
     assert.deepEqual([mason.done, mason.opened, mason.neededYou, mason.needsYouNow], [1, 1, 1, 2]) // done twice is one item; needs you again is not a move
     assert.deepEqual([mason.workers, mason.workersFailed, mason.automationRuns, mason.automationsFailed], [2, 1, 2, 1])
     assert.equal(mason.claudeTokens, 30e6)
+    // Mason's own finished turns: an hour less a 40 minute approval, and 90 minutes ending in the period.
+    assert.deepEqual([mason.ownTurnTimes.turns, mason.ownTurnTimes.typicalSeconds, mason.ownTurnTimes.slowestSeconds], [2, 55 * 60, 90 * 60])
+    assert.deepEqual([mason.workerTurnTimes.turns, mason.workerTurnTimes.typicalSeconds], [2, 60 * 60])
     const none = summary.bots.find((b: any) => b.bot === 'Not tied to a bot')
     assert.deepEqual([none.claudeTokens, none.workingMinutes], [2e6, 10])
     assert.equal(summary.totals.claudeTokens, 32e6)
@@ -227,10 +250,11 @@ test('a missing or odd source is not measured, never zero; without the worker re
     const { summary } = await c.go()
     const mason = summary.bots.find((b: any) => b.bot === 'Mason')
     assert.deepEqual([mason.claudeTokens, mason.workingMinutes, mason.workers, mason.done], [null, null, null, null])
+    assert.deepEqual([mason.ownTurnTimes, mason.workerTurnTimes], [null, null])
     assert.equal(summary.health.limits, null)
     assert.equal(summary.idle, null)
-    for (const s of ['who each chat belongs to', 'Claude tokens', 'working time', 'weekly limits']) assert.ok(summary.notMeasured.includes(s), s)
-    assert.match(toText(summary), /\| Mason \| not measured \| not measured \| not measured \| not measured/)
+    for (const s of ['who each chat belongs to', 'Claude tokens', 'working time', 'turn times', 'weekly limits']) assert.ok(summary.notMeasured.includes(s), s)
+    assert.match(toText(summary), /\| Mason \| not measured \| not measured \| not measured \| not measured \| not measured/)
   } finally {
     c.clean()
   }
