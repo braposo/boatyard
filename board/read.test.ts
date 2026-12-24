@@ -22,6 +22,8 @@ function fake(overrides = {}) {
     }
     if (key === 'bot list --json') return JSON.stringify(bots)
     if (key === 'account list --json') return JSON.stringify(accounts)
+    if (key === 'project list --json') return JSON.stringify({ ok: true, result: { projects: [{ id: 'repo:one', displayName: 'One', sourceRepoIds: ['r1'] }] } })
+    if (key === 'orchestration worker-list --json --limit 100') return JSON.stringify({ ok: true, result: { workers: [{ dispatchId: 'ctx_1', workspace: 'r1::/x/y' }] } })
     let m = key.match(/^orchestration worker-show --dispatch (\S+) --json$/)
     if (m) return JSON.stringify(show(m[1]))
     if (key === 'bot item list --bot Alpha --status done,canceled --limit 100 --json') return JSON.stringify(itemPage('Alpha', 'b1', [closed(10, 'done', 100), closed(11, 'canceled', 300)], undefined, { planned: 1, done: 3, canceled: 1 }))
@@ -50,7 +52,7 @@ test('reads every bot and fills owner, model, workspace and quota from real answ
   assert.equal(out.workersRead, 2)
   // Only these read-only commands ever run.
   const kinds = new Set(calls.map((a) => a.slice(0, 3).join(' ')))
-  assert.deepEqual([...kinds].sort(), ['account list --json', 'bot item list', 'bot list --json', 'orchestration worker-show --dispatch'])
+  assert.deepEqual([...kinds].sort(), ['account list --json', 'bot item list', 'bot list --json', 'orchestration worker-list --json', 'orchestration worker-show --dispatch', 'project list --json'])
   // Only list, show and read commands: nothing that writes.
   assert.ok(calls.every((a) => !['add', 'set', 'comment', 'done', 'cancel', 'link', 'reassign'].includes(a[2])))
 })
@@ -61,6 +63,7 @@ test('follows nextCursor per bot and passes it only from the CLI answer', async 
   const run = async (args: string[]) => {
     if (args.join(' ') === 'bot list --json') return JSON.stringify({ ok: true, result: { bots: [{ id: 'b1', name: 'Alpha' }] } })
     if (args[0] === 'account') return JSON.stringify(accounts)
+    if (args[0] !== 'bot') throw new Error('not faked')
     if (args.includes('--status')) return JSON.stringify(itemPage('Alpha', 'b1', [], undefined, { planned: 2 }))
     seen.push(args.includes('--cursor') ? args[args.indexOf('--cursor') + 1] : undefined)
     return JSON.stringify(pages[seen.length - 1])
