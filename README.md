@@ -49,6 +49,20 @@ On startup, Boatyard publishes its house rules, setups, Coordinator guide (`live
 - **Workers tab:** shows Blocked, Running, and Finished counts alongside a unified list across terminal agents, active bot work, and supervised workers. From a row you can open its **Workspace**, **Go to terminal**, preview the last 20 lines of **Output** (on click, kept in memory only), **Keep open**, **Stop** a running supervised worker (after Confirm), or **Close** a finished terminal (after Confirm).
 - **Status bar and notifications:** a `Needs you N` status bar item and desktop alerts tell you when an item newly enters Needs you or an agent moves to blocked or waiting. Updates are driven by Orca's workspace and agent-status events (throttled to at most once every 5 seconds), with no background timer polling.
 
+### Collector script
+
+`board/collectread.mjs` prints a small summary of what your bots did in a period. It is a command you run by hand; the plugin does not run it or install it. It uses no model and saves nothing.
+
+```sh
+ELECTRON_RUN_AS_NODE=1 "<path to Orca.exe or the Orca app program>" board/collectread.mjs --since 24h
+```
+
+- **Options:** `--since` and `--until` take `24h`, `7d`, `today`, a date or a date and time (at most 30 days back). `--bot <name>` reports on one bot. `--json` prints the machine form, at most 16 KB.
+- **It reports**, per bot: items done and opened, how often it needed you, working time (turns, with overlaps counted once and workers included), Claude tokens and workers. It also lists stuck items, heavy chats, weekly limits, failed automation runs, large `MEMORY.md` files and workspaces ready to clean up. Open items, limits and clean-up are as of now, whatever the period.
+- **Private bots** (Bots, Defaults) are left out with their chats, workers and logs. If your settings cannot be read, or a private bot cannot be matched to its folder, the script stops and prints no figures. Work it cannot tie to anyone is left out and counted.
+- **Not measured** is printed for any source that is missing or has changed shape. Codex and Antigravity tokens are never measured.
+- Orca must be open. The script reads Orca's own database files, which an Orca update can change. Checked on Windows with Orca 1.4.317 only.
+
 ## Permissions and privacy
 
 Boatyard runs locally on your computer and makes no network requests of its own.
@@ -75,6 +89,7 @@ When you click **Open in Orca**, the worker also runs your system's link opener 
 ### Files read and written
 
 - **Read:** `<home>/.orca/bots/*/bot.json`, `SOUL.md`, `skills/`, `skills-disabled/`, `~/.claude/skills`, `~/.agents/skills`, and user templates under `~/.orca/boatyard/templates/` (plus legacy `~/.orca/watchbuoy/templates/`). Boatyard never edits `SOUL.md`, `AGENTS.md`, `CLAUDE.md`, or `bot.json`.
+- **Read only by the collector script, when you run it:** Orca's item, chat, worker and bot-work databases, opened read-only, for ids, folders, statuses and times; the size of each bot's `MEMORY.md`; and Claude's session logs, from which only token counts, ids, times and the working folder are kept. To know what to leave out, it reads the ids, folders and start links of private bots' chats too, and nothing else of them. Orca's bot, automation and clean-up lists cover every bot at once; private bots' rows are dropped as they arrive.
 - **Written automatically on start:** helper scripts, house rules, setup charts, and bundled skills under `<home>/.orca/boatyard/live/`, plus `<home>/.orca/boatyard/projects/index.md` once if missing (never overwritten).
 - **Written on first Full view click:** `<home>/.orca/boatyard/Boatyard/Board.boatyard.json` (never overwritten).
 - **Written only after you click Confirm:** changes and your own rules in `<home>/.orca/boatyard/settings.json`, user templates, copying or moving skills inside a bot's `skills/` or `skills-disabled/` folder, and updating a bot's default agent, model, or effort via `orca bot set`. Confirmation tokens work once and expire after 5 minutes. (A newly created bot whose own `SOUL.md` includes Boatyard's `add-skills` line can also run `live/add-skills` once into its own `skills/` folder.)
