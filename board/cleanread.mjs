@@ -5,7 +5,8 @@
 // Private bots come first, as in the collector. A repository where a private bot has worked, or a chat
 // that cannot be placed, is left out whole: a branch or a pull request does not say whose it is.
 import { execFile } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs'
+import { readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, parse } from 'node:path'
 import { checkup } from './checkup.mjs'
@@ -143,12 +144,50 @@ async function busyBranches(ctx, repo) {
 }
 
 async function localBranches(ctx, repo) {
+  // Some setups link the branches of one repository into another: they are not this one's to delete.
+  const common = (await gitIn(ctx, repo.path, 'rev-parse', '--path-format=absolute', '--git-common-dir')).trim()
+  const packed = lstatSync(join(common, 'packed-refs'), { throwIfNoEntry: false })
+  if (!(await isSelfContained(join(common, 'refs'))) || (packed && !packed.isFile()) || (existsSync(join(common, 'logs')) && !(await isSelfContained(join(common, 'logs'))))) throw new Error('linked')
   const out = await gitIn(ctx, repo.path, 'for-each-ref', '--format=%(refname:lstrip=2)%09%(objectname)%09%(symref)%09%(worktreepath)', 'refs/heads')
   const busy = await busyBranches(ctx, repo)
   const all = out.split('\n').filter(Boolean).map((l) => l.replace(/\r$/, '').split('\t'))
   // A branch can be another name for a second one: deleting either would take or break the other.
   const aliased = new Set(all.map(([, , alias]) => alias).filter(Boolean))
   return all.map(([name, oid, alias, used]) => ({ name, oid, used: Boolean(used || alias) || aliased.has(`refs/heads/${name}`) || busy.has(name) }))
+}
+
+const isRealFolder = (path) => Boolean(lstatSync(path, { throwIfNoEntry: false })?.isDirectory())
+
+/** Does everything under this folder belong to it? Not with a link anywhere inside, ignored folders
+ *  included: on Windows, Git deletes what a junction points to. Not with a second repository inside
+ *  either. No link is followed, and a folder that cannot be read counts as a no. */
+export async function isSelfContained(root) {
+  if (!isRealFolder(root)) return false
+  const folders = [root]
+  let fine = true
+  let reading = 0
+  await new Promise((done) => {
+    const next = () => {
+      while (fine && folders.length && reading < 32) {
+        const folder = folders.pop()
+        reading += 1
+        readdir(folder, { withFileTypes: true })
+          .then((all) => {
+            for (const f of all) {
+              // Windows names a junction, a mounted drive and any other pointer a link too.
+              if (f.isSymbolicLink() || (f.name.toLowerCase() === '.git' && folder !== root)) fine = false
+              else if (f.isDirectory()) folders.push(join(folder, f.name))
+              else if (!f.isFile()) fine = false
+            }
+          })
+          .catch(() => (fine = false))
+          .then(() => ((reading -= 1), next()))
+      }
+      if (!reading) done()
+    }
+    next()
+  })
+  return fine
 }
 
 /** All a workspace's own Git folder may hold. It goes with the workspace, so anything else there could be
@@ -166,7 +205,7 @@ async function isOnlyRecord(ctx, dir, gitDir) {
       if (f.isDirectory()) return RECORD_FOLDERS.test(name) && expected(join(folder, f.name), `${name}/`)
       return files.push(name), f.isFile() && RECORD_FILES.test(name)
     })
-  if (!expected(gitDir, '') || !files.includes('index')) return false
+  if (!isRealFolder(gitDir) || !expected(gitDir, '') || !files.includes('index')) return false
   const text = ['logs/HEAD', 'ORIG_HEAD', 'REBASE_HEAD'].filter((f) => files.includes(f)).map((f) => readFileSync(join(gitDir, f), 'utf8'))
   // A log line starts with the commit before and the commit after; the other files are one commit.
   const named = text.flatMap((t) => t.split('\n')).flatMap((l) => /^([0-9a-f]{40,64})(?: ([0-9a-f]{40,64}))?/.exec(l)?.slice(1) ?? []).filter((o) => o && !/^0+$/.test(o))
@@ -266,10 +305,10 @@ const finders = {
       seen.add(repo.github.toLowerCase())
       // Read again each time: the address may have changed since the card.
       if ((await addresses(ctx, repo.path)).github !== repo.github) continue
-      const [me, prs, branches, refs] = await Promise.all([
+      const branches = await localBranches(ctx, repo) // first: when it stops, nothing else has been started
+      const [me, prs, refs] = await Promise.all([
         ctx.me(),
         row ? Promise.all([pullRequests(ctx, repo, '--state', 'all', '--head', row.target.name), pullRequests(ctx, repo, '--state', 'open', '--base', row.target.name)]).then((x) => x.flat()) : ctx.prs(repo),
-        localBranches(ctx, repo),
         gitIn(ctx, repo.path, 'ls-remote', '--heads', 'origin', ...(row ? [`refs/heads/${row.target.name}`] : []))
       ])
       const local = new Map(branches.map((b) => [b.name, b]))
@@ -353,6 +392,11 @@ const finders = {
       }
       // Pull requests are asked for only where the whole repository may be looked at.
       const pr = !contained && repo?.base && !repo.hidden ? mergedPr(await (row ? pullRequests(ctx, repo, '--state', 'all', '--head', branch) : ctx.prs(repo)).catch(() => null), repo, oid) : null
+      // Last, so that as little time as possible passes between this and the removal.
+      if (!(await isSelfContained(w.path))) {
+        ctx.count('quiet workspaces with a link to somewhere else or a second repository inside, or a folder that could not be read')
+        continue
+      }
       const live = terminals.terminals.filter((t) => t.worktreeId === w.id).length
       const merged = contained || Boolean(pr)
       const lose = [other.length && `${other.length} ignored file${other.length === 1 ? '' : 's or folders'} (${other.slice(0, 3).map(tidy).join(', ')}${other.length > 3 ? ', …' : ''})`, live && `${live} open terminal${live === 1 ? '' : 's'} would be stopped`].filter(Boolean).join('; ')

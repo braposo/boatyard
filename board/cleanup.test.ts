@@ -1,12 +1,12 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { assert, test } from 'orca/testing'
 import { cleanApply } from './cleanapply.mjs'
 import { cleanFind } from './cleanfind.mjs'
-import { exec as realExec, githubRepo } from './cleanread.mjs'
+import { exec as realExec, githubRepo, isSelfContained } from './cleanread.mjs'
 import { MAX_CARD, OPTIONS, QUESTION, cardText, parseReply, pickRows, readReplies, tidy } from './cleanup.mjs'
 
 // Made-up bots, items and throwaway repositories. "Quill" is the made-up private bot. SECRET marks what
@@ -192,7 +192,7 @@ function computer() {
   const list = (card: any) => readFileSync(card.list, 'utf8')
   const num = (card: any, part: string) => Number(new RegExp(`^(\\d+)\\. [^\\n]*${part.replace(/[/.]/g, '\\$&')}`, 'm').exec(list(card))![1])
   chat('jc', 'janitor')
-  return { home, dataDir, settings, code, world, repo, branch, tree, pr, chat, item, say, sql, ask, me, posted, find, post, answer, apply, list, num, log, acts, opts, on: (f: typeof before) => (before = f), clean: () => rmSync(home, { recursive: true, force: true, maxRetries: 5 }) }
+  return { home, dataDir, settings, code, world, repo, branch, tree, pr, chat, item, say, sql, ask, me, posted, find, post, answer, apply, list, num, log, acts, opts, on: (f: typeof before) => (before = f), clean: () => rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) }
 }
 
 /** One of everything: leftovers of each kind beside a look-alike that must be left alone. */
@@ -529,6 +529,57 @@ test('a workspace’s own Git folder is never deleted with something that exists
       assert.ok(existsSync(join(s, 'modules', 'sub', 'objects', at.slice(0, 2), at.slice(2))), 'the submodule’s only commit')
     }
   } finally {
+    c.clean()
+  }
+})
+
+test('files outside a workspace are never reached through a link inside it, nor a repository inside deleted', async () => {
+  const c = small()
+  const links: string[] = []
+  // A junction needs no rights on Windows; elsewhere this is a plain symlink.
+  const link = (to: string, at: string) => (mkdirSync(join(at, '..'), { recursive: true }), symlinkSync(to, at, 'junction'), links.push(at))
+  try {
+    const { demo } = c
+    const outside = join(c.code, 'outside')
+    mkdirSync(outside)
+    writeFileSync(join(outside, 'precious.txt'), 'only copy')
+    const at = Object.fromEntries(['whole', 'inside', 'scoped', 'ignored', 'repo', 'late', 'plain'].map((n) => [n, c.tree(demo, n)]))
+    link(outside, join(at.whole, 'node_modules'))
+    link(outside, join(at.inside, 'node_modules', 'pkg'))
+    link(outside, join(at.scoped, 'node_modules', '@s', 'deep', 'pkg'))
+    link(outside, join(at.ignored, '.env')) // not a folder that is rebuilt, so once under "needs your eye"
+    execFileSync('git', ['init', '-q', join(at.repo, 'node_modules', 'mine')])
+    for (const n of ['late', 'plain']) (mkdirSync(join(at[n], 'node_modules', 'pkg'), { recursive: true }), writeFileSync(join(at[n], 'node_modules', 'pkg', 'x.js'), ''))
+    // A record of a missing folder whose own Git folder points elsewhere.
+    const gone = c.tree(demo, 'gone')
+    const store = git(gone, 'rev-parse', '--absolute-git-dir')
+    link(outside, join(store, 'modules'))
+    rmSync(gone, { recursive: true })
+    c.world.worktrees.splice(c.world.worktrees.findIndex((w) => w.path === gone), 1)
+
+    const card = await c.find()
+    const listed = whats(c.list(card)).filter((w) => !/^a\d /.test(w))
+    assert.deepEqual(listed, ['Workspace late in demo', 'Workspace plain in demo'])
+    assert.match(c.list(card), /5 quiet workspaces with a link to somewhere else/)
+    c.post(50, card)
+    link(outside, join(at.late, 'node_modules', 'later')) // after the card
+    c.answer(50, 'Yes, everything listed')
+    const out = await c.apply(50)
+    assert.deepEqual([out.done, out.skipped, out.failed], [5, 1, 0])
+    assert.ok(!existsSync(at.plain) && existsSync(at.late) && existsSync(at.repo) && existsSync(store))
+    assert.equal(readFileSync(join(outside, 'precious.txt'), 'utf8'), 'only copy')
+
+    // With branches linked in from another repository, no branch is listed.
+    c.branch(demo, 'late-branch', false)
+    assert.match((await c.find(NOW, '--preview')).text, /late-branch/)
+    link(outside, join(demo, '.git', 'refs', 'heads', 'shared'))
+    const linked = await c.find(NOW, '--preview')
+    assert.ok(linked.notes.includes('Not checked: local branches.'))
+    assert.doesNotMatch(linked.text ?? '', /late-branch/)
+    // What cannot be read is a no, and so is a root that is a link itself.
+    assert.deepEqual([await isSelfContained(join(c.code, 'nowhere')), await isSelfContained(join(at.whole, 'node_modules')), await isSelfContained(outside)], [false, false, true])
+  } finally {
+    for (const l of links) if (existsSync(join(l, '..'))) try { unlinkSync(l) } catch {}
     c.clean()
   }
 })
