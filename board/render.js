@@ -1,6 +1,8 @@
 import { botsView } from './bots.js'
 import { botPageView } from './botpage.js'
 import { createWorkersView } from './workersview.js'
+import { applicable, clearSelection, createSelection, matches } from './filter.mjs'
+import { filterBar } from './filterbar.js'
 import { friendlyModel } from './names.js'
 // Finished items stay in the Done lane for this many days after Orca's completion time (`closedAt`);
 // older ones move to the Archive list. The one place to change it.
@@ -247,7 +249,7 @@ function usageSection(usage, trend = [], state = {}) {
 }
 
 /** Finished items older than the Done window as an aligned list, grouped by day, newest first, a page at a time. */
-function archiveView(items, onOpen, now) {
+function archiveView(items, onOpen, now, hidden = 0) {
   const sec = el('section', 'archive')
   sec.setAttribute('aria-labelledby', 'archive-head')
   const h = el('h2', 'section-head')
@@ -255,7 +257,7 @@ function archiveView(items, onOpen, now) {
   h.append(el('span', null, 'Archive'), el('span', 'count', String(items.length)))
   sec.append(h)
   if (items.length === 0) {
-    sec.append(el('p', 'lane-empty', `Nothing finished more than ${DONE_DAYS} days ago.`))
+    sec.append(el('p', 'lane-empty', hidden ? `${hidden} hidden by the filter.` : `Nothing finished more than ${DONE_DAYS} days ago.`))
     return sec
   }
   const cols = el('div', 'archive-cols')
@@ -672,6 +674,9 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   let state = { phase: 'loading' } // loading | ok | error
   const draft = {} // Design a bot form text, kept in memory between redraws
   const usageState = { open: false }
+  // Which bots and projects the board and Archive show. Memory only, so it survives live updates.
+  const selection = createSelection()
+  const filterState = { open: false }
 
   const head = el('header', 'head')
   const info = el('div', 'head-info')
@@ -724,6 +729,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   }
   actions.append(refresh)
   head.append(info, actions, views, notice)
+  const filterBox = el('div', 'filter-wrap')
   const tabs = el('div', 'tabs')
   tabs.setAttribute('role', 'tablist')
   tabs.setAttribute('aria-label', 'Lanes')
@@ -739,7 +745,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   detailBox.hidden = true
   const workersView = createWorkersView({ request, openExternal, timeoutMs, onChange: () => { if (view === 'workers' && !detail && state.phase === 'ok' && workersView.summary()) fresh.textContent = workersView.summary() } })
   workersView.node.hidden = true
-  root.append(head, fullNote, back, message, usage, tabs, board, archive, botsBox, workersView.node, detailBox)
+  root.append(head, fullNote, back, message, usage, filterBox, tabs, board, archive, botsBox, workersView.node, detailBox)
 
   function showMessage(text, tone, retry) {
     message.replaceChildren(el('p', tone, text))
@@ -804,7 +810,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   if (typeof document.addEventListener === 'function') document.addEventListener('keydown', (e) => e.key === 'Escape' && goBack())
 
   function drawDetail() {
-    tabs.hidden = board.hidden = archive.hidden = botsBox.hidden = usage.hidden = views.hidden = workersView.node.hidden = true
+    tabs.hidden = board.hidden = archive.hidden = botsBox.hidden = usage.hidden = filterBox.hidden = views.hidden = workersView.node.hidden = true
     notice.hidden = true
     message.hidden = true
     back.hidden = false
@@ -849,7 +855,8 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     archive.replaceChildren()
     botsBox.replaceChildren()
     usage.replaceChildren()
-    tabs.hidden = board.hidden = archive.hidden = botsBox.hidden = usage.hidden = workersView.node.hidden = true
+    filterBox.replaceChildren()
+    tabs.hidden = board.hidden = archive.hidden = botsBox.hidden = usage.hidden = filterBox.hidden = workersView.node.hidden = true
     views.hidden = state.phase !== 'ok'
     for (const id of Object.keys(viewButtons)) viewButtons[id].setAttribute('aria-pressed', String(view === id))
     notice.hidden = true
@@ -878,6 +885,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     if (data.skippedBots > 0) warnings.push(`${data.skippedBots} bot(s) were not read.`)
     if (!data.finishedKnown) warnings.push('Finished items could not be read, so Done and Archive are empty.')
     if (!data.usageKnown) warnings.push('Usage could not be read.')
+    if (data.projectsKnown === false) warnings.push('Projects could not be read, so the board cannot be filtered by project.')
     if (data.hidden > 0) warnings.push(`${data.hidden} open item(s) with an unrecognised status are not shown.`)
     if (data.finishedHidden > 0) warnings.push(`${data.finishedHidden} finished item(s) without a completion time are not shown.`)
     if (data.workersRead < data.workersTotal) warnings.push('Some workers could not be read, so their model and workspace are not shown.')
@@ -904,8 +912,23 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       botsBox.hidden = false
       return
     }
+    const sel = applicable(selection, data)
+    const shown = (list) => list.filter((i) => matches(i, sel))
+    const clear = () => {
+      clearSelection(selection)
+      redraw('filter-toggle')
+    }
+    const showFilter = (items, noun) => {
+      const bar = filterBar({ items, data, sel, state: filterState, noun, onChange: redraw, onClear: clear })
+      if (!bar) return
+      filterBox.replaceChildren(bar)
+      filterBox.hidden = false
+    }
+
     if (view === 'archive') {
-      archive.replaceChildren(archiveView(older, openItem, data.fetchedAt))
+      showFilter(older, 'archived items')
+      const kept = shown(older)
+      archive.replaceChildren(archiveView(kept, openItem, data.fetchedAt, older.length - kept.length))
       archive.hidden = false
       return
     }
@@ -922,20 +945,26 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       return
     }
 
+    showFilter([...data.items, ...recent], 'items')
     const lanes = LANES
     const buttons = {}
     const sections = {}
     tabs.hidden = board.hidden = false
     tabs.style.setProperty('--lanes', String(lanes.length))
     for (const lane of lanes) {
-      const items = lane.id === 'done' ? recent : data.items.filter((i) => i.status === lane.id)
+      const all = lane.id === 'done' ? recent : data.items.filter((i) => i.status === lane.id)
+      const items = shown(all)
+      const hidden = all.length - items.length
+      // A hidden Needs you item is marked on the lane itself, never only in the filter line.
+      const lost = lane.id === 'needs_you' ? hidden : 0
+      const lostMark = () => (lost ? [el('span', 'count count-lost', `+${lost}`)] : [])
       const btn = el('button', 'tab')
       btn.type = 'button'
       btn.id = `tab-${lane.id}`
       btn.setAttribute('role', 'tab')
       btn.setAttribute('aria-controls', `lane-${lane.id}`)
-      btn.setAttribute('aria-label', `${lane.label}, ${items.length}`)
-      btn.append(el('span', lane.short ? 'tab-label tab-full' : 'tab-label', lane.label), ...(lane.short ? [el('span', 'tab-label tab-short', lane.short)] : []), el('span', `count${lane.id === 'needs_you' && items.length > 0 ? ' count-alert' : ''}`, String(items.length)))
+      btn.setAttribute('aria-label', `${lane.label}, ${items.length}${lost ? `, ${lost} hidden by the filter` : ''}`)
+      btn.append(el('span', lane.short ? 'tab-label tab-full' : 'tab-label', lane.label), ...(lane.short ? [el('span', 'tab-label tab-short', lane.short)] : []), el('span', `count${lane.id === 'needs_you' && items.length > 0 ? ' count-alert' : ''}`, String(items.length)), ...lostMark())
       btn.addEventListener('click', () => select(lane.id))
       btn.addEventListener('keydown', (e) => {
         const i = lanes.findIndex((l) => l.id === lane.id)
@@ -955,9 +984,12 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       sec.setAttribute('aria-labelledby', `head-${lane.id}`)
       const h = el('h2', 'lane-head')
       h.id = `head-${lane.id}`
-      h.append(el('span', null, lane.label), el('span', `count${lane.id === 'needs_you' && items.length > 0 ? ' count-alert' : ''}`, String(items.length)))
+      const counts = el('span', 'lane-counts')
+      counts.append(el('span', `count${lane.id === 'needs_you' && items.length > 0 ? ' count-alert' : ''}`, String(items.length)), ...lostMark())
+      h.append(el('span', null, lane.label), counts)
       sec.append(h)
-      if (items.length === 0) sec.append(el('p', 'lane-empty', lane.empty))
+      if (hidden) sec.append(el('p', `lane-hidden${lost ? ' lane-lost' : ''}`, `${hidden} hidden by the filter.`))
+      else if (items.length === 0) sec.append(el('p', 'lane-empty', lane.empty))
       for (const it of items) sec.append(lane.id === 'done' ? doneCard(it, openItem) : card(it, openItem))
       sections[lane.id] = sec
       board.append(sec)
@@ -972,6 +1004,12 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       }
     }
     select(active)
+  }
+
+  /** Draws again after a filter toggle and puts focus back on the control that was used. */
+  function redraw(id) {
+    draw()
+    if (typeof root.querySelector === 'function') restoreFocus(root, { id })
   }
 
   // `silent` is an event-driven refresh: no loading state, no flicker, and it never redraws over

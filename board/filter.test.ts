@@ -1,0 +1,102 @@
+import { assert, test } from 'orca/testing'
+import { NO_PROJECT, applicable, choices, createSelection, matches } from './filter.mjs'
+import { MAX_WORKER_PAGES, readBoard } from './read.mjs'
+
+// Synthetic only: a fake CLI keyed by the exact argv the plugin builds.
+const ok = (result) => JSON.stringify({ ok: true, result })
+const dispatch = (ref) => ({ kind: 'dispatch', ref, state: 'completed', agent: 'claude' })
+const item = (n, refs) => ({ uid: `u${n}`, number: n, title: `T${n}`, status: 'planned', chat: { kind: 'chat' }, links: refs.map(dispatch) })
+const done = (n, refs) => ({ ...item(n, refs), status: 'done', closedAt: 1000 + n })
+const projects = [
+  { id: 'github:org/site', displayName: 'Site', sourceRepoIds: ['r-site'] },
+  { id: 'repo:api', displayName: 'Api', sourceRepoIds: ['r-api'] },
+  { id: 'repo:idle', displayName: 'Idle', sourceRepoIds: ['r-idle'] }
+]
+const workers = {
+  first: [{ dispatchId: 'ctx_site', workspace: 'r-site::/w/deleted-long-ago' }, { dispatchId: 'ctx_api', workspace: 'r-api::C:/w/api' }],
+  second: [{ dispatchId: 'ctx_folder', workspace: 'folder:abc' }, { dispatchId: 'ctx_removed', workspace: 'r-gone::/w/x' }]
+}
+function cli(open, finished, { fail = '' } = {}) {
+  const calls: string[] = []
+  const run = async (args: string[]) => {
+    const k = args.join(' ')
+    calls.push(k)
+    if (fail && k.startsWith(fail)) throw new Error('boom')
+    if (k === 'bot list --json') return ok({ bots: [{ id: 'b1', name: 'Alpha' }] })
+    if (k === 'account list --json') return ok({ rateLimits: {} })
+    if (k === 'project list --json') return ok({ projects })
+    if (k === 'orchestration worker-list --json --limit 100') return ok({ workers: workers.first, nextCursor: 'page2_abc' })
+    if (k === 'orchestration worker-list --json --limit 100 --cursor page2_abc') return ok({ workers: workers.second })
+    if (k.startsWith('bot item list')) return ok({ botId: 'b1', botName: 'Alpha', items: args.includes('--status') ? finished : open, counts: {} })
+    throw new Error('not faked')
+  }
+  return { run, calls }
+}
+
+test('each item gets the projects its workers ran in, and none when Orca ties it to none', async () => {
+  const open = [item(1, ['ctx_site']), item(2, ['ctx_site', 'ctx_api']), item(3, []), item(4, ['ctx_folder']), item(5, ['ctx_removed']), item(6, ['ctx_unlisted']), item(7, ['ctx_folder', 'ctx_api'])]
+  const out = await readBoard(cli(open, [done(8, ['ctx_api'])]).run)
+  assert.deepEqual(out.items.map((i) => i.projects), [['github:org/site'], ['github:org/site', 'repo:api'], [], [], [], [], ['repo:api']])
+  assert.deepEqual(out.finished.map((i) => [i.projects, 'refs' in i]), [[['repo:api'], false]])
+  assert.equal(out.projectsKnown, true)
+  // Only projects with an item, by name, and no path anywhere.
+  assert.deepEqual(out.projects, [{ id: 'repo:api', name: 'Api' }, { id: 'github:org/site', name: 'Site' }])
+  assert.ok(!JSON.stringify(out).includes('/w/'))
+})
+
+test('a project or worker list that cannot be read leaves the project filter off, not the board', async () => {
+  for (const fail of ['project list', 'orchestration worker-list']) {
+    const out = await readBoard(cli([item(1, ['ctx_site'])], [done(2, ['ctx_api'])], { fail }).run)
+    assert.equal(out.projectsKnown, false)
+    assert.deepEqual(out.projects, [])
+    assert.equal(out.items.length, 1)
+    assert.ok(!('refs' in out.finished[0]))
+  }
+})
+
+test('a worker list with endless pages stops at the limit', async () => {
+  const base = cli([item(1, ['ctx_site'])], [])
+  let pages = 0
+  const out = await readBoard(async (args: string[]) => (args[1] === 'worker-list' ? ok({ workers: [], nextCursor: `c${(pages += 1)}` }) : base.run(args)))
+  assert.equal(pages, MAX_WORKER_PAGES)
+  assert.equal(out.projectsKnown, true)
+})
+
+const card = (bot, projects, status = 'planned') => ({ bot, projects, status })
+const data = { botNames: ['Alpha', 'Beta'], projects: [{ id: 'p1', name: 'One' }, { id: 'p2', name: 'Two' }], projectsKnown: true, items: [card('Alpha', ['p1']), card('Alpha', []), card('Beta', ['p1', 'p2'])], finished: [] }
+
+test('any match within a set, both sets together, and No known project for the rest', () => {
+  const sel = createSelection()
+  const shown = () => data.items.filter((i) => matches(i, sel)).map((i) => data.items.indexOf(i))
+  assert.deepEqual(shown(), [0, 1, 2])
+  sel.bots.add('Alpha')
+  assert.deepEqual(shown(), [0, 1])
+  sel.bots.add('Beta')
+  sel.projects.add('p2')
+  assert.deepEqual(shown(), [2])
+  sel.projects.add(NO_PROJECT)
+  assert.deepEqual(shown(), [1, 2])
+  sel.bots.delete('Beta')
+  assert.deepEqual(shown(), [1])
+})
+
+test('toggle counts follow the other set', () => {
+  const sel = createSelection()
+  sel.projects.add('p2')
+  const c = choices(data.items, data, sel)
+  assert.deepEqual(c.bots.map((x) => [x.label, x.count]), [['Alpha', 0], ['Beta', 1]])
+  assert.deepEqual(c.projects.map((x) => [x.label, x.count]), [['One', 2], ['Two', 1], ['No known project', 1]])
+})
+
+test('a selection that is gone is forgotten, and an unreadable project list is not applied', () => {
+  const sel = createSelection()
+  sel.bots.add('Gone')
+  sel.projects.add('p1')
+  sel.projects.add('old')
+  const unread = applicable(sel, { ...data, projects: [], projectsKnown: false })
+  assert.equal(unread.projects.size, 0)
+  assert.deepEqual([...sel.projects], ['p1', 'old'])
+  assert.equal(sel.bots.size, 0)
+  applicable(sel, data)
+  assert.deepEqual([...sel.projects], ['p1'])
+})

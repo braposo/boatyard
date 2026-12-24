@@ -476,3 +476,38 @@ test('worker: view.full writes its board file once and opens it in the plugin ed
   assert.deepEqual(calls.filter((c) => c[1] === 'open'), [['plugin', 'open', 'local.boatyard', '--editor', file], ['plugin', 'open', 'local.boatyard', '--editor', file]])
   await rm(home, { recursive: true, force: true })
 })
+
+test('filters: toggle bots and projects, stay through a live update, mark a hidden Needs you, clear at once', async () => {
+  const card = (n: number, bot: string, status: string, projects: string[]) => ({ id: `u${n}`, number: n, bot, title: `Synthetic title ${n}`, status, statusLabel: status, origin: null, kind: null, projects, workers: [] })
+  const answer = { ok: true, botNames: ['Alpha', 'Beta'], bots: 2, projects: [{ id: 'p1', name: 'Site' }], projectsKnown: true, finished: [], finishedKnown: true, usage: [], usageKnown: true, hidden: 0, skippedBots: 0, workersRead: 0, workersTotal: 0, fetchedAt: Date.now(), items: [card(1, 'Alpha', 'planned', ['p1']), card(2, 'Beta', 'needs_you', [])] }
+  let changed = () => {}
+  const root = new Node_('div')
+  mount(root as any, async () => answer, { subscribe: (_: string, f: () => void) => (changed = f) })
+  await settle()
+  const chip = (label: string) => root.find((n) => n.tag === 'button' && n.className.startsWith('filter-chip') && n.textContent.startsWith(` ${label} `) || n.tag === 'button' && n.className.startsWith('filter-chip') && n.textContent.startsWith(`${label} `))!
+  const lanes = () => root.find((n) => n.className === 'board')!.textContent
+  const status = () => root.find((n) => n.className === 'filter-status')!.textContent
+
+  chip('Alpha').click()
+  assert.ok(lanes().includes('Synthetic title 1') && !lanes().includes('Synthetic title 2'))
+  assert.ok(status().includes('Showing 1 of 2 items.') && status().includes('1 Needs you item is hidden.'))
+  assert.equal(root.find((n) => n.id === 'tab-needs_you')!.attrs['aria-label'], 'Needs you, 0, 1 hidden by the filter')
+  assert.ok(root.find((n) => n.id === 'lane-needs_you')!.textContent.includes('1 hidden by the filter.'))
+
+  // A live update brings a new item: the choice stays and applies to it.
+  answer.items = [...answer.items, card(3, 'Alpha', 'waiting', ['p1']), card(4, 'Beta', 'waiting', ['p1'])]
+  changed()
+  await settle()
+  assert.equal(chip('Alpha').attrs['aria-pressed'], 'true')
+  assert.ok(lanes().includes('Synthetic title 3') && !lanes().includes('Synthetic title 4'))
+
+  chip('Beta').click()
+  chip('No known project').click()
+  assert.ok(lanes().includes('Synthetic title 2') && !lanes().includes('Synthetic title 1'))
+  assert.ok(!status().includes('hidden'))
+
+  root.find((n) => n.tag === 'button' && n.textContent === 'Clear filter')!.click()
+  for (const n of [1, 2, 3, 4]) assert.ok(lanes().includes(`Synthetic title ${n}`), String(n))
+  assert.equal(chip('Alpha').attrs['aria-pressed'], 'false')
+  assert.ok(!root.find((n) => n.tag === 'button' && n.textContent === 'Clear filter'))
+})

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { launcherPath } from './orcapath.mjs'
 import { normalizeBotWork, normalizeSupervised } from './ledger.mjs'
 import { TIMED, chatSummary, median, runSummary, statusTimes } from './botstats.mjs'
-import { MAX_PAGES, MAX_WORKERS, applyWorkerInfo, askedFrom, normalizeDetail, isItemRef, workspacePath, isCursor, isDispatchRef, normalizeBots, normalizePages, normalizeUsage, normalizeWorkList, normalizeWorkerInfo } from './normalize.mjs'
+import { MAX_PAGES, MAX_WORKERS, applyProjects, applyWorkerInfo, askedFrom, normalizeProjects, normalizeWorkerRepos, normalizeDetail, isItemRef, workspacePath, isCursor, isDispatchRef, normalizeBots, normalizePages, normalizeUsage, normalizeWorkList, normalizeWorkerInfo } from './normalize.mjs'
 
 const ENV_KEYS = ['PATH', 'Path', 'SystemRoot', 'USERPROFILE', 'HOME', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP']
 
@@ -44,6 +44,8 @@ const itemListArgs = (bot, cursor, closed) => ['bot', 'item', 'list', '--bot', b
 const workerShowArgs = (ref) => ['orchestration', 'worker-show', '--dispatch', ref, '--json']
 const workListArgs = (bot) => ['bot', 'work', 'list', '--bot', bot, '--json']
 const workerListArgs = () => ['orchestration', 'worker-list', '--json']
+const projectListArgs = () => ['project', 'list', '--json']
+const workerPageArgs = (cursor) => [...workerListArgs(), '--limit', '100', ...(cursor === undefined ? [] : ['--cursor', cursor])]
 const itemShowArgs = (uid) => ['bot', 'item', 'show', uid, '--json']
 const accountListArgs = () => ['account', 'list', '--json']
 const chatListArgs = (bot) => ['bot', 'chats', '--bot', bot, '--all', '--json']
@@ -138,11 +140,37 @@ async function readFinished(run, bots) {
   return { finished: items, finishedKnown: true, finishedHidden: hidden, finishedTruncated: truncated, finishedMatch: matches.includes(false) ? false : null }
 }
 
+export const MAX_WORKER_PAGES = 30
+// Orca's worker cursor is longer than its item cursor.
+const WORKER_CURSOR_RE = /^[A-Za-z0-9_][A-Za-z0-9_=-]{0,999}$/
+
+/** The projects, and the repo each worker ran in. Null when either cannot be read: the board is then
+ *  shown without a project filter. Workers older than the page limit have no known project. */
+async function readProjects(run) {
+  try {
+    const known = normalizeProjects(await getJson(run, projectListArgs()))
+    const repoByDispatch = new Map()
+    let cursor
+    for (let i = 0; i < MAX_WORKER_PAGES; i += 1) {
+      const page = await getJson(run, workerPageArgs(cursor))
+      for (const [ref, repo] of normalizeWorkerRepos(page)) repoByDispatch.set(ref, repo)
+      const next = page.result.nextCursor
+      if (next === undefined || next === null) break
+      if (typeof next !== 'string' || !WORKER_CURSOR_RE.test(next) || next === cursor) throw badOutput()
+      cursor = next
+    }
+    return { known, repoByDispatch }
+  } catch {
+    return null
+  }
+}
+
 /** Reads every open and finished item of every bot, and provider usage. `run(args)` is injectable
  *  so tests never start the CLI. */
 export async function readBoard(run = runCli) {
   const { bots, skipped } = normalizeBots(await getJson(run, botListArgs()))
   const usageRead = getJson(run, accountListArgs()).then(normalizeUsage, () => null)
+  const projectRead = readProjects(run)
   const items = []
   const seen = new Set()
   let pageCount = 0
@@ -162,7 +190,11 @@ export async function readBoard(run = runCli) {
   const { workersRead, workersTotal } = await enrich(run, items, bots)
   const fin = await readFinished(run, bots)
   const usage = await usageRead
-  return { items, hidden, bots: bots.length, botNames: bots.map((b) => b.name), skippedBots: skipped, pageCount, truncated, countsMatch, usage: usage ?? [], usageKnown: usage !== null, workersRead, workersTotal, ...fin }
+  const found = await projectRead
+  const every = [...items, ...fin.finished]
+  const projects = found ? applyProjects(every, found.known, found.repoByDispatch) : []
+  if (!found) for (const it of every) delete it.refs
+  return { projects, projectsKnown: found !== null, items, hidden, bots: bots.length, botNames: bots.map((b) => b.name), skippedBots: skipped, pageCount, truncated, countsMatch, usage: usage ?? [], usageKnown: usage !== null, workersRead, workersTotal, ...fin }
 }
 
 /** One item's detail, read on demand when its card is opened: `bot item show <uid>` plus

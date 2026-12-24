@@ -21,6 +21,7 @@ The header switches between **Board**, **Bots**, **Workers**, and **Archive**.
 ### Board and Archive
 
 - **Five lanes:** Planned, In progress, Waiting, Needs you, and Done (items finished or cancelled in the last 3 days).
+- **Filter:** toggle one or several bots and projects to narrow the lanes and the Archive. The board says how many items are hidden, marks a hidden Needs you item on its lane, and **Clear filter** brings everything back. An item's project comes from the workers Orca links to it. An item with no worker, only folder-workspace workers, a project removed from Orca, or a worker Orca no longer lists is under **No known project**. The choice lasts until the panel reloads. The status bar, notifications, usage strip, Bots tab and Workers tab are not filtered.
 - **Archive:** older finished items grouped by day, 50 rows at a time, with outcome and completion time.
 - **Item detail:** click any card or archive row to read its summary, Waiting note, question choices, linked workers, pull request links, timeline, and worker reports under **Proof**. Done items without a completion report from a worker are marked **No proof**.
 - **Usage strip:** shows session and weekly percentage meters and reset times for each provider Orca reports, turning red at 90% or more. Under each meter, Boatyard shows a short history bar chart and whether your recent pace will last until reset (once at least 3 snapshots span 20 minutes for session or 3 hours for weekly).
@@ -53,7 +54,7 @@ Boatyard runs locally on your computer and makes no network requests of its own.
 
 ### Why it uses `trusted-worker`
 
-Orca's sandboxed panel views cannot run the `orca` CLI. Boatyard uses a `trusted-worker` Node process on your machine so it can read bot, automation, usage, and worker state via fixed `execFile` calls to the `orca` CLI (no shell, scrubbed environment, 20-second timeout). Dynamic inputs such as bot names, pagination cursors, and dispatch ids are checked against strict patterns before being passed.
+Orca's sandboxed panel views cannot run the `orca` CLI. Boatyard uses a `trusted-worker` Node process on your machine so it can read bot, project, automation, usage, and worker state via fixed `execFile` calls to the `orca` CLI (no shell, scrubbed environment, 20-second timeout). Dynamic inputs such as bot names, pagination cursors, and dispatch ids are checked against strict patterns before being passed.
 
 ### Capabilities requested
 

@@ -85,10 +85,15 @@ export function normalizeFinished(raw, botName) {
   const closedAt = Number.isFinite(raw.closedAt) && raw.closedAt > 0 ? raw.closedAt : null
   const outcome = Object.hasOwn(CLOSED, raw.status) ? raw.status : null
   const item = { id, number, bot: botName, title: raw.title, createdAt: time(raw.createdAt), outcome: outcome && CLOSED[outcome], closedAt: outcome ? closedAt : null }
+  // Only to find the item's projects; the board read removes it again.
+  const refs = dispatchRefs(raw.links)
+  if (refs.length) item.refs = refs
   // A cancelled item is not marked either way.
   if (outcome === 'done') item.proof = (Array.isArray(raw.links) ? raw.links : []).some((l) => l && reportKind(l) === 'report')
   return item
 }
+
+const dispatchRefs = (links) => (Array.isArray(links) ? links : []).filter((l) => l && typeof l === 'object' && l.kind === 'dispatch' && isDispatchRef(l.ref)).map((l) => l.ref)
 
 const filled = (v) => typeof v === 'string' && v.trim() !== ''
 const RUNNING = new Set(['working', 'blocked', 'waiting'])
@@ -220,6 +225,52 @@ export function applyWorkerInfo(items, infoByRef) {
       if (info) Object.assign(w, info)
     }
   }
+}
+
+// ---- Projects: which project each worker ran in, for the board's project filter ----
+const PROJECT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.:/@-]{0,199}$/
+const PROJECT_NAME_RE = /^[^\u0000-\u001f\u007f]{1,80}$/
+
+/** `orca project list --json` -> the projects, and which project each of Orca's repo ids belongs to. */
+export function normalizeProjects(page) {
+  if (!page || page.ok !== true || !page.result || !Array.isArray(page.result.projects)) throw fail('bad_output')
+  const projects = []
+  const byRepo = new Map()
+  for (const p of page.result.projects) {
+    const id = p && typeof p === 'object' ? str(p.id, PROJECT_ID_RE) : null
+    const name = id ? str(p.displayName, PROJECT_NAME_RE) : null
+    if (!name) continue
+    projects.push({ id, name })
+    for (const repo of Array.isArray(p.sourceRepoIds) ? p.sourceRepoIds : []) if (typeof repo === 'string') byRepo.set(repo, id)
+  }
+  return { projects, byRepo }
+}
+
+/** One `orca orchestration worker-list --json` page -> dispatch id and repo id of each worker whose
+ *  workspace is a repository worktree (`<repo id>::<path>`). The id stays after the worktree is
+ *  deleted. A folder workspace names no project, so it is left out. The path is never read. */
+export function normalizeWorkerRepos(page) {
+  if (!page || page.ok !== true || !page.result || !Array.isArray(page.result.workers)) throw fail('bad_output')
+  const out = []
+  for (const w of page.result.workers) {
+    if (!w || !isDispatchRef(w.dispatchId) || typeof w.workspace !== 'string') continue
+    const at = w.workspace.indexOf('::')
+    if (at > 0) out.push([w.dispatchId, w.workspace.slice(0, at)])
+  }
+  return out
+}
+
+/** Gives every item the projects its workers ran in (none when Orca ties it to none). Returns the
+ *  projects that have at least one item, by name. */
+export function applyProjects(items, { projects, byRepo }, repoByDispatch) {
+  const used = new Set()
+  for (const it of items) {
+    const refs = it.refs ?? (it.workers ?? []).map((w) => w.ref)
+    delete it.refs
+    it.projects = [...new Set(refs.map((ref) => byRepo.get(repoByDispatch.get(ref))).filter(Boolean))]
+    for (const id of it.projects) used.add(id)
+  }
+  return projects.filter((p) => used.has(p.id)).sort((a, b) => a.name.localeCompare(b.name))
 }
 
 const pct = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100 ? v : null)

@@ -7,6 +7,7 @@ Every bot's open items in five lanes, plus items finished in the last 3 days.
 - `lanes` Planned, In progress, Waiting, Needs you, Done, each with a count.
 - `cards` title, bot tag, origin, number, and a line per linked worker.
 - `archive` older finished items grouped by day, 50 at a time.
+- `filter` bot and project toggles over the lanes and Archive. In the sidebar they open from **Filter**. Check that the shown and hidden counts add up, that a hidden Needs you item is marked, that the choice stays after a live update, and that **Clear filter** restores everything. A project toggle's count matches the items whose `dispatch` refs sit, in `orca orchestration worker-list`, under a repo id of that project in `orca project list`. Toggles change nothing outside the page.
 
 ## How to get to it (user POV)
 
