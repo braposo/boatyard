@@ -5,7 +5,7 @@
 // Private bots come first, as in the collector. A repository where a private bot has worked, or a chat
 // that cannot be placed, is left out whole: a branch or a pull request does not say whose it is.
 import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, parse } from 'node:path'
 import { checkup } from './checkup.mjs'
@@ -135,7 +135,6 @@ const lasting = (repo, name) => name === repo.base || LASTING.test(name)
 
 /** Branches a rebase or bisect is in the middle of. Git lists such a workspace as on no branch. */
 async function busyBranches(ctx, repo) {
-  const { readFileSync, readdirSync } = await import('node:fs')
   const common = (await gitIn(ctx, repo.path, 'rev-parse', '--path-format=absolute', '--git-common-dir')).trim()
   const dirs = [common, ...(existsSync(join(common, 'worktrees')) ? readdirSync(join(common, 'worktrees')).map((d) => join(common, 'worktrees', d)) : [])]
   const out = new Set()
@@ -152,24 +151,43 @@ async function localBranches(ctx, repo) {
   return all.map(([name, oid, alias, used]) => ({ name, oid, used: Boolean(used || alias) || aliased.has(`refs/heads/${name}`) || busy.has(name) }))
 }
 
-/** A merge, rebase or the like that is not finished. A rebase can hold changes that are in no commit. */
-const UNFINISHED = ['rebase-merge', 'rebase-apply', 'sequencer', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'BISECT_LOG']
-const unfinished = (gitDir) => UNFINISHED.some((f) => existsSync(join(gitDir, f)))
+/** All a workspace's own Git folder may hold. It goes with the workspace, so anything else there could be
+ *  the only copy: a submodule's commits, refs of that workspace alone, a stopped merge, rebase or bisect. */
+const RECORD_FILES = /^(HEAD|index|commondir|gitdir|logs\/HEAD|COMMIT_EDITMSG|FETCH_HEAD|ORIG_HEAD|REBASE_HEAD|AUTO_MERGE)$/
+const RECORD_FOLDERS = /^(logs|modules|refs(\/.*)?)$/
+
+/** True when nothing is lost with this Git folder: only the expected files, and every commit they name
+ *  is on a branch or tag, or in a branch's own log. */
+async function isOnlyRecord(ctx, dir, gitDir) {
+  const files = []
+  const expected = (folder, under) =>
+    readdirSync(folder, { withFileTypes: true }).every((f) => {
+      const name = under + f.name
+      if (f.isDirectory()) return RECORD_FOLDERS.test(name) && expected(join(folder, f.name), `${name}/`)
+      return files.push(name), f.isFile() && RECORD_FILES.test(name)
+    })
+  if (!expected(gitDir, '') || !files.includes('index')) return false
+  const text = ['logs/HEAD', 'ORIG_HEAD', 'REBASE_HEAD'].filter((f) => files.includes(f)).map((f) => readFileSync(join(gitDir, f), 'utf8'))
+  // A log line starts with the commit before and the commit after; the other files are one commit.
+  const named = text.flatMap((t) => t.split('\n')).flatMap((l) => /^([0-9a-f]{40,64})(?: ([0-9a-f]{40,64}))?/.exec(l)?.slice(1) ?? []).filter((o) => o && !/^0+$/.test(o))
+  const safe = new Set((await gitIn(ctx, dir, 'rev-list', '--branches', '--remotes', '--tags')).split(/\s+/))
+  if (named.every((o) => safe.has(o))) return true
+  for (const o of (await gitIn(ctx, dir, 'log', '-g', '--format=%H', '--branches').catch(() => '')).split(/\s+/)) safe.add(o)
+  return named.every((o) => safe.has(o))
+}
 
 /** Can Git vouch for what is in a workspace? Not when it was told not to look at a tracked file
- *  (skip-worktree or assume-unchanged), with a repository inside it, or with a merge half done. */
+ *  (skip-worktree or assume-unchanged), or with a repository inside it. */
 async function isVouchedFor(ctx, dir) {
-  if (unfinished((await gitIn(ctx, dir, 'rev-parse', '--absolute-git-dir')).trim())) return false
+  if (!(await isOnlyRecord(ctx, dir, (await gitIn(ctx, dir, 'rev-parse', '--absolute-git-dir')).trim()))) return false
   return !(await gitIn(ctx, dir, 'ls-files', '-v', '-s')).split('\n').some((l) => /^[a-zS] /.test(l) || /^. 160000 /.test(l))
 }
 
-/** Git's own folder for a workspace whose folder is gone, when it holds nothing but the record. */
+/** The same for a workspace whose folder is gone, with nothing staged. */
 async function isBareRecord(ctx, repo, path) {
-  const { readFileSync, readdirSync } = await import('node:fs')
   const root = join((await gitIn(ctx, repo.path, 'rev-parse', '--path-format=absolute', '--git-common-dir')).trim(), 'worktrees')
   const dir = readdirSync(root).map((d) => join(root, d)).find((d) => existsSync(join(d, 'gitdir')) && slashes(readFileSync(join(d, 'gitdir'), 'utf8').trim()) === `${slashes(path)}/.git`)
-  if (!dir || unfinished(dir) || !existsSync(join(dir, 'index'))) return false
-  return ok(ctx.exec('git', [`--git-dir=${dir}`, 'diff-index', '--cached', '--quiet', 'HEAD']))
+  return Boolean(dir) && (await isOnlyRecord(ctx, repo.path, dir)) && ok(ctx.exec('git', [`--git-dir=${dir}`, 'diff-index', '--cached', '--quiet', 'HEAD']))
 }
 
 // ---- one finder per kind ----
@@ -207,7 +225,7 @@ const finders = {
         const head = field('HEAD')
         if (!workspaceIsOpen(ctx, ctx.worktrees.find((w) => slashes(w.path) === slashes(path))?.id ?? `${repo.id}::${path}`)) continue
         if (!(await isBareRecord(ctx, repo, path).catch(() => false))) {
-          ctx.count('workspace records that still hold staged changes or an unfinished merge, or could not be read')
+          ctx.count('workspace records that hold more than the record, such as staged changes, a submodule or commits on no branch, or could not be read')
           continue
         }
         // With no branch, the record may be all that holds its commits.
@@ -321,7 +339,7 @@ const finders = {
         continue
       }
       if (!(await isVouchedFor(ctx, w.path))) {
-        ctx.count('quiet workspaces Git cannot vouch for: a tracked file it was told not to check, a submodule, or an unfinished merge')
+        ctx.count('quiet workspaces Git cannot vouch for: a tracked file it was told not to check, a submodule, an unfinished merge, or commits on no branch')
         continue
       }
       const ignored = lines.map((l) => l.slice(3).replace(/\r$/, '').replace(/^"|"$/g, ''))

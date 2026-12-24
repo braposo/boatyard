@@ -462,6 +462,77 @@ test('work Git does not show is never removed: hidden edits, staged changes, a h
   }
 })
 
+test('a workspace’s own Git folder is never deleted with something that exists nowhere else in it', async () => {
+  const c = small()
+  try {
+    const { demo } = c
+    const lib = join(c.code, 'lib')
+    execFileSync('git', ['init', '-q', '-b', 'main', lib])
+    commit(lib, 'lib.txt')
+    const gitDir = (dir: string) => git(dir, 'rev-parse', '--absolute-git-dir')
+    const alone = (dir: string) => git(dir, 'commit-tree', 'main^{tree}', '-p', 'main', '-m', 'only here')
+    // Each one is made twice: once with its folder gone, once still there.
+    const hold: Record<string, (dir: string) => void> = {
+      submodule: (dir) => {
+        git(dir, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', lib, 'sub')
+        commit(join(dir, 'sub'), 'only.txt')
+        git(dir, 'add', 'sub')
+        git(dir, 'commit', '-qm', 'sub')
+      },
+      ref: (dir) => git(dir, 'update-ref', 'refs/worktree/mine', alone(dir)),
+      bisect: (dir) => git(dir, 'bisect', 'start'),
+      detached: (dir) => (git(dir, 'checkout', '-q', alone(dir)), git(dir, 'checkout', '-q', '-')), // only its own log knows the commit
+      reset: (dir) => git(dir, 'update-ref', 'ORIG_HEAD', alone(dir))
+    }
+    const gone = (dir: string) => (rmSync(dir, { recursive: true, force: true }), c.world.worktrees.splice(c.world.worktrees.findIndex((w) => w.path === dir), 1))
+    const stores: string[] = []
+    for (const [name, make] of Object.entries(hold)) {
+      for (const end of ['here', 'gone']) {
+        const dir = c.tree(demo, `${name}-${end}`)
+        make(dir)
+        stores.push(gitDir(dir))
+        if (end === 'gone') gone(dir)
+      }
+    }
+    const only = git(join(c.code, 'trees', 'submodule-here', 'sub'), 'rev-parse', 'HEAD')
+    // Ordinary work leaves traces too, and those are fine: an amended commit is in its branch's log.
+    const usual = c.tree(demo, 'usual')
+    commit(usual, 'work.txt')
+    git(usual, 'commit', '-q', '--amend', '-m', 'better')
+    git(usual, 'reset', '-q', '--hard', 'main')
+    for (const n of ['usual-gone', 'late']) {
+      const dir = c.tree(demo, n)
+      commit(dir, 'work.txt')
+      git(dir, 'commit', '-q', '--amend', '-m', 'better')
+      stores.push(gitDir(dir))
+      gone(dir)
+    }
+    const [usualStore, lateStore] = stores.splice(-2)
+
+    const card = await c.find()
+    assert.deepEqual(whats(c.list(card)).filter((w) => !/^a\d /.test(w)), ['Record of late in demo', 'Record of usual-gone in demo', 'Workspace usual in demo'])
+    assert.match(c.list(card), /5 workspace records that hold more than the record/)
+    assert.match(c.list(card), /5 quiet workspaces Git cannot vouch for/)
+    c.post(50, card)
+    // After the card, a submodule's store turns up in one record.
+    mkdirSync(join(lateStore, 'modules', 'sub'), { recursive: true })
+    writeFileSync(join(lateStore, 'modules', 'sub', 'HEAD'), only)
+    c.answer(50, 'Yes, everything listed')
+    const out = await c.apply(50)
+    assert.deepEqual([out.done, out.skipped, out.failed], [6, 1, 0])
+    assert.ok(!existsSync(usualStore) && !existsSync(usual))
+    for (const s of [...stores, lateStore]) assert.ok(existsSync(join(s, 'HEAD')), s)
+    const kept = stores.filter((s) => existsSync(join(s, 'modules', 'sub')))
+    assert.equal(kept.length, 2)
+    for (const s of kept) {
+      const at = readFileSync(join(s, 'modules', 'sub', 'refs', 'heads', 'main'), 'utf8').trim()
+      assert.ok(existsSync(join(s, 'modules', 'sub', 'objects', at.slice(0, 2), at.slice(2))), 'the submodule’s only commit')
+    }
+  } finally {
+    c.clean()
+  }
+})
+
 test('a branch is never checked at one address and deleted at another', async () => {
   const c = computer()
   try {
