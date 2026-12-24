@@ -24,7 +24,8 @@ The header switches between **Board**, **Bots**, **Workers**, and **Archive**.
 - **Archive:** older finished items grouped by day, 50 rows at a time, with outcome and completion time.
 - **Item detail:** click any card or archive row to read its summary, Waiting note, question choices, linked workers, pull request links, timeline, and worker reports under **Proof**. Done items without a completion report from a worker are marked **No proof**.
 - **Usage strip:** shows session and weekly percentage meters and reset times for each provider Orca reports, turning red at 90% or more. Under each meter, Boatyard shows a short history bar chart and whether your recent pace will last until reset (once at least 3 snapshots span 20 minutes for session or 3 hours for weekly).
-- **No direct item edits:** Orca does not allow plugins to comment on items, change status, or answer questions as you. On a Needs you item with a held question, **Open chat** jumps straight to the chat that asked.
+- **Open in Orca:** an item page's **Open in Orca** button opens that item in Orca's own item view, which takes Boatyard's place in the sidebar. Make changes there. Boatyard hands Orca's `orca://bot/<bot>?botItem=<number>` link to your operating system and cannot tell whether Orca showed it. Checked against Orca 1.4.317's link handling.
+- **No direct item edits:** Boatyard itself does not comment on items, change status, or answer questions as you. On a Needs you item with a held question, **Open chat** jumps straight to the chat that asked.
 - **Full view and app rail:** pressing **Full view** writes `<home>/.orca/boatyard/Boatyard/Board.boatyard.json` once (never overwritten) and opens it in Boatyard's wide editor tab. Orca's app rail currently uses a fixed built-in list of entries, so plugins cannot add an icon there.
 
 ### Bots, Shipwright, and Defaults
@@ -53,7 +54,7 @@ Boatyard runs locally on your computer and makes no network requests of its own.
 
 ### Why it uses `trusted-worker`
 
-Orca's sandboxed panel views cannot run the `orca` CLI. Boatyard uses a `trusted-worker` Node process on your machine so it can read bot, automation, usage, and worker state via fixed `execFile` calls to the `orca` CLI (no shell, scrubbed environment, 20-second timeout). Dynamic inputs such as bot names, pagination cursors, and dispatch ids are checked against strict patterns before being passed.
+Orca's sandboxed panel views cannot run the `orca` CLI. Boatyard uses a `trusted-worker` Node process on your machine so it can read bot, automation, usage, and worker state via fixed `execFile` calls to the `orca` CLI (no shell, scrubbed environment, 20-second timeout). Dynamic inputs such as bot names, pagination cursors, and dispatch ids are checked against strict patterns before being passed. When you click **Open in Orca**, the worker also runs your system's link opener (`rundll32`, `open` or `xdg-open`, no shell) with one `orca://` item link.
 
 ### Capabilities requested
 

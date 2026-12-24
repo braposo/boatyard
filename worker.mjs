@@ -1,5 +1,5 @@
-// Boatyard worker: read-only handlers, a pure form check (offer.build), and click-only actions: show a workspace
-// or a bot's chat, keep a supervised worker open, and (each only after an explicit confirm) stop a worker, close a
+// Boatyard worker: read-only handlers, a pure form check (offer.build), and click-only actions: show a workspace,
+// an item or a bot's chat, keep a supervised worker open, and (each only after an explicit confirm) stop a worker, close a
 // finished terminal, copy or move a skill inside a bot's skills folders, save a template, or change a bot's
 // default agent, model or effort. The only thing stored is which bot you chose to handle create requests.
 // Nothing is logged or polled. Reads come from an open panel or editor, or from Orca's own events
@@ -11,6 +11,7 @@ import { MAX_FINISHED, computeStats, liveWorkers, mergeFinished } from './board/
 import { closeSummary, controlsFor, keepResult, pickChat, releaseResult, stopResult, stopSummary } from './board/controls.mjs'
 import { normalizeBots } from './board/normalize.mjs'
 import { createStore } from './board/skillstore.mjs'
+import { itemLink, openLink } from './board/openlink.mjs'
 import { randomUUID } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -40,7 +41,7 @@ const FAIL = { cli_missing: MESSAGES.cli_missing, timeout: 'The Orca command lin
 const KEY_RE = /^[A-Za-z0-9._-]{1,80}$/
 const AGENT_RE = /^[a-z0-9][a-z0-9._-]{0,39}$/
 
-export function createActivate({ read = readBoard, readOne = readItem, now = () => Date.now(), run = runCli, home, examples, agents = readAgents, timers, defaults } = {}) {
+export function createActivate({ read = readBoard, readOne = readItem, now = () => Date.now(), run = runCli, home, examples, agents = readAgents, timers, defaults, openUrl = openLink } = {}) {
   return function activate(orca) {
     // Only the real plugin is given `defaults`, so only it writes the live files when it starts.
     const own = defaults ?? createDefaults({ home })
@@ -50,6 +51,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     let last = null // { at, result } held in memory only, to absorb repeated clicks
     const openable = new Map() // `${uid} ${ref}` -> workspace id, from the last item.read; memory only
     const askChats = new Map() // uid -> the chat a held question was asked from; memory only
+    const shownItems = new Map() // uid -> { bot, number } of an item that was opened here; memory only
     let known = new Set() // ids from the last board read, in memory only; item.read answers only for these
     const scope = { bot: 'All bots', where: 'This computer' }
 
@@ -476,6 +478,22 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       }
     })
 
+    // Opens the item itself in Orca, where it can be changed. The panel names only the item; the
+    // link is built here from Orca's own bot list.
+    orca.panels.handle('item.open', async (input) => {
+      try {
+        const shown = shownItems.get(input && typeof input === 'object' ? input.uid : null)
+        if (!shown) return { ok: false, message: 'Reopen the item and try again.' }
+        const bot = (await listBots()).find((b) => b.name === shown.bot)
+        const url = bot ? itemLink(bot.id, shown.number) : null
+        if (!url) return { ok: false, message: 'That item’s bot is not in your Orca bot list.' }
+        await openUrl(url)
+        return { ok: true }
+      } catch (e) {
+        return fail('item.open', e)
+      }
+    })
+
     // A worker's workspace is offered only when workspace.list has a real workspace at that exact
     // path. The id stays here; the panel only learns `canOpen`.
     async function resolveWorkspaces(uid, item, paths) {
@@ -513,6 +531,8 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
         if (asked.chat) askChats.set(uid, asked)
         else askChats.delete(uid)
         item.canChat = Boolean(asked.chat)
+        item.canOpenInOrca = Boolean(item.bot)
+        shownItems.set(uid, { bot: item.bot, number: item.number })
         return { ok: true, item }
       } catch (e) {
         const code = e && Object.hasOwn(MESSAGES, e.code) ? e.code : 'cli_failed'

@@ -517,7 +517,7 @@ function decisionView(q, context) {
   return box
 }
 
-function detailView(d, { openExternal, onNote, onShow, onChat, findItem, openItem }) {
+function detailView(d, { openExternal, onNote, onShow, onChat, onOpenInOrca, findItem, openItem }) {
   const now = Date.now()
   const open = (url) =>
     Promise.resolve()
@@ -542,6 +542,13 @@ function detailView(d, { openExternal, onNote, onShow, onChat, findItem, openIte
     times.append(t)
   }
   head.append(top, el('h2', 'detail-title', d.title), times)
+  if (d.canOpenInOrca && onOpenInOrca) {
+    const b = el('button', 'btn btn-primary detail-open', 'Open in Orca')
+    b.type = 'button'
+    b.title = 'Open this item in Orca, where you can change it'
+    b.addEventListener('click', onOpenInOrca)
+    head.append(b)
+  }
   const stand = d.question
     ? ['Question for you', d.question.text || 'Orca holds a question for you.', null]
     : d.waitNote
@@ -830,7 +837,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       note.hidden = !t
       detail.note = t
     }
-    detailBox.replaceChildren(note, detailView(detail.data, { openExternal, onShow: (ref) => Promise.resolve().then(() => request('workspace.open', { uid: detail.item.id, ref })).then((a) => setNote(a && a.ok === true ? '' : (a && a.message) || 'The workspace could not be shown.'), () => setNote('The workspace could not be shown.')), onChat: () => Promise.resolve().then(() => request('item.chat', { uid: detail.item.id })).then((a) => setNote(a && a.ok === true ? '' : (a && a.message) || 'Orca could not open that chat.'), () => setNote('Orca could not open that chat.')), onNote: setNote, findItem: (n) => [...state.data.items, ...state.data.finished].find((i) => i.number === n) || null, openItem: (it) => openItem(it, detail.trigger, detail) }))
+    detailBox.replaceChildren(note, detailView(detail.data, { openExternal, onShow: (ref) => Promise.resolve().then(() => request('workspace.open', { uid: detail.item.id, ref })).then((a) => setNote(a && a.ok === true ? '' : (a && a.message) || 'The workspace could not be shown.'), () => setNote('The workspace could not be shown.')), onChat: () => Promise.resolve().then(() => request('item.chat', { uid: detail.item.id })).then((a) => setNote(a && a.ok === true ? '' : (a && a.message) || 'Orca could not open that chat.'), () => setNote('Orca could not open that chat.')), onOpenInOrca: () => Promise.resolve().then(() => request('item.open', { uid: detail.item.id })).then((a) => setNote(a && a.ok === true ? `Asked Orca to open #${detail.item.number}.` : (a && a.message) || 'Orca could not open that item.'), () => setNote('Orca could not open that item.')), onNote: setNote, findItem: (n) => [...state.data.items, ...state.data.finished].find((i) => i.number === n) || null, openItem: (it) => openItem(it, detail.trigger, detail) }))
     if (typeof back.focus === 'function') back.focus()
   }
 
