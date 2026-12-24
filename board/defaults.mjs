@@ -156,17 +156,19 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
     for (const setup of eff.setups.filter((x) => x.chart.trim() !== '')) {
       const bots = []
       for (const bot of setup.bots) {
-        const template = await json(join(examples, bot.template, 'template.json')).catch(() => null)
-        const card = template && setupCard(template, eff.packs, shipped)
+        // The Janitor's card is its own, with the model already on it; the others come from a template.
+        const template = bot.template === 'janitor' ? null : await json(join(examples, bot.template, 'template.json')).catch(() => null)
+        const card = bot.template === 'janitor' ? janitorCard(eff.packs, shipped) : template && setupCard(template, eff.packs, shipped)
         if (card?.ok) {
           await keep(card.files)
-          bots.push({ ...bot, name: template.name, card })
+          bots.push({ ...bot, name: template?.name ?? card.values.name, card })
         }
       }
       const named = (list) => list.map((b) => b.name).join(', ') || 'none'
       out.push('', `## ${setup.name}`, '', '```text', setup.chart, '```', '', `Preselected: ${named(bots.filter((b) => b.start))}. Can be added later: ${named(bots.filter((b) => !b.start))}.`)
       for (const b of bots) {
-        out.push('', `### ${b.name}`, '', `Picker type: \`${b.type}\``, '', '```sh', b.card.command, '```')
+        const model = b.type ? `Picker type: \`${b.type}\`` : 'The model is on the command: run it as it is, without the picker.'
+        out.push('', `### ${b.name}`, '', model, '', '```sh', b.card.command, '```')
       }
     }
     await put(join(live, 'setups.md'), out.join('\n') + '\n')

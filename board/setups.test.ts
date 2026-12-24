@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { createActivate } from '../worker.mjs'
 import { addSkills } from '../bundled/add-skills.mjs'
-import { BUNDLED, EXAMPLES, createDefaults, setupCard } from './defaults.mjs'
+import { BUNDLED, EXAMPLES, createDefaults, janitorCard, setupCard } from './defaults.mjs'
 
 // All names and data here are invented.
 const temp = () => mkdtempSync(join(tmpdir(), 'bs-'))
@@ -15,11 +15,11 @@ const SHIPPED = readdirSync(join(BUNDLED, 'skills')).filter((n) => !n.startsWith
 const FACTORY = DEFAULTS.setups[0]
 
 test('every bot in a setup gets a card with the rules, the chart and all its skills, within Orca’s limits', async () => {
-  assert.deepEqual(FACTORY.bots.filter((b: any) => b.start).map((b: any) => b.template), ['coordinator', 'engineering-lead', 'verifier'])
+  assert.deepEqual(FACTORY.bots.filter((b: any) => b.start).map((b: any) => b.template), ['coordinator', 'engineering-lead', 'verifier', 'janitor'])
   const home = temp()
   const defaults = createDefaults({ home, execPath: process.execPath, probe: async () => true })
   await defaults.publish()
-  for (const bot of FACTORY.bots) {
+  for (const bot of FACTORY.bots.filter((b: any) => b.template !== 'janitor')) {
     const t = json(join(EXAMPLES, bot.template, 'template.json'))
     const card: any = setupCard(t, DEFAULTS.packs, SHIPPED)
     assert.ok(card.ok && card.skillsOnCard, `${t.name}: skills fit on the card`)
@@ -37,8 +37,26 @@ test('every bot in a setup gets a card with the rules, the chart and all its ski
   }
   const md = read(join(defaults.paths.live, 'setups.md'))
   assert.ok(md.includes(FACTORY.chart))
-  assert.match(md, /Preselected: Coordinator, Engineering Lead, Verifier\. Can be added later: Bug Fixer, Gardener\./)
-  assert.equal(md.match(/orca bot create --offer/g)!.length, 5)
+  assert.match(md, /Preselected: Coordinator, Engineering Lead, Verifier, Janitor\. Can be added later: Bug Fixer, Gardener\./)
+  assert.equal(md.match(/orca bot create --offer/g)!.length, 6)
+  // The Janitor's card is the approved one, and Shipwright adds no model to it.
+  const janitor: any = janitorCard(DEFAULTS.packs, SHIPPED)
+  assert.ok(md.includes(`### Janitor\n\nThe model is on the command: run it as it is, without the picker.\n\n\`\`\`sh\n${janitor.command}\n\`\`\``))
+  assert.match(read(join(defaults.paths.live, 'shipwright.md')), /skip the picker and add nothing/)
+  rmSync(home, { recursive: true, force: true })
+})
+
+test('an owner’s own chart and skill pack survive the update that adds the Janitor', async () => {
+  const home = temp()
+  const settings = { charts: { [FACTORY.id]: 'You\n  My Lead: invented' }, packs: { core: ['unslop'] } }
+  const defaults = createDefaults({ home, execPath: process.execPath, probe: async () => true })
+  mkdirSync(defaults.paths.root, { recursive: true })
+  writeFileSync(defaults.paths.settingsFile, JSON.stringify(settings))
+  await defaults.publish()
+  const md = read(join(defaults.paths.live, 'setups.md'))
+  assert.ok(md.includes('My Lead: invented') && md.includes('### Janitor'))
+  assert.ok(md.includes((janitorCard(settings.packs, SHIPPED) as any).command))
+  assert.deepEqual(json(defaults.paths.settingsFile), settings)
   rmSync(home, { recursive: true, force: true })
 })
 

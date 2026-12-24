@@ -32,10 +32,11 @@
         { "template": "coordinator", "start": true, "type": "normal" },
         { "template": "engineering-lead", "start": true, "type": "complex" },
         { "template": "verifier", "start": true, "type": "normal" },
+        { "template": "janitor", "start": true },
         { "template": "bug-fixer", "type": "complex" },
         { "template": "gardener", "type": "normal" }
       ],
-      "chart": "You\n  Coordinator: the bot you talk to; routes requests and never does the work\n    Engineering Lead: takes code requests and runs the workers\n      Verifier: checks finished work in the real app and changes no code\n      Bug Fixer (add later): takes one bug, fixes the cause and proves the fix\n      Gardener (add later): small upkeep, only when you ask\nShipwright (beside the team): designs and adjusts your bots\n\nHow work moves:\n- You ask Coordinator. Code requests go to Engineering Lead, bugs to Bug Fixer.\n- Finished work goes to Verifier, then back to Engineering Lead, who tells Coordinator, who tells you.\n- While a role has no bot, Engineering Lead covers it with a worker.\n- To hand work to a bot: orca orchestration send --to bot:<name> --type handoff"
+      "chart": "You\n  Coordinator: the bot you talk to; routes requests and never does the work\n    Engineering Lead: takes code requests and runs the workers\n      Verifier: checks finished work in the real app and changes no code\n      Bug Fixer (add later): takes one bug, fixes the cause and proves the fix\n      Gardener (add later): small upkeep, only when you ask\nJanitor (beside the team): reports how your bots are doing and suggests changes; changes nothing without your yes\nShipwright (beside the team): designs and adjusts your bots\n\nHow work moves:\n- You ask Coordinator. Code requests go to Engineering Lead, bugs to Bug Fixer.\n- Finished work goes to Verifier, then back to Engineering Lead, who tells Coordinator, who tells you.\n- While a role has no bot, Engineering Lead covers it with a worker.\n- To hand work to a bot: orca orchestration send --to bot:<name> --type handoff"
     }
   ],
   "routes": {
