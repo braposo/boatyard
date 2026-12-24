@@ -16,7 +16,7 @@ import { isItemRef, normalizeBots, normalizeUsage } from './normalize.mjs'
 import { runCli } from './read.mjs'
 import { PRIVATE, UNKNOWN, addUsage, chooseLogs, parseArgs, placeChats, splitBots, stop, summarise, toJson, toText, usageRow } from './collect.mjs'
 
-function orcaDataDir(env = process.env, home = homedir()) {
+export function orcaDataDir(env = process.env, home = homedir()) {
   if (env.ORCA_USER_DATA_PATH) return env.ORCA_USER_DATA_PATH
   if (process.platform === 'win32') return join(env.APPDATA || join(home, 'AppData', 'Roaming'), 'orca')
   if (process.platform === 'darwin') return join(home, 'Library', 'Application Support', 'orca')
@@ -68,7 +68,7 @@ async function openDb(file) {
   return { all: (sql, ...args) => db.prepare(sql).all(...args), close: () => db.close() }
 }
 
-async function withDbs(dir, names, use) {
+export async function withDbs(dir, names, use) {
   const dbs = []
   try {
     for (const n of names) dbs.push(await openDb(join(dir, n)))
@@ -80,7 +80,7 @@ async function withDbs(dir, names, use) {
 
 /** Who every chat belongs to. All four databases are needed: with one missing, a private bot's worker
  *  could look like nobody's. */
-function readPlaces(dir, { botsRoot, bySlug, kept, privateIds }) {
+export function readPlaces(dir, { botsRoot, bySlug, kept, privateIds }) {
   return withDbs(dir, ['agent-session-domain.db', 'orchestration.db', 'bot-work.sqlite', 'bot-items.sqlite'], (sessions, orch, work, items) => {
     const chats = sessions
       .all(
@@ -107,7 +107,7 @@ function readPlaces(dir, { botsRoot, bySlug, kept, privateIds }) {
     return { places, handles, assignees: new Set(dispatches.map((d) => d.assignee)), workspaces: new Set(chats.filter((c) => [PRIVATE, UNKNOWN].includes(places.get(c.id))).map((c) => c.workspace)) }
   })
 }
-const plain = (id) => (typeof id === 'string' ? id.replace(/^orca_session_id:/, '') : null)
+export const plain = (id) => (typeof id === 'string' ? id.replace(/^orca_session_id:/, '') : null)
 
 function readItems(dir, kept) {
   return withDbs(dir, ['bot-items.sqlite', 'orchestration.db'], (db, orch) => {
@@ -261,8 +261,8 @@ async function countCleanable(run, hidden) {
 const memorySizes = (botsRoot, folders, kept) =>
   folders.filter((f) => kept.get(f.id)?.listed).map((f) => ({ botId: f.id, bytes: statSync(join(botsRoot, f.slug, 'MEMORY.md'), { throwIfNoEntry: false })?.size ?? 0 }))
 
-/** Reads everything for one period and returns the summary. Paths and `run` can be replaced in tests. */
-export async function collect(argv, { now = Date.now(), run = runCli, home = homedir(), dataDir = orcaDataDir(), logRoots } = {}) {
+/** The period and the bots a run may look at, private ones already apart. It stops when it cannot tell. */
+export async function begin(argv, { now, run, home }) {
   const args = parseArgs(argv, now)
   const botsRoot = join(home, '.orca', 'bots')
   const privateNames = readPrivateNames(join(home, '.orca', 'boatyard', 'settings.json'))
@@ -281,7 +281,12 @@ export async function collect(argv, { now = Date.now(), run = runCli, home = hom
     botId = (named.find((b) => b.listed) ?? named[0])?.id
     if (!botId) throw stop('There is no bot with that name to report on.')
   }
+  return { args, botsRoot, privateNames, listed, folders, kept, privateIds, bySlug, botId }
+}
 
+/** Reads everything for one period and returns the summary. Paths and `run` can be replaced in tests. */
+export async function collect(argv, { now = Date.now(), run = runCli, home = homedir(), dataDir = orcaDataDir(), logRoots } = {}) {
+  const { args, botsRoot, folders, kept, privateIds, bySlug, botId } = await begin(argv, { now, run, home })
   const missing = []
   const attempt = async (label, read) => {
     try {

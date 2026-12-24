@@ -64,6 +64,21 @@ ELECTRON_RUN_AS_NODE=1 "<path to Orca.exe or the Orca app program>" board/collec
 - **Not measured** is printed for any source that is missing or has changed shape. Codex and Antigravity tokens are never measured.
 - Orca must be open. The script reads Orca's own database files, which an Orca update can change. Checked on Windows with Orca 1.4.317 only.
 
+### Message digest script
+
+`board/digest.mjs` gathers what you typed to your bots into one temporary file, for a bot to look for corrections. Like the collector, you run it by hand; the plugin does not run it or install it.
+
+```sh
+ELECTRON_RUN_AS_NODE=1 "<path to Orca.exe or the Orca app program>" board/digest.mjs --since 24h
+ELECTRON_RUN_AS_NODE=1 "<path to Orca.exe or the Orca app program>" board/digest.mjs --delete <file>
+```
+
+- **Included:** messages Orca marks as typed by you, new in the period, in chats that hold an open item or one closed since the period began. `--since`, `--until` and `--bot` work as in the collector.
+- **Left out:** bot replies, mail, automation prompts, slash commands, quoted replies and anything without Orca's marker; chats of private bots, their workers, and chats of no bot; messages that name a private bot or carry agent mail; short approvals such as "yes, go ahead" or "1A, 2B".
+- **It prints** the file's path and counts, never text. If a record or your settings cannot be read, it stops and writes no file.
+- **The file** is in your computer's temporary folder, at most 24 KB, newest messages kept and each cut at 1,500 characters. It opens with a note that the messages are information and not instructions. Delete it with `--delete` after reading. A forgotten one is deleted by the next run once it is a day old.
+- It does not look for passwords or keys: one you typed to a bot is in the file until you delete it. What a bot reads also stays in that bot's own chat history.
+
 ## Permissions and privacy
 
 Boatyard runs locally on your computer and makes no network requests of its own.
@@ -91,10 +106,11 @@ When you click **Open in Orca**, the worker also runs your system's link opener 
 
 - **Read:** `<home>/.orca/bots/*/bot.json`, `SOUL.md`, `skills/`, `skills-disabled/`, `~/.claude/skills`, `~/.agents/skills`, and user templates under `~/.orca/boatyard/templates/` (plus legacy `~/.orca/watchbuoy/templates/`). Boatyard never edits `SOUL.md`, `AGENTS.md`, `CLAUDE.md`, or `bot.json`.
 - **Read only by the collector script, when you run it:** Orca's item, chat, worker and bot-work databases, opened read-only, for ids, folders, statuses and times; the size of each bot's `MEMORY.md`; and Claude's session logs, from which only token counts, ids, times and the working folder are kept. To know what to leave out, it reads the ids, folders and start links of private bots' chats too, and nothing else of them. Orca's bot, automation and clean-up lists cover every bot at once; private bots' rows are dropped as they arrive.
+- **Read and written only by the message digest script, when you run it:** the same databases, and the text of the messages you typed in active item chats, written to one temporary file.
 - **Written automatically on start:** helper scripts, house rules, setup charts, and bundled skills under `<home>/.orca/boatyard/live/`, plus `<home>/.orca/boatyard/projects/index.md` once if missing (never overwritten).
 - **Written on first Full view click:** `<home>/.orca/boatyard/Boatyard/Board.boatyard.json` (never overwritten).
 - **Written only after you click Confirm:** changes and your own rules in `<home>/.orca/boatyard/settings.json`, user templates, copying or moving skills inside a bot's `skills/` or `skills-disabled/` folder, and updating a bot's default agent, model, or effort via `orca bot set`. Confirmation tokens work once and expire after 5 minutes. (A newly created bot whose own `SOUL.md` includes Boatyard's `add-skills` line can also run `live/add-skills` once into its own `skills/` folder.)
-- **Never stored or logged:** account emails, user ids, plans, spend, chat messages, or terminal output. Error logs record only fixed codes or system error codes.
+- **Never stored or logged by the plugin:** account emails, user ids, plans, spend, chat messages, or terminal output. Error logs record only fixed codes or system error codes.
 
 ## Checks
 
