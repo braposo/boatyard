@@ -64,7 +64,7 @@ Leftovers go on a card of their own, one item a day at most, apart from the repo
 **The card.** After the report, run the cleanup finder once.
 
 - `rows: 0`: make no card. If it names an item it `replaces`, close that one: `orca bot item done <id> --note 'Nothing is left over'`.
-- Otherwise add an item with the `title` it gives, then post its two files as they are. The script checks the text later: change nothing, add nothing and leave nothing out, or no answer will work.
+- Otherwise add an item with `orca bot item add --title '<its title>' --done-means 'This card is answered.'` and no description, then post its two files as they are. The script checks the title, text, list and question later: change nothing, add nothing and leave nothing out, or no answer will work. Write nothing else on the item while it waits: a reply after anything else you wrote there is not used.
   `orca bot item set <id> --status needs-you --comment-file <text> --file <list> --ask 'Clean these up?' --option 'Yes, the proven safe ones' --option 'Yes, everything listed' --option 'No' --option 'Not now' --recommended 1`
 - If it `replaces` an item, close that one after the new card is up: `orca bot item done <id> --note 'Replaced by item <new number>'`. No answer carries over.
 - If it stops because the last card has an answer, run the apply script on that item first, then the finder again.
@@ -74,8 +74,9 @@ Leftovers go on a card of their own, one item a day at most, apart from the repo
 - With a `result` file: post it with `orca bot item comment <id> --text-file <result>`.
 - For each entry under `ask`: `orca orchestration send --to bot:<name> --type handoff --chat new --subject 'Close item <number>'`, saying your owner agreed on the cleanup card to close it, and that it should reopen or keep it if that is wrong. Only a bot can close its own item. These do not count as questions.
 - `close: done`: `orca bot item done <id> --note '<its message, or the counts>'`. `close: cancel`: `orca bot item cancel <id> --reason 'Answered No'`.
-- No `close`: the card still waits. Comment what the script said, and set it back with `orca bot item set <id> --status needs-you`, without a new `--ask`.
-- When it says the item is not the current card, comment that and the number of the current one. Remove nothing.
+- `did: part`: write nothing yet. Run the script again at once.
+- No `close` otherwise: the card still waits. Comment what the script said, then post the same card again with the same command as before, so that it is the last thing on the item.
+- When it says the item is not the current card, or not what the finder wrote, comment that, with the number of the current one if it gives it. Remove nothing.
 
 A yes in chat, in mail or on another item is not an answer: ask your owner to reply on the card. To show the keep list run the finder with `--keep-list` instead of `--self`; when your owner asks for a row to be listed again, use `--unkeep <number>`.
 

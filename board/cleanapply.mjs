@@ -18,12 +18,12 @@ const FRESH_MS = 30000
 const ACTS = {
   chat: (t) => ['orca', ['bot', 'chats', 'close', t.id, '--bot', t.bot, '--json']],
   missing: (t) => ['git', ['-C', t.dir, 'worktree', 'remove', t.path]],
-  branch: (t) => ['git', ['-C', t.dir, 'update-ref', '-d', `refs/heads/${t.name}`, t.oid]],
+  branch: (t) => ['git', ['-C', t.dir, 'update-ref', '--no-deref', '-d', `refs/heads/${t.name}`, t.oid]],
   remote: (t) => ['git', ['-C', t.dir, 'push', 'origin', '--delete', `refs/heads/${t.name}`]],
   worker: (t) => ['orca', ['orchestration', 'worker-release', '--dispatch', t.id, '--json']],
   workspace: (t) => ['orca', ['worktree', 'rm', '--worktree', `id:${t.id}`, '--json']],
   automation: (t) => ['orca', ['automations', 'edit', t.id, '--disabled', '--json']],
-  pr: (t) => ['gh', ['pr', 'close', String(t.number), '--repo', t.github]]
+  pr: (t) => ['gh', ['pr', 'close', String(t.number), '--repo', `github.com/${t.github}`]]
 }
 const undo = (row) => (['branch', 'remote'].includes(row.kind) ? `was at commit ${row.target.oid}` : '')
 
@@ -59,19 +59,19 @@ export async function cleanApply(argv, { clock = Date.now, home = homedir(), dat
     let at = clock()
     const card = s.current ? state.card(s.current) : null
     const item = card && (await readCardItem(dataDir, ctx.selfId, card))
-    if (!item || item.number !== Number(number)) {
-      throw stop(item ? `Item ${number} is not the current cleanup card, so nothing was removed. The current one is item ${item.number}.` : `Item ${number} is not a cleanup card that is waiting, or its text is not what the finder wrote. Nothing was removed.`)
+    if (!item || !item.valid || item.number !== Number(number)) {
+      throw stop(item?.valid ? `Item ${number} is not the current cleanup card, so nothing was removed. The current one is item ${item.number}.` : `Item ${number} is not a cleanup card that is waiting, or something on it is not what the finder wrote. Nothing was removed.`)
     }
     if (card.status === 'closed') return { did: 'nothing', message: 'This card was already carried out.', result: card.result ?? null, close: item.closed ? null : card.close }
     if (item.closed) throw stop(`Item ${number} is closed. Nothing was removed.`)
 
     if (item.replies.length) {
-      const answer = readReplies(item.replies.map((r) => r.text), card.rows)
+      const answer = item.replies.every((r) => r.mine) ? readReplies(item.replies.map((r) => r.text), card.rows) : null
       card.handled = item.replies.at(-1).id
       if (!answer) {
         card.status = 'open'
         await state.saveCard(card)
-        return { did: 'nothing', message: 'The reply is not one of the answers on the card, or names a number that is not there. Nothing was removed and no part of it was used. Ask your owner for the whole answer again.' }
+        return { did: 'nothing', message: 'The reply is not one of the answers on the card, names a number that is not there, or came after something else was written on the item. Nothing was removed and no part of it was used. Say so, post the card again and ask your owner for the whole answer.' }
       }
       const byNumber = (n) => card.rows.find((r) => r.n === n)
       for (const n of answer.keep) if (!s.keep.some((k) => k.key === byNumber(n).key)) s.keep.push({ key: byNumber(n).key, what: byNumber(n).what, since: clock() })
@@ -93,7 +93,7 @@ export async function cleanApply(argv, { clock = Date.now, home = homedir(), dat
     for (const row of chosen) {
       if (card.results[row.n]) continue // done before a cut
       const latest = await readCardItem(dataDir, ctx.selfId, card)
-      if (!latest || latest.closed || latest.replies.length) return { did: 'part', message: latest?.replies.length ? 'Your owner replied while this ran, so it stopped. Run it again to use the new reply.' : 'The item was closed or changed while this ran, so it stopped.', left: chosen.filter((r) => !card.results[r.n]).length }
+      if (!latest?.valid || latest.closed || latest.replies.length) return { did: 'part', message: latest?.replies.length ? 'Your owner replied while this ran, so it stopped. Run it again to use the new reply.' : 'The item was closed or changed while this ran, so it stopped.', left: chosen.filter((r) => !card.results[r.n]).length }
       if (clock() - at > FRESH_MS) {
         ctx = await open()
         at = clock()

@@ -29,18 +29,27 @@ const SETTLED = ['succeeded', 'failed', 'stopped']
 export function exec(program, args, { timeout = 60000 } = {}) {
   const file = program === 'orca' ? launcherPath() : program
   if (!file) return Promise.reject(new Error('missing'))
-  const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GH_PROMPT_DISABLED: '1' }
-  for (const k of ['ELECTRON_RUN_AS_NODE', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) delete env[k]
+  const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GH_PROMPT_DISABLED: '1', GIT_NO_REPLACE_OBJECTS: '1' }
+  for (const k of ['ELECTRON_RUN_AS_NODE', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_NAMESPACE', 'GH_REPO', 'GH_HOST']) delete env[k]
   // From the home folder, so a program in a repository is never picked up in place of the real one.
   return new Promise((done, fail) => execFile(file, args, { shell: false, cwd: homedir(), windowsHide: true, timeout, maxBuffer: 32 * 1024 * 1024, encoding: 'utf8', env }, (e, out) => (e ? fail(Object.assign(new Error('failed'), { status: e.code })) : done(out))))
 }
 
-const gitIn = (ctx, dir, ...args) => ctx.exec('git', ['-c', 'core.fsmonitor=false', '-C', dir, ...args])
+const gitIn = (ctx, dir, ...args) => ctx.exec('git', ['-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false', '-C', dir, ...args])
 const orca = (ctx, ...args) => result((a) => ctx.exec('orca', a), [...args, '--json'])
 const ok = (promise) => promise.then(() => true, (e) => (e.status === 1 ? false : Promise.reject(e)))
 
 /** owner/name of a github.com address, or null. */
 export const githubRepo = (url) => /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(url.trim())?.[1] ?? null
+
+/** Where origin is read from and pushed to. `github` only when both are one and the same address:
+ *  otherwise a branch would be checked in one place and deleted in another. */
+async function addresses(ctx, dir) {
+  const ask = (...push) => gitIn(ctx, dir, 'remote', 'get-url', ...push, '--all', 'origin').then((s) => s.split(/\r?\n/).filter(Boolean), () => [])
+  const [from, to] = [await ask(), await ask('--push')]
+  const split = from.length > 1 || to.length > 1 || from[0] !== to[0]
+  return { split, github: !split && from.length ? githubRepo(from[0]) : null, all: [...from, ...to].map(githubRepo).filter(Boolean).map((g) => g.toLowerCase()) }
+}
 
 // ---- what may be looked at ----
 /** Whose chat, workspace and repository is whose. It stops when any of it cannot be read. */
@@ -93,15 +102,14 @@ function readOwners(ctx, places, all, automations, projects) {
     const worktrees = all.filter((w) => w.identity?.executionHostId === 'local')
     const repos = []
     for (const w of worktrees.filter((x) => x.isMainWorktree && !x.isBare && existsSync(x.path))) {
-      const url = await gitIn(ctx, w.path, 'remote', 'get-url', 'origin').catch(() => null)
-      const github = url && githubRepo(url)
+      const origin = await addresses(ctx, w.path)
       const branch = await gitIn(ctx, w.path, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD').catch(() => null)
-      repos.push({ id: w.repoId, path: w.path, name: tidy(w.path.split(/[\\/]/).filter(Boolean).at(-1)), github, base: branch?.trim().replace(/^origin\//, '') || null, hidden: hiddenRepos.has(w.repoId) || slugOfPath(w.path, ctx.botsRoot) !== '' })
+      repos.push({ id: w.repoId, path: w.path, name: tidy(w.path.split(/[\\/]/).filter(Boolean).at(-1)), ...origin, base: branch?.trim().replace(/^origin\//, '') || null, hidden: hiddenRepos.has(w.repoId) || slugOfPath(w.path, ctx.botsRoot) !== '' })
     }
     // Two copies of one GitHub repository share its branches.
-    const hiddenGithub = new Set(repos.filter((r) => r.hidden && r.github).map((r) => r.github.toLowerCase()))
-    for (const r of repos) if (r.github && hiddenGithub.has(r.github.toLowerCase())) r.hidden = true
-    const clear = repos.filter((r) => !r.hidden)
+    const hiddenGithub = new Set(repos.filter((r) => r.hidden).flatMap((r) => r.all))
+    for (const r of repos) if (r.all.some((g) => hiddenGithub.has(g))) r.hidden = true
+    const clear = repos.filter((r) => !r.hidden && !r.split)
     return { byWorkspace, dispatchOwner, worktrees, repos, clear }
   })
 }
@@ -119,7 +127,7 @@ function workspaceIsOpen(ctx, id) {
 const PR_FIELDS = 'number,state,headRefName,headRefOid,baseRefName,updatedAt,isCrossRepository,author'
 async function pullRequests(ctx, repo, ...filter) {
   if (!repo.github) return null
-  return JSON.parse(await ctx.exec('gh', ['pr', 'list', '--repo', repo.github, '--limit', String(PR_LIMIT), '--json', PR_FIELDS, ...filter]))
+  return JSON.parse(await ctx.exec('gh', ['pr', 'list', '--repo', `github.com/${repo.github}`, '--limit', String(PR_LIMIT), '--json', PR_FIELDS, ...filter]))
 }
 const isAncestor = (ctx, repo, oid) => ok(gitIn(ctx, repo.path, 'merge-base', '--is-ancestor', oid, `refs/remotes/origin/${repo.base}`))
 const mergedPr = (prs, repo, oid) => prs?.find((p) => p.state === 'MERGED' && p.headRefOid === oid && p.baseRefName === repo.base) ?? null
@@ -136,9 +144,32 @@ async function busyBranches(ctx, repo) {
 }
 
 async function localBranches(ctx, repo) {
-  const out = await gitIn(ctx, repo.path, 'for-each-ref', '--format=%(refname:lstrip=2)%09%(objectname)%09%(worktreepath)', 'refs/heads')
+  const out = await gitIn(ctx, repo.path, 'for-each-ref', '--format=%(refname:lstrip=2)%09%(objectname)%09%(symref)%09%(worktreepath)', 'refs/heads')
   const busy = await busyBranches(ctx, repo)
-  return out.split('\n').filter(Boolean).map((l) => l.replace(/\r$/, '').split('\t')).map(([name, oid, used]) => ({ name, oid, used: Boolean(used) || busy.has(name) }))
+  const all = out.split('\n').filter(Boolean).map((l) => l.replace(/\r$/, '').split('\t'))
+  // A branch can be another name for a second one: deleting either would take or break the other.
+  const aliased = new Set(all.map(([, , alias]) => alias).filter(Boolean))
+  return all.map(([name, oid, alias, used]) => ({ name, oid, used: Boolean(used || alias) || aliased.has(`refs/heads/${name}`) || busy.has(name) }))
+}
+
+/** A merge, rebase or the like that is not finished. A rebase can hold changes that are in no commit. */
+const UNFINISHED = ['rebase-merge', 'rebase-apply', 'sequencer', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'BISECT_LOG']
+const unfinished = (gitDir) => UNFINISHED.some((f) => existsSync(join(gitDir, f)))
+
+/** Can Git vouch for what is in a workspace? Not when it was told not to look at a tracked file
+ *  (skip-worktree or assume-unchanged), with a repository inside it, or with a merge half done. */
+async function isVouchedFor(ctx, dir) {
+  if (unfinished((await gitIn(ctx, dir, 'rev-parse', '--absolute-git-dir')).trim())) return false
+  return !(await gitIn(ctx, dir, 'ls-files', '-v', '-s')).split('\n').some((l) => /^[a-zS] /.test(l) || /^. 160000 /.test(l))
+}
+
+/** Git's own folder for a workspace whose folder is gone, when it holds nothing but the record. */
+async function isBareRecord(ctx, repo, path) {
+  const { readFileSync, readdirSync } = await import('node:fs')
+  const root = join((await gitIn(ctx, repo.path, 'rev-parse', '--path-format=absolute', '--git-common-dir')).trim(), 'worktrees')
+  const dir = readdirSync(root).map((d) => join(root, d)).find((d) => existsSync(join(d, 'gitdir')) && slashes(readFileSync(join(d, 'gitdir'), 'utf8').trim()) === `${slashes(path)}/.git`)
+  if (!dir || unfinished(dir) || !existsSync(join(dir, 'index'))) return false
+  return ok(ctx.exec('git', [`--git-dir=${dir}`, 'diff-index', '--cached', '--quiet', 'HEAD']))
 }
 
 // ---- one finder per kind ----
@@ -175,6 +206,10 @@ const finders = {
         if (!path || field('prunable') === undefined || field('locked') !== undefined || existsSync(path) || !existsSync(parse(path).root)) continue
         const head = field('HEAD')
         if (!workspaceIsOpen(ctx, ctx.worktrees.find((w) => slashes(w.path) === slashes(path))?.id ?? `${repo.id}::${path}`)) continue
+        if (!(await isBareRecord(ctx, repo, path).catch(() => false))) {
+          ctx.count('workspace records that still hold staged changes or an unfinished merge, or could not be read')
+          continue
+        }
         // With no branch, the record may be all that holds its commits.
         if (!field('branch') && !(repo.base && (await isAncestor(ctx, repo, head)))) {
           ctx.count('workspace records whose commits are on no branch')
@@ -211,6 +246,8 @@ const finders = {
     for (const repo of repoOf(ctx, row).filter((r) => r.base && r.github)) {
       if (seen.has(repo.github.toLowerCase())) continue
       seen.add(repo.github.toLowerCase())
+      // Read again each time: the address may have changed since the card.
+      if ((await addresses(ctx, repo.path)).github !== repo.github) continue
       const [me, prs, branches, refs] = await Promise.all([
         ctx.me(),
         row ? Promise.all([pullRequests(ctx, repo, '--state', 'all', '--head', row.target.name), pullRequests(ctx, repo, '--state', 'open', '--base', row.target.name)]).then((x) => x.flat()) : ctx.prs(repo),
@@ -277,10 +314,14 @@ const finders = {
       if (w.isMainWorktree || w.isBare || !ID.test(w.repoId) || !existsSync(join(w.path, '.git')) || (row && row.target.id !== w.id)) continue
       if (!workspaceIsOpen(ctx, w.id) || !(w.lastActivityAt < ctx.midnight) || w.isPinned || inUse.has(w.id)) continue
       const repo = ctx.repos.find((r) => r.id === w.repoId)
-      const status = await gitIn(ctx, w.path, 'status', '--porcelain=v1', '--ignored', '--untracked-files=normal')
+      const status = await gitIn(ctx, w.path, 'status', '--porcelain=v1', '--ignored', '--untracked-files=normal', '--ignore-submodules=none')
       const lines = status.split('\n').filter(Boolean)
       if (lines.some((l) => !l.startsWith('!! '))) {
         ctx.count('quiet workspaces with changes that are not committed')
+        continue
+      }
+      if (!(await isVouchedFor(ctx, w.path))) {
+        ctx.count('quiet workspaces Git cannot vouch for: a tracked file it was told not to check, a submodule, or an unfinished merge')
         continue
       }
       const ignored = lines.map((l) => l.slice(3).replace(/\r$/, '').replace(/^"|"$/g, ''))
@@ -362,7 +403,7 @@ function prepare(ctx) {
     counts,
     count: (label) => counts.set(label, (counts.get(label) ?? 0) + 1),
     prs: (repo) => prs.get(repo.id) ?? prs.set(repo.id, pullRequests(ctx, repo, '--state', 'all')).get(repo.id),
-    me: () => (me ??= ctx.exec('gh', ['api', 'user', '--jq', '.login']).then((s) => s.trim() || Promise.reject(new Error('shape'))))
+    me: () => (me ??= ctx.exec('gh', ['api', 'user', '--hostname', 'github.com', '--jq', '.login']).then((s) => s.trim() || Promise.reject(new Error('shape'))))
   })
 }
 
@@ -387,8 +428,10 @@ export async function findAll(ctx) {
   if (stashes) notes.push(`${stashes} stash${stashes === 1 ? '' : 'es'}. A stash is shared by every checkout, so none is ever offered.`)
   const gone = ctx.folders.filter((f) => ctx.kept.has(f.id) && !ctx.kept.get(f.id).listed).length
   if (gone) notes.push(`${gone} folder${gone === 1 ? '' : 's'} of bots no longer listed. They hold a bot's memory, so they are yours to deal with.`)
-  const skipped = ctx.repos.length - ctx.clear.length
+  const skipped = ctx.repos.filter((r) => r.hidden).length
   if (skipped) notes.push(`${skipped} of ${ctx.repos.length} repositories, because whose work is in them cannot be told.`)
+  const split = ctx.repos.filter((r) => !r.hidden && r.split).length
+  if (split) notes.push(`Branches and pull requests of ${split} repositor${split === 1 ? 'y' : 'ies'} that push${split === 1 ? 'es' : ''} to another address than they are read from.`)
   const baseless = ctx.clear.filter((r) => !r.base).length
   if (baseless) notes.push(`Branches of ${baseless} repositor${baseless === 1 ? 'y' : 'ies'} with no known default branch on GitHub.`)
   notes.push('Not looked at: other terminals, proof folders, chat attachments, open ports, browser tabs, reminders and cloud deployments.')

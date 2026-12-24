@@ -4,6 +4,7 @@
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DAY_MS, stop } from './collect.mjs'
+import { DONE_MEANS, isCardPost } from './cleanup.mjs'
 import { withDbs } from './collectread.mjs'
 import { writeWhole } from './write.mjs'
 
@@ -76,30 +77,33 @@ function alive(lock) {
   }
 }
 
-const same = (a, b) => a.replaceAll('\r\n', '\n').trimEnd() === b.replaceAll('\r\n', '\n').trimEnd()
-
-/** The item a card was put on: one of this bot's own, where this bot posted exactly the text the script
- *  wrote, with the question. Then what the owner has said since. Null when there is none. */
+/** The item a card was put on, and what the owner has said since. `valid` is false when anything on the
+ *  item could make a yes mean something else: a changed title, a description, or the card on two items.
+ *  A reply is `mine` only when the last thing any bot wrote before it is the card itself, unchanged: a
+ *  reply after another question or comment may be about that one. Null when no item has the card. */
 export function readCardItem(dataDir, selfId, card) {
   return withDbs(dataDir, ['bot-items.sqlite'], (db) => {
-    const rows = db.all(
-      `select i.number, i.status, e.id, json_extract(e.data,'$.text') text from item_events e join items i on i.uid = e.item_uid
-       where i.owner_bot_id = ? and e.kind = 'commented' and json_extract(e.actor,'$.kind') = 'bot' and json_extract(e.actor,'$.botId') = ?
-       and json_type(e.data,'$.ask') is not null and instr(json_extract(e.data,'$.text'), ?) > 0 order by e.id`,
-      selfId,
+    const items = db.all(
+      `select distinct i.uid, i.number, i.status, i.title, i.description, i.done_means done from items i join item_events e on e.item_uid = i.uid
+       where i.owner_bot_id = ? and e.kind = 'commented' and json_type(e.data,'$.ask') is not null and instr(json_extract(e.data,'$.text'), ?) > 0 order by i.number`,
       selfId,
       `Cleanup card ${card.code},`
     )
-    // Orca adds the question under the text, after an empty line.
-    const hit = rows.find((r) => typeof r.text === 'string' && same(r.text.replaceAll('\r\n', '\n').slice(0, card.text.length), card.text) && /^(\s*\n\n|\s*$)/.test(r.text.replaceAll('\r\n', '\n').slice(card.text.length)))
-    if (!hit) return null
-    const replies = db.all(
-      `select e.id, json_extract(e.data,'$.text') text from item_events e join items i on i.uid = e.item_uid
-       where i.number = ? and e.kind = 'commented' and json_extract(e.actor,'$.kind') = 'owner' and e.id > ? order by e.id`,
-      hit.number,
-      Math.max(hit.id, card.handled ?? 0)
-    )
-    return { number: hit.number, closed: ['done', 'canceled'].includes(hit.status), replies: replies.map((r) => ({ id: r.id, text: String(r.text ?? '') })) }
+    const item = items.at(-1)
+    if (!item) return null
+    let post = null
+    let posted = false
+    const replies = []
+    for (const e of db.all("select id, actor, data from item_events where item_uid = ? and kind = 'commented' order by id", item.uid)) {
+      const actor = JSON.parse(e.actor)
+      const data = JSON.parse(e.data)
+      if (actor.kind !== 'owner') {
+        post = actor.kind === 'bot' && actor.botId === selfId && isCardPost(data, card, (path) => readFileSync(path, 'utf8')) ? e.id : null
+        posted ||= post !== null
+      } else if (posted && e.id > (card.handled ?? 0)) {
+        replies.push({ id: e.id, text: String(data.text ?? ''), mine: post !== null && (data.answers === undefined || data.answers === `e${post}`) })
+      }
+    }
+    return { number: item.number, closed: ['done', 'canceled'].includes(item.status), valid: posted && items.length === 1 && item.title === card.title && !item.description && (!item.done || item.done === DONE_MEANS), replies }
   })
 }
-

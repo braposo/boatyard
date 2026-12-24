@@ -4,7 +4,7 @@ import { realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import { MAX_CARD, MAX_ROWS, OPTIONS, cardText, pickRows } from './cleanup.mjs'
+import { MAX_CARD, MAX_ROWS, OPTIONS, QUESTION, cardText, pickRows } from './cleanup.mjs'
 import { day, exec as realExec, findAll, openContext } from './cleanread.mjs'
 import { openState, readCardItem } from './cleanstate.mjs'
 import { stop } from './collect.mjs'
@@ -33,7 +33,7 @@ export async function cleanFind(argv, { now = Date.now(), home = homedir(), data
     const ctx = await openContext({ self: argv[1], now, home, dataDir, exec })
     const old = s.current ? state.card(s.current) : null
     const item = old && old.status !== 'closed' ? await readCardItem(dataDir, ctx.selfId, old) : null
-    if (!preview && item && !item.closed && (item.replies.length || old.status === 'applying')) throw stop(`Item ${item.number}, the last cleanup card, has an answer that was not carried out. Run the cleanup apply script on it first.`)
+    if (!preview && item?.valid && !item.closed && (item.replies.length || old.status === 'applying')) throw stop(`Item ${item.number}, the last cleanup card, has an answer that was not carried out. Run the cleanup apply script on it first.`)
     const { rows: found, notes } = await findAll(ctx)
     const code = randomBytes(4).toString('hex')
     let picked
@@ -56,16 +56,17 @@ export async function cleanFind(argv, { now = Date.now(), home = homedir(), data
     const hidden = Object.fromEntries(Object.entries(s.hidden).filter(([, until]) => until > now))
     // The old card stops counting first: a cut here leaves no card, never two.
     if (old && old.status !== 'closed') await state.saveCard({ ...old, status: 'replaced', by: rows.length ? code : null })
-    const card = { code, at: now, bot: argv[1], status: 'open', rows, text, results: {}, handled: 0 }
+    const list = cardText({ code, date: day(now), rows, later, notes, replaces }, true)
+    const card = { code, at: now, title: `Cleanup, ${day(now)}`, status: 'open', rows, text, list, results: {}, handled: 0 }
     if (rows.length) {
       await state.saveCard(card)
       await state.write(`card-${code}.md`, text)
-      await state.write(`card-${code}.list.md`, cardText({ code, date: day(now), rows, later, notes, replaces }, true))
+      await state.write(`card-${code}.list.md`, list)
     }
     await state.save({ ...s, seen, hidden, current: rows.length ? code : null })
     state.sweep(now, code)
     if (!rows.length) return { rows: 0, replaces, notes }
-    return { rows: rows.length, safe: rows.filter((r) => r.safe).length, later, replaces, title: `Cleanup, ${day(now)}`, text: state.file(`card-${code}.md`), list: state.file(`card-${code}.list.md`), options: OPTIONS }
+    return { rows: rows.length, safe: rows.filter((r) => r.safe).length, later, replaces, title: card.title, text: state.file(`card-${code}.md`), list: state.file(`card-${code}.list.md`), question: QUESTION, options: OPTIONS }
   })
 }
 

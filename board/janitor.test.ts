@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { assert, test } from 'orca/testing'
 import { BUNDLED, createDefaults, janitorCard } from './defaults.mjs'
-import { OPTIONS } from './cleanup.mjs'
+import { DONE_MEANS, OPTIONS, QUESTION } from './cleanup.mjs'
 import { CARD_LIMITS } from './offer.mjs'
 
 // All names and data here are invented.
@@ -103,5 +103,6 @@ test('the instructions keep the limits and claim nothing that is not built', () 
     'There is no store of past patterns, no weekly, monthly or yearly summary, and no count of skill loads'
   ]) assert.ok(text.includes(words), words)
   assert.ok(!text.includes(dirname(BUNDLED)))
-  assert.ok(text.includes(`--ask 'Clean these up?' ${OPTIONS.map((o: string) => `--option '${o}'`).join(' ')} --recommended 1`))
+  assert.ok(text.includes(`--done-means '${DONE_MEANS}'`))
+  assert.ok(text.includes(`--ask '${QUESTION}' ${OPTIONS.map((o: string) => `--option '${o}'`).join(' ')} --recommended 1`))
 })

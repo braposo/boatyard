@@ -10,12 +10,15 @@ export const MAX_CARD = 6000
 /** More rows of one kind and place than this are named as a range; the attached list has each one. */
 const LONG = 8
 export const NO_DAYS = 14
+export const QUESTION = 'Clean these up?'
+/** What the item says counts as done. Anything else there could tell the owner a yes means less. */
+export const DONE_MEANS = 'This card is answered.'
 export const OPTIONS = ['Yes, the proven safe ones', 'Yes, everything listed', 'No', 'Not now']
 
 /** What each kind of row is, what a yes does, and what that can cost. */
 export const KINDS = {
   chat: { title: 'Bot chats', does: 'closes the chat', undo: 'yes, the history stays and the chat can be opened again', lose: 'nothing' },
-  missing: { title: 'Records of workspace folders that are gone', does: 'removes the record from Git', undo: 'no, and nothing is needed', lose: 'only the record' },
+  missing: { title: 'Records of workspace folders that are gone', does: 'removes the record from Git', undo: 'no, and nothing is needed', lose: 'only the record; if you moved the folder yourself, say no to this one' },
   branch: { title: 'Local branches already merged', does: 'deletes the branch on this computer', undo: 'yes, from the commit id kept in the result', lose: 'nothing, the work is in the default branch' },
   remote: { title: 'Branches on GitHub already merged', does: 'deletes the branch on GitHub', undo: 'yes, from the commit id kept in the result or its pull request', lose: 'nothing, the work is in the default branch' },
   worker: { title: 'Terminals of finished workers', does: 'releases the terminal', undo: 'no', lose: 'scrollback; Orca keeps an archive' },
@@ -70,6 +73,28 @@ export function cardText({ code, date, rows, later = 0, notes = [], replaces = n
   if (notes.length) out.push('', '## Left alone', '', ...notes.map((n) => `- ${n}`))
   out.push('', 'You can also reply `yes except 3, 7` (the proven safe ones without those), `everything except 3`, `only 2 and 5`, or add `keep 4 always`.')
   return out.join('\n')
+}
+
+// ---- the card as it was posted ----
+const lines = (s) => String(s ?? '').replaceAll('\r\n', '\n').trim()
+
+/** Is this comment, as Orca keeps it, the card and nothing else: its text, the attached list, its one
+ *  question and its four answers? `readFile` gives the text of the attached file. */
+export function isCardPost({ text, ask }, card, readFile) {
+  const context = lines(ask?.context)
+  const mine = lines(card.text)
+  // Orca puts an attached file under the text, as @path or a quoted @"path".
+  const file = context.startsWith(mine) && /^\n\n@(?:"([^"\n]+)"|'([^'\n]+)'|(\S+))$/.exec(context.slice(mine.length))
+  const [q, ...more] = Array.isArray(ask?.questions) ? ask.questions : []
+  if (!file || !q || more.length || q.prompt !== QUESTION || q.multi || (q.recommended ?? 0) !== 0) return false
+  if (q.options?.length !== OPTIONS.length || q.options.some((o, i) => o.label !== OPTIONS[i] || o.detail)) return false
+  const shown = [context, '', QUESTION, ...OPTIONS.map((o, i) => `   - ${o}${q.recommended === i ? ' (recommended)' : ''}`)].join('\n')
+  if (lines(text) !== shown) return false
+  try {
+    return lines(readFile(file[1] ?? file[2] ?? file[3])) === lines(card.list)
+  } catch {
+    return false
+  }
 }
 
 // ---- the owner's reply ----

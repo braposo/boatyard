@@ -7,7 +7,7 @@ import { assert, test } from 'orca/testing'
 import { cleanApply } from './cleanapply.mjs'
 import { cleanFind } from './cleanfind.mjs'
 import { exec as realExec, githubRepo } from './cleanread.mjs'
-import { MAX_CARD, OPTIONS, cardText, parseReply, pickRows, readReplies, tidy } from './cleanup.mjs'
+import { MAX_CARD, OPTIONS, QUESTION, cardText, parseReply, pickRows, readReplies, tidy } from './cleanup.mjs'
 
 // Made-up bots, items and throwaway repositories. "Quill" is the made-up private bot. SECRET marks what
 // must never be shown. `orca` and `gh` are stand-ins; `git` is the real one.
@@ -114,7 +114,7 @@ function computer() {
     'agent-session-domain.db': 'create table agent_session_records(session_id,record_json); create table journal_rewind_checkpoints(session_id,cwd)',
     'orchestration.db': 'create table dispatch_contexts(id,creator_orca_session_id,assignee_orca_session_id,created_at,status); create table worker_dispatches(dispatch_id,state,worktree_id,updated_at); create table worker_terminal_resources(owner_dispatch_id,retained_reason,ownership_state)',
     'bot-work.sqlite': 'create table bot_work(dispatch_id,bot_id)',
-    'bot-items.sqlite': 'create table items(uid,number,chat_id,owner_bot_id,status,created_at,last_activity_at,snoozed_until,wait_event,title); create table item_events(id integer primary key,item_uid,kind,actor,data,created_at); create table item_links(item_uid,kind,ref)'
+    'bot-items.sqlite': 'create table items(uid,number,chat_id,owner_bot_id,status,created_at,last_activity_at,snoozed_until,wait_event,title,description,done_means); create table item_events(id integer primary key autoincrement,item_uid,kind,actor,data,created_at); create table item_links(item_uid,kind,ref)'
   }
   const sql = (file: string, text: string, ...args: any[]) => {
     const d = new DatabaseSync(join(dataDir, file))
@@ -125,7 +125,7 @@ function computer() {
   for (const [f, t] of Object.entries(tables)) sql(f, t)
   const chat = (id: string, slug: string | null, workspace?: string) =>
     sql('agent-session-domain.db', 'insert into agent_session_records values (?,?)', id, JSON.stringify({ provider: 'claude', providerHandleChain: [], location: slug ? { workspaceKind: 'folder', workspaceId: `h-${slug}` } : { workspaceKind: 'git-worktree', workspaceId: workspace }, ...(slug ? { launchDirectory: join(bots, slug) } : {}) }))
-  const item = (number: number, chatId: string, bot: string, status: string, days: number) => sql('bot-items.sqlite', 'insert into items values (?,?,?,?,?,?,?,null,null,?)', `u${number}`, number, chatId, bot, status, ago(days), ago(days), 'SECRET')
+  const item = (number: number, chatId: string, bot: string, status: string, days: number, title = 'SECRET') => sql('bot-items.sqlite', "insert into items values (?,?,?,?,?,?,?,null,null,?,null,'')", `u${number}`, number, chatId, bot, status, ago(days), ago(days), title)
   const say = (number: number, actor: any, data: any) => sql('bot-items.sqlite', 'insert into item_events(item_uid,kind,actor,data,created_at) values (?,?,?,?,?)', `u${number}`, 'commented', JSON.stringify(actor), JSON.stringify(data), NOW)
 
   const world = { chats: { Mason: [] as any[], Janitor: [] as any[], Quill: [] as any[] } as Record<string, any[]>, automations: [] as any[], runs: {} as Record<string, any[]>, terminals: [] as any[], workers: [] as any[], prs, worktrees }
@@ -156,7 +156,7 @@ function computer() {
   }
   const gh = (a: string[]) => {
     if (a[0] === 'api') return 'me\n'
-    const list = prs[flag(a, '--repo')] ?? []
+    const list = prs[flag(a, '--repo').replace(/^github\.com\//, '')] ?? []
     if (a[1] === 'close') return (list.find((p) => String(p.number) === a[2]).state = 'CLOSED'), ''
     const state = flag(a, '--state')
     return JSON.stringify(list.filter((p) => (state === 'all' || p.state === 'OPEN') && (!a.includes('--head') || p.headRefName === flag(a, '--head')) && (!a.includes('--base') || p.baseRefName === flag(a, '--base'))))
@@ -164,25 +164,35 @@ function computer() {
   const exec = async (program: string, args: string[], opts: any) => {
     before([program, ...args])
     log.push([program, ...args])
-    // Git would answer with the folder it is sent to.
-    if (args.includes('get-url')) return `https://github.com/o/${args[args.indexOf('-C') + 1].split(/[\\/]/).at(-1)}.git\n`
+    // Git answers with the folder it is sent to; that folder stands for the address on GitHub.
+    if (args.includes('get-url')) return (await realExec(program, args, opts)).replace(/^.*[\\/](\w+\.git)(?=\r?$)/gm, 'https://github.com/o/$1')
     if (program === 'git') return realExec(program, args, opts)
     return program === 'gh' ? gh(args) : JSON.stringify({ ok: true, result: orca(args) })
   }
   const opts = { home, dataDir, exec } as any
-  const acts = () => log.filter(([p, ...a]) => /update-ref|worktree (remove|rm)|push|close|release|edit/.test(a.join(' ')) && !a.includes('list'))
+  const acts = () => log.filter(([p, ...a]) => /update-ref|worktree (remove|rm)|push|close|release|edit/.test(a.join(' ')) && !a.includes('list') && !a.includes('get-url'))
   const find = (at = NOW, ...more: string[]) => cleanFind(['--self', 'Janitor', ...more], { ...opts, now: at }) as any
+  const me = { kind: 'bot', botId: 'b-j', chatId: 'jc' }
+  /** A question as Orca keeps it: the context, then each question with its answers, in the text as well. */
+  const ask = (number: number, context: string, prompt = QUESTION, labels = OPTIONS, more = {}) =>
+    say(number, me, { text: [context, '', prompt, ...labels.map((l, i) => `   - ${l}${i ? '' : ' (recommended)'}`)].join('\n'), ask: { context, questions: [{ prompt, options: labels.map((label) => ({ label })), recommended: 0, ...more }] } })
+  /** The card with its attached list, which Orca copies and names under the text. */
+  const posted = (card: any, change = (t: string) => t) => {
+    const copy = join(home, `copy-${readdirSync(home).length}.md`)
+    writeFileSync(copy, readFileSync(card.list))
+    return { copy, context: `${change(readFileSync(card.text, 'utf8'))}\n\n@${/\s/.test(copy) ? `"${copy}"` : copy}` }
+  }
   /** Posts a card as the Janitor would, on an item of its own. */
-  const post = (number: number, card: any, change = (t: string) => t) => {
-    item(number, 'jc', 'b-j', 'needs_you', 0)
-    say(number, { kind: 'bot', botId: 'b-j', chatId: 'jc' }, { text: `${change(readFileSync(card.text, 'utf8'))}\n\nClean these up?\n- No`, ask: { questions: [] } })
+  const post = (number: number, card: any, change?: (t: string) => string) => {
+    item(number, 'jc', 'b-j', 'needs_you', 0, card.title)
+    ask(number, posted(card, change).context)
   }
   const answer = (number: number, text: string) => say(number, { kind: 'owner', device: 'd' }, { text })
   const apply = (number: number, at = NOW) => cleanApply(['--self', 'Janitor', '--item', String(number)], { ...opts, clock: () => at }) as any
   const list = (card: any) => readFileSync(card.list, 'utf8')
   const num = (card: any, part: string) => Number(new RegExp(`^(\\d+)\\. [^\\n]*${part.replace(/[/.]/g, '\\$&')}`, 'm').exec(list(card))![1])
   chat('jc', 'janitor')
-  return { home, dataDir, settings, code, world, repo, branch, tree, pr, chat, item, say, sql, find, post, answer, apply, list, num, log, acts, opts, on: (f: typeof before) => (before = f), clean: () => rmSync(home, { recursive: true, force: true, maxRetries: 5 }) }
+  return { home, dataDir, settings, code, world, repo, branch, tree, pr, chat, item, say, sql, ask, me, posted, find, post, answer, apply, list, num, log, acts, opts, on: (f: typeof before) => (before = f), clean: () => rmSync(home, { recursive: true, force: true, maxRetries: 5 }) }
 }
 
 /** One of everything: leftovers of each kind beside a look-alike that must be left alone. */
@@ -279,7 +289,7 @@ test('the finder lists only proven leftovers and nothing private; a yes acts on 
     // Nothing of a private bot, of unknown origin, or said in a chat, in anything written or returned.
     const dir = join(c.home, '.orca', 'boatyard', 'janitor')
     assert.doesNotMatch(readdirSync(dir).map((f) => readFileSync(join(dir, f), 'utf8')).join() + JSON.stringify([seen, card]), /secret|quill|w-lost/i)
-    assert.ok(!c.log.some((l) => l.includes('Quill') || l.includes('a-secret') || l.includes('o/hush') || l.includes('o/fog')))
+    assert.ok(!c.log.some((l) => l.includes('Quill') || l.includes('a-secret') || l.includes('github.com/o/hush') || l.includes('github.com/o/fog')))
     assert.deepEqual([c.acts(), refs()], [[], was])
 
     c.post(50, card)
@@ -334,12 +344,14 @@ test('nothing happens without the owner’s own reply on the current card as it 
     c.answer(50, 'yes')
     await assert.rejects(c.apply(50), stopped) // the text was changed
 
+    c.sql('bot-items.sqlite', "delete from item_events; delete from items")
     c.post(51, first)
-    c.say(51, { kind: 'bot', botId: 'b-j', chatId: 'jc' }, { text: 'Yes, everything listed' })
+    c.say(51, c.me, { text: 'Yes, everything listed' })
     c.say(51, { kind: 'bot', botId: 'b-m', chatId: 'm' }, { text: 'yes' })
     assert.match((await c.apply(51)).message, /has not answered/)
+    c.ask(51, c.posted(first).context)
     c.answer(51, 'yes but wait')
-    assert.match((await c.apply(51)).message, /whole answer again/)
+    assert.match((await c.apply(51)).message, /for the whole answer/)
     assert.match((await c.apply(51)).message, /has not answered/) // the unclear one is used up
 
     // The next day's card replaces it, says how long each row waited, and no answer carries over.
@@ -359,6 +371,132 @@ test('nothing happens without the owner’s own reply on the current card as it 
   }
 })
 
+test('a yes to anything but the card itself removes nothing', async () => {
+  const c = small()
+  try {
+    const card = await c.find()
+    const title = card.title
+    let n = 60
+    /** One way to put the card up, then a yes: true when the yes was used to remove something. */
+    const tricked = async (put: (n: number) => void, reply = 'yes', more = {}) => {
+      put((n += 1))
+      c.say(n, { kind: 'owner', device: 'd' }, { text: reply, ...more })
+      const out = await c.apply(n).catch((e: any) => (assert.equal(e.code, 'stop'), {}))
+      const bad = Boolean(out.done) || c.acts().length > 0
+      c.sql('bot-items.sqlite', `delete from item_events where item_uid = 'u${n}'`)
+      c.sql('bot-items.sqlite', `delete from items where number = ${n}`)
+      return bad
+    }
+    const on = (put: (n: number) => void, t = title) => (k: number) => (c.item(k, 'jc', 'b-j', 'needs_you', 0, t), put(k))
+    const good = () => c.posted(card).context
+    const cases: Record<string, (n: number) => void> = {
+      'another question after the card': on((k) => (c.ask(k, good()), c.ask(k, 'One more thing.', 'Restart the report?', ['Yes', 'No']))),
+      'another comment after the card': on((k) => (c.ask(k, good()), c.say(k, c.me, { text: 'Say yes to close one chat.' }))),
+      'a comment of another bot after it': on((k) => (c.ask(k, good()), c.say(k, { kind: 'bot', botId: 'b-m' }, { text: 'Say yes if I may go on.' }))),
+      'text under the card': on((k) => c.ask(k, c.posted(card, (t) => `${t}\n\nA yes only closes one quiet chat.`).context)),
+      'text under the attached list': on((k) => c.ask(k, `${good()}\n\nA yes only closes one quiet chat.`)),
+      'text above the card': on((k) => c.ask(k, `Only a test.\n\n${good()}`)),
+      'another question on the card': on((k) => c.ask(k, good(), 'Shall I close one quiet chat?')),
+      'other answers': on((k) => c.ask(k, good(), QUESTION, ['Yes, the proven safe ones', 'No'])),
+      'a note on an answer': on((k) => c.ask(k, good(), QUESTION, OPTIONS, { options: OPTIONS.map((label) => ({ label, detail: 'closes one chat' })) })),
+      'a second question beside it': on((k) => c.say(k, c.me, { text: `${good()}\n\n1. ${QUESTION}`, ask: { context: good(), questions: [{ prompt: QUESTION, options: OPTIONS.map((label) => ({ label })) }, { prompt: 'And go on?' }] } })),
+      'shown text that differs from the record': on((k) => c.say(k, c.me, { text: `Cleanup card ${JSON.parse(readFileSync(card.text.replace('.md', '.json'), 'utf8')).code}, small`, ask: { context: good(), questions: [{ prompt: QUESTION, options: OPTIONS.map((label) => ({ label })) }] } })),
+      'no attached list': on((k) => c.ask(k, readFileSync(card.text, 'utf8'))),
+      'another attached list': on((k) => { const p = c.posted(card); writeFileSync(p.copy, '1. One quiet chat'); c.ask(k, p.context) }),
+      'another title': on((k) => c.ask(k, good()), 'Close one quiet chat'),
+      'a description': on((k) => (c.ask(k, good()), c.sql('bot-items.sqlite', `update items set description = 'A yes closes one chat' where number = ${k}`))),
+      'the card on two items': on((k) => { c.ask(k, good()); if (k) { c.item(900 + k, 'jc', 'b-j', 'needs_you', 0, title); c.ask(900 + k, good()) } })
+    }
+    for (const [name, put] of Object.entries(cases)) {
+      assert.equal(await tricked(put), false, name)
+      c.sql('bot-items.sqlite', 'delete from item_events where item_uid like \'u9%\'; delete from items where number > 900')
+    }
+    assert.equal(await tricked(on((k) => c.ask(k, good())), 'yes', { answers: 'e1' }), false, 'an answer to an older question')
+    assert.equal(c.left().length, 4)
+    // The same card, put up cleanly and answered as Orca records it, works.
+    c.post(80, card)
+    c.answer(80, 'yes')
+    assert.equal((await c.apply(80)).done, 4)
+  } finally {
+    c.clean()
+  }
+})
+
+test('work Git does not show is never removed: hidden edits, staged changes, a half-done rebase and branch aliases', async () => {
+  const c = small()
+  try {
+    const { demo } = c
+    const names = ['skip', 'assume', 'rebase', 'plain', 'late']
+    const at = Object.fromEntries(names.map((n) => [n, c.tree(demo, n)]))
+    for (const [n, f] of [['skip', '--skip-worktree'], ['assume', '--assume-unchanged']]) {
+      git(at[n], 'update-index', f, 'base.txt')
+      writeFileSync(join(at[n], 'base.txt'), 'only copy')
+      assert.equal(git(at[n], 'status', '--porcelain'), '')
+    }
+    mkdirSync(join(git(at.rebase, 'rev-parse', '--absolute-git-dir'), 'rebase-merge'))
+    // Folders that are gone: one had staged a file that is in no commit.
+    for (const n of ['staged', 'empty']) {
+      const dir = c.tree(demo, n)
+      if (n === 'staged') (writeFileSync(join(dir, 'kept.txt'), 'only copy'), git(dir, 'add', 'kept.txt'))
+      rmSync(dir, { recursive: true })
+      c.world.worktrees.splice(c.world.worktrees.findIndex((w) => w.path === dir), 1)
+    }
+    git(demo, 'branch', 'real', 'main')
+    git(demo, 'symbolic-ref', 'refs/heads/alias', 'refs/heads/real')
+    const card = await c.find()
+    assert.deepEqual(whats(c.list(card)), ['Record of empty in demo', 'Workspace late in demo', 'Workspace plain in demo', 'a1 in demo', 'a2 in demo', 'a3 in demo', 'a4 in demo'])
+    assert.match(c.list(card), /3 quiet workspaces Git cannot vouch for/)
+    c.post(50, card)
+    // An edit hidden after the card counts as a change too.
+    git(at.late, 'update-index', '--skip-worktree', 'base.txt')
+    writeFileSync(join(at.late, 'base.txt'), 'only copy')
+    c.answer(50, 'Yes, everything listed')
+    const out = await c.apply(50)
+    assert.deepEqual([out.done, out.skipped, out.failed], [6, 1, 0])
+    for (const n of ['skip', 'assume', 'late']) assert.equal(readFileSync(join(at[n], 'base.txt'), 'utf8'), 'only copy', n)
+    assert.ok(existsSync(at.rebase) && !existsSync(at.plain))
+    assert.ok(git(demo, 'worktree', 'list').includes('staged'))
+    assert.ok(c.left().includes('real') && c.left().includes('alias'))
+  } finally {
+    c.clean()
+  }
+})
+
+test('a branch is never checked at one address and deleted at another', async () => {
+  const c = computer()
+  try {
+    const demo = c.repo('demo')
+    c.pr('demo', 1, 'MERGED', 'far', c.branch(demo, 'far'))
+    git(demo, 'push', '-q', 'origin', 'far')
+    git(demo, 'branch', '-D', 'far')
+    const other = join(c.code, 'other.git')
+    execFileSync('git', ['init', '-q', '--bare', '-b', 'main', other])
+    const only = git(demo, 'commit-tree', 'main^{tree}', '-p', 'main', '-m', 'only here')
+    git(demo, 'push', '-q', other, `${only}:refs/heads/far`)
+    const far = () => execFileSync('git', ['--git-dir', other, 'rev-parse', 'far'], { encoding: 'utf8' }).trim()
+
+    const card = await c.find()
+    assert.deepEqual(whats(c.list(card)), ['far on GitHub in demo'])
+    c.post(50, card)
+    c.answer(50, 'yes')
+    git(demo, 'config', 'remote.origin.pushurl', other) // set after the card
+    assert.deepEqual([(await c.apply(50)).skipped, far()], [1, only])
+    const later = await c.find(NOW + DAY)
+    assert.equal(later.rows, 0)
+    assert.ok(later.notes.some((n: string) => /1 repository that pushes to another address/.test(n)))
+
+    git(demo, 'config', '--unset', 'remote.origin.pushurl')
+    git(demo, 'config', `url.${other}.pushInsteadOf`, 'https://github.com/o/demo.git') // the other way to say it
+    assert.equal((await c.find(NOW + DAY)).rows, 0)
+    git(demo, 'config', '--unset', `url.${other}.pushInsteadOf`)
+    git(demo, 'config', '--add', 'remote.origin.url', other) // read from one, pushed to both
+    assert.equal((await c.find(NOW + DAY)).rows, 0)
+    assert.deepEqual([far(), c.acts()], [only, []])
+  } finally {
+    c.clean()
+  }
+})
+
 test('partial yes, keep always, Not now and No do what the card says', async () => {
   const c = small()
   try {
@@ -366,6 +504,8 @@ test('partial yes, keep always, Not now and No do what the card says', async () 
     c.post(50, card)
     c.answer(50, `keep ${c.num(card, 'a4')} always`)
     assert.match((await c.apply(50)).message, /still waits/)
+    c.say(50, c.me, { text: 'Row kept.' })
+    c.ask(50, c.posted(card).context) // posted again, so that it is the last thing on the item
     c.answer(50, `yes except ${c.num(card, 'a2')}`)
     assert.equal((await c.apply(50)).done, 2)
     assert.deepEqual(c.left(), ['a2', 'a4'])
