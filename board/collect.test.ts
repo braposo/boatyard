@@ -92,9 +92,17 @@ test('turn times: waits for the owner come out, unfinished turns stay out, and a
   const waited = t(HOUR, 600, { chat: 'slow', waits: [[end - 480000, end - 120000], [end - 300000, end - 60000], [end - 900000, end - 600000], [end + 1000, end + 2000]] })
   const one = turnTimes([waited, t(HOUR, 20), t(HOUR, 40), t(HOUR, 9000, { finished: false }), t(HOUR, 9000, { waits: [[end - 5000, null]] })], window, true)
   assert.deepEqual([one.turns, one.skipped, one.typicalSeconds, one.slowestSeconds, one.slowestChat, one.trend], [3, 2, 40, 180, 'slow', null])
+  // Never answered, asked 40 hours ago: only the turn it was asked in is left out, not the chat's later ones.
+  const open = [[ago(40 * HOUR), null]]
+  const later = [t(3 * HOUR, 30, { waits: open }), t(2 * HOUR, 40, { waits: open }), t(HOUR, 50, { waits: open })]
+  assert.deepEqual([turnTimes(later, window, true).turns, turnTimes(later, window, true).skipped], [3, 0])
+  const asked = turnTimes([t(40 * HOUR - 60000, 120, { waits: open }), ...later], { since: ago(48 * HOUR), until: NOW }, true)
+  assert.deepEqual([asked.turns, asked.skipped, asked.typicalSeconds], [3, 1, 40])
   const many = (n: number, sec: number, endedAgo: number) => Array.from({ length: n }, () => t(endedAgo, sec))
   const trend = (now: number, was: number, n = 10, back = true) => turnTimes([...many(n, now, HOUR), ...many(10, was, 11 * HOUR), ...many(50, 9999, 21 * HOUR)], window, back)
   assert.deepEqual([trend(60, 40).trend, trend(40, 60).trend, trend(60, 55).trend], ['longer', 'shorter', 'same'])
+  // A quarter of the earlier time, the same in both directions.
+  assert.deepEqual([trend(80, 100).trend, trend(75, 100).trend, trend(120, 100).trend, trend(125, 100).trend], ['same', 'shorter', 'same', 'longer'])
   assert.equal(trend(12, 6).trend, 'same') // double, but only six seconds
   assert.equal(trend(60, 40, 9).trend, null)
   const short = trend(60, 40, 10, false)

@@ -13,7 +13,7 @@ export const HEAVY_CONTEXT = 200000
 export const HEAVY_MIN_REQUESTS = 20
 /** With fewer finished turns than this in either period, a change is chance as often as not. */
 export const TREND_MIN_TURNS = 10
-const TREND_RATIO = 1.25
+const TREND_SHARE = 0.25
 const TREND_SECONDS = 10
 export const LIMIT_PERCENT = 90
 export const MEMORY_BYTES = 4096
@@ -199,7 +199,8 @@ export function turnTimes(turns, { since, until }, reachesBack) {
   for (const t of turns) {
     const current = t.end >= since && t.end < until
     if (!current && !(t.end >= before && t.end < since)) continue
-    const waits = t.waits.filter(([asked, answered]) => asked < t.end && (answered === null || answered > t.start))
+    // An unanswered one belongs only to the turn it was asked in, never to the chat's later turns.
+    const waits = t.waits.filter(([asked, answered]) => asked < t.end && (answered === null ? asked >= t.start : answered > t.start))
     if (!t.finished || waits.some(([, answered]) => answered === null)) {
       if (current) skipped += 1
       continue
@@ -213,7 +214,8 @@ export function turnTimes(turns, { since, until }, reachesBack) {
   const typical = median(now.map((t) => t.ms))
   const was = reachesBack && earlier.length ? median(earlier.map((t) => t.ms)) : null
   const enough = was !== null && now.length >= TREND_MIN_TURNS && earlier.length >= TREND_MIN_TURNS
-  const moved = (a, b) => a >= b * TREND_RATIO && a - b >= TREND_SECONDS * 1000
+  const change = typical - was
+  const moved = Math.abs(change) >= Math.max(was * TREND_SHARE, TREND_SECONDS * 1000)
   return {
     turns: now.length,
     skipped,
@@ -222,7 +224,7 @@ export function turnTimes(turns, { since, until }, reachesBack) {
     slowestChat: slowest.chat,
     earlierTurns: reachesBack ? earlier.length : null,
     earlierTypicalSeconds: was === null ? null : seconds(was),
-    trend: !enough ? null : moved(typical, was) ? 'longer' : moved(was, typical) ? 'shorter' : 'same'
+    trend: !enough ? null : !moved ? 'same' : change > 0 ? 'longer' : 'shorter'
   }
 }
 
