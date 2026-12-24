@@ -17,6 +17,10 @@ import { writeWhole } from './write.mjs'
 
 export const BUNDLED = fileURLToPath(new URL('../bundled', import.meta.url))
 export const EXAMPLES = fileURLToPath(new URL('../templates/examples', import.meta.url))
+const BOARD = fileURLToPath(new URL('.', import.meta.url))
+/** The Janitor's two scripts and what they import, published in this layout so the imports still resolve. */
+const JANITOR_BOARD = ['collectread.mjs', 'collect.mjs', 'digest.mjs', 'botstats.mjs', 'checkup.mjs', 'controls.mjs', 'ledger.mjs', 'normalize.mjs', 'orcapath.mjs', 'read.mjs']
+const JANITOR_COMMANDS = [['janitor-collect', 'collectread.mjs', '--since <start>', 'Collector'], ['janitor-digest', 'digest.mjs', '--since <start>', 'Digest (read the file, then run it again with --delete "<file>")']]
 const CHART_MAX = 2000
 const RULE_MAX = 300
 const OWN_RULES_MAX = 30
@@ -36,6 +40,19 @@ const NAME_RE = /^[A-Za-z0-9._:/-]{1,100}$/
 const refuse = (userMessage) => Object.assign(new Error('refused'), { code: 'refused', userMessage })
 const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i])
 const BROKEN = 'Your Boatyard settings.json could not be read, so the defaults are used. Fix or remove that file; Boatyard will not overwrite it.'
+
+/** The Janitor's creation card: a fixed model, the house rules and the core skills. */
+export function janitorCard(packs, shipped) {
+  const form = {
+    name: 'Janitor',
+    purpose: 'Reviews how my bots are doing and suggests changes',
+    watches: 'Bot items, runs, usage and the messages I type to active items',
+    does: 'Before any work, reads ~/.orca/boatyard/live/janitor.md and follows it. Never: change anything without my yes',
+    reports: 'One daily report and at most three action items a day'
+  }
+  const skills = (packs.core ?? []).filter((n) => shipped.includes(n))
+  return buildCreate(form, null, { suggestion: { agent: 'claude', model: 'claude-sonnet-5-6', effort: 'medium' }, skills, packs: ['core'] })
+}
 
 /** One card of a setup: the role's own template, the house rules, its skills and where the chart is.
  *  Agent, model and effort are left for Shipwright to take from the picker at the time. */
@@ -158,7 +175,7 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
   /** The commands a bot runs. Orca's own program runs the picker, so nothing else needs installing.
    *  On Windows there is no batch file: cmd.exe would read a model name such as `a&b` as a command. */
   const shLauncher = (program, script) => `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec '${program.replaceAll("'", "'\\''")}' "$(dirname "$0")/${script}" "$@"\n`
-  function commands(program, name, args, missing) {
+  function commands(program, name, args, missing, script = `${name}.mjs`) {
     if (!program) return missing
     const sh = `~/.orca/boatyard/live/${name} ${args}`
     if (process.platform !== 'win32') return sh
@@ -169,10 +186,26 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
     return [
       sh,
       '# PowerShell:',
-      `$env:ELECTRON_RUN_AS_NODE=1; & '${ps}' "$HOME\\.orca\\boatyard\\live\\${name}.mjs" ${args} | Write-Output; $env:ELECTRON_RUN_AS_NODE=$null`,
+      `$env:ELECTRON_RUN_AS_NODE=1; & '${ps}' "$HOME\\.orca\\boatyard\\live\\${script.replaceAll('/', '\\')}" ${args} | Write-Output; $env:ELECTRON_RUN_AS_NODE=$null`,
       '# cmd:',
-      `set "ELECTRON_RUN_AS_NODE=1" && "${forCmd}" "%USERPROFILE%\\.orca\\boatyard\\live\\${name}.mjs" ${args}`
+      `set "ELECTRON_RUN_AS_NODE=1" && "${forCmd}" "%USERPROFILE%\\.orca\\boatyard\\live\\${script.replaceAll('/', '\\')}" ${args}`
     ].join('\n')
+  }
+
+  /** live/janitor.md with this computer's commands, and the scripts they run. */
+  async function writeJanitor(program) {
+    for (const dir of ['board', 'bundled']) await mkdir(join(live, 'janitor', dir), { recursive: true })
+    for (const f of JANITOR_BOARD) await put(join(live, 'janitor', 'board', f), await readFile(join(BOARD, f), 'utf8'))
+    await put(join(live, 'janitor', 'bundled', 'pick.mjs'), await readFile(join(bundled, 'pick.mjs'), 'utf8'))
+    const blocks = []
+    for (const [name, file, args, label] of JANITOR_COMMANDS) {
+      const script = `janitor/board/${file}`
+      if (program) await put(join(live, name), shLauncher(program, script), 0o755)
+      else await rm(join(live, name), { force: true })
+      blocks.push(`${label}:\n\n\`\`\`sh\n${commands(program, name, args, '# The scripts cannot run here: report that and gather nothing another way.', script)}\n\`\`\``)
+    }
+    const text = await readFile(join(bundled, 'janitor.md'), 'utf8')
+    await put(join(live, 'janitor.md'), `${text}\n## Commands\n\nOrca must be open. Use the line for your shell.\n\n${blocks.join('\n\n')}\n`)
   }
 
   /** Writes live/. Safe to run again and again; only changed files are touched. */
@@ -191,6 +224,7 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
       else await rm(join(live, name), { force: true })
     }
     await rm(join(live, 'pick.cmd'), { force: true })
+    await writeJanitor(program)
     const mine = settings()
     // With a broken settings file the rules last written stay: they still name your private bots.
     const rules = join(live, 'rules.md')

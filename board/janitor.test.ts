@@ -1,0 +1,84 @@
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { assert, test } from 'orca/testing'
+import { BUNDLED, createDefaults, janitorCard } from './defaults.mjs'
+import { CARD_LIMITS } from './offer.mjs'
+
+// All names and data here are invented.
+const temp = () => mkdtempSync(join(tmpdir(), 'bj-'))
+const read = (p: string) => readFileSync(p, 'utf8').replaceAll('\r\n', '\n')
+const DEFAULTS = JSON.parse(read(join(BUNDLED, 'defaults.json')))
+const SHIPPED = readdirSync(join(BUNDLED, 'skills')).filter((n) => !n.startsWith('_'))
+const start = async (home: string, works = true) => {
+  const d = createDefaults({ home, execPath: process.execPath, probe: async () => works })
+  await d.publish()
+  return d
+}
+
+test('the Janitor card is within Orca’s limits, has the core skills and matches the README', () => {
+  const card: any = janitorCard(DEFAULTS.packs, SHIPPED)
+  assert.ok(card.ok && card.skillsOnCard)
+  assert.equal(card.files.length, 0)
+  const arg = (flag: string) => card.argv[card.argv.indexOf(flag) + 1]
+  for (const f of ['purpose', 'watches', 'does', 'reports'] as const) assert.ok(arg(`--${f}`).length <= CARD_LIMITS[f], f)
+  assert.deepEqual([arg('--agent'), arg('--model'), arg('--effort')], ['claude', 'claude-sonnet-5-6', 'medium'])
+  assert.ok(arg('--does').endsWith(`add-skills ${DEFAULTS.packs.core.join(' ')}`))
+  assert.ok(read(join(BUNDLED, '..', 'README.md')).includes(`\n${card.command}\n`))
+})
+
+test('the Janitor’s instructions and scripts are published, and the published scripts load', async () => {
+  const home = temp()
+  const d = await start(home)
+  const live = d.paths.live
+  const text = read(join(live, 'janitor.md'))
+  assert.ok(text.startsWith(read(join(BUNDLED, 'janitor.md'))))
+  for (const name of ['janitor-collect', 'janitor-digest']) {
+    assert.ok(text.includes(`~/.orca/boatyard/live/${name} --since <start>`), name)
+    const script = /\$\(dirname "\$0"\)\/([^"]+)"/.exec(read(join(live, name)))![1]
+    assert.ok(existsSync(join(live, script)), name)
+  }
+  if (process.platform === 'win32') assert.ok(text.includes('live\\janitor\\board\\digest.mjs" --since <start>'))
+  // Every import of a published script is published beside it.
+  for (const dir of ['board', 'bundled']) {
+    for (const f of readdirSync(join(live, 'janitor', dir))) {
+      for (const [, path] of read(join(live, 'janitor', dir, f)).matchAll(/(?:from |import\()'(\.[^']+)'/g)) {
+        assert.ok(existsSync(join(live, 'janitor', dir, path)), `${f} imports ${path}`)
+      }
+    }
+  }
+  const digest = await import(pathToFileURL(join(live, 'janitor', 'board', 'digest.mjs')).href)
+  assert.throws(() => digest.deleteDigest(join(home, 'digest.json')), /not a digest/)
+  // Run as the launcher runs it: the script stops on a file it did not make.
+  assert.throws(
+    () => execFileSync(process.execPath, [join(live, 'janitor', 'board', 'digest.mjs'), '--delete', join(home, 'digest.json')], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: 'pipe' }),
+    (e: any) => e.status === 2 && /not a digest/.test(String(e.stderr))
+  )
+  rmSync(home, { recursive: true, force: true })
+})
+
+test('where scripts cannot run, no launcher is left and the instructions say so', async () => {
+  const home = temp()
+  await start(home)
+  const d = await start(home, false)
+  for (const name of ['janitor-collect', 'janitor-digest']) assert.ok(!existsSync(join(d.paths.live, name)), name)
+  assert.match(read(join(d.paths.live, 'janitor.md')), /cannot run here/)
+  rmSync(home, { recursive: true, force: true })
+})
+
+test('the instructions keep the limits and claim nothing that is not built', () => {
+  const text = read(join(BUNDLED, 'janitor.md'))
+  for (const words of [
+    'Never change anything without your owner\'s yes',
+    'Never include a private bot',
+    'Never quote an owner message',
+    'at most two questions a day, never to a private bot',
+    'At most three new ones a day. None while five of yours are still unanswered',
+    'delete it with `--delete <file>` at once',
+    'Write it even on a quiet day',
+    'There is no store of past patterns, no weekly, monthly or yearly summary, and no count of skill loads'
+  ]) assert.ok(text.includes(words), words)
+  assert.ok(!text.includes(dirname(BUNDLED)))
+})

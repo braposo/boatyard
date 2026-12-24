@@ -49,9 +49,21 @@ On startup, Boatyard publishes its house rules, setups, Coordinator guide (`live
 - **Workers tab:** shows Blocked, Running, and Finished counts alongside a unified list across terminal agents, active bot work, and supervised workers. From a row you can open its **Workspace**, **Go to terminal**, preview the last 20 lines of **Output** (on click, kept in memory only), **Keep open**, **Stop** a running supervised worker (after Confirm), or **Close** a finished terminal (after Confirm).
 - **Status bar and notifications:** a `Needs you N` status bar item and desktop alerts tell you when an item newly enters Needs you or an agent moves to blocked or waiting. Updates are driven by Orca's workspace and agent-status events (throttled to at most once every 5 seconds), with no background timer polling.
 
+### Janitor
+
+A bot that reviews how your bots are doing. Each daily run puts one report in Needs you, with a table per bot, and up to three suggested changes. You can also ask it for a live report. It changes nothing without your yes.
+
+Its instructions are `bundled/janitor.md`, published with this computer's commands to `~/.orca/boatyard/live/janitor.md`. To create it, ask a bot to run this and accept the card:
+
+```sh
+orca bot create --offer --name Janitor --purpose 'Reviews how my bots are doing and suggests changes' --agent claude --model claude-sonnet-5-6 --effort medium --watches 'Bot items, runs, usage and the messages I type to active items' --does 'Before any work, reads ~/.orca/boatyard/live/janitor.md and follows it. Never: change anything without my yes. Reads ~/.orca/boatyard/live/rules.md before starting any work, and follows it. Add these skills once, before other work (core): ~/.orca/boatyard/live/add-skills in-your-own-words principle-prove-it-works unslop reflect sync-memory' --reports 'One daily report and at most three action items a day'
+```
+
+Nothing schedules the daily run yet, so ask the bot for it. It keeps no store of past patterns and no weekly or monthly summaries, and skill loads are not counted.
+
 ### Collector script
 
-`board/collectread.mjs` prints a small summary of what your bots did in a period. It is a command you run by hand; the plugin does not run it or install it. It uses no model and saves nothing.
+`board/collectread.mjs` prints a small summary of what your bots did in a period. The plugin copies it to `~/.orca/boatyard/live/janitor/` for the Janitor, which runs it as `live/janitor-collect`; the plugin itself never runs it. You can also run it by hand. It uses no model and saves nothing.
 
 ```sh
 ELECTRON_RUN_AS_NODE=1 "<path to Orca.exe or the Orca app program>" board/collectread.mjs --since 24h
@@ -66,7 +78,7 @@ ELECTRON_RUN_AS_NODE=1 "<path to Orca.exe or the Orca app program>" board/collec
 
 ### Message digest script
 
-`board/digest.mjs` gathers what you typed to your bots into one temporary file, for a bot to look for corrections. Like the collector, you run it by hand; the plugin does not run it or install it.
+`board/digest.mjs` gathers what you typed to your bots into one temporary file, for a bot to look for corrections. Like the collector, it is copied to `live/janitor/`, for `live/janitor-digest`, and the plugin never runs it.
 
 ```sh
 ELECTRON_RUN_AS_NODE=1 "<path to Orca.exe or the Orca app program>" board/digest.mjs --since 24h
@@ -105,9 +117,9 @@ When you click **Open in Orca**, the worker also runs your system's link opener 
 ### Files read and written
 
 - **Read:** `<home>/.orca/bots/*/bot.json`, `SOUL.md`, `skills/`, `skills-disabled/`, `~/.claude/skills`, `~/.agents/skills`, and user templates under `~/.orca/boatyard/templates/` (plus legacy `~/.orca/watchbuoy/templates/`). Boatyard never edits `SOUL.md`, `AGENTS.md`, `CLAUDE.md`, or `bot.json`.
-- **Read only by the collector script, when you run it:** Orca's item, chat, worker and bot-work databases, opened read-only, for ids, folders, statuses and times; the size of each bot's `MEMORY.md`; and Claude's session logs, from which only token counts, ids, times and the working folder are kept. To know what to leave out, it reads the ids, folders and start links of private bots' chats too, and nothing else of them. Orca's bot, automation and clean-up lists cover every bot at once; private bots' rows are dropped as they arrive.
-- **Read and written only by the message digest script, when you run it:** the same databases, and the text of the messages you typed in active item chats, written to one temporary file.
-- **Written automatically on start:** helper scripts, house rules, setup charts, and bundled skills under `<home>/.orca/boatyard/live/`, plus `<home>/.orca/boatyard/projects/index.md` once if missing (never overwritten).
+- **Read only by the collector script, when you or the Janitor run it:** Orca's item, chat, worker and bot-work databases, opened read-only, for ids, folders, statuses and times; the size of each bot's `MEMORY.md`; and Claude's session logs, from which only token counts, ids, times and the working folder are kept. To know what to leave out, it reads the ids, folders and start links of private bots' chats too, and nothing else of them. Orca's bot, automation and clean-up lists cover every bot at once; private bots' rows are dropped as they arrive.
+- **Read and written only by the message digest script, when you or the Janitor run it:** the same databases, and the text of the messages you typed in active item chats, written to one temporary file.
+- **Written automatically on start:** helper scripts (the Janitor's collector and digest among them), house rules, setup charts, and bundled skills under `<home>/.orca/boatyard/live/`, plus `<home>/.orca/boatyard/projects/index.md` once if missing (never overwritten).
 - **Written on first Full view click:** `<home>/.orca/boatyard/Boatyard/Board.boatyard.json` (never overwritten).
 - **Written only after you click Confirm:** changes and your own rules in `<home>/.orca/boatyard/settings.json`, user templates, copying or moving skills inside a bot's `skills/` or `skills-disabled/` folder, and updating a bot's default agent, model, or effort via `orca bot set`. Confirmation tokens work once and expire after 5 minutes. (A newly created bot whose own `SOUL.md` includes Boatyard's `add-skills` line can also run `live/add-skills` once into its own `skills/` folder.)
 - **Never stored or logged by the plugin:** account emails, user ids, plans, spend, chat messages, or terminal output. Error logs record only fixed codes or system error codes.
