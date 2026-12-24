@@ -77,3 +77,29 @@ test('only a well formed bot id and item number make a link, run by a fixed open
   assert.deepEqual([ran[1].file, ran[2].file], ['/usr/bin/open', 'xdg-open'])
   assert.ok(ran.every((r) => r.shell === false))
 })
+
+test('an item page opened from a filtered board hides the filter, and Back returns with it still on', async () => {
+  const other = { ...listed, id: 'u2', number: 13, bot: 'Alpha', title: 'Other synthetic title' }
+  const opened: string[] = []
+  const run = async () => JSON.stringify({ ok: true, result: { bots: [{ id: 'b1', name: 'Alpha' }, { id: 'b2', name: 'Beta' }], unreachable: [] } })
+  const two = { ...board, items: [listed, other], bots: 2, botNames: ['Alpha', 'Beta'] }
+  const worker = await mountWorker({ default: createActivate({ read: async () => two as any, readOne: async () => ({ ...detail }) as any, run, openUrl: async (url: string) => void opened.push(url) }) }, { host: mockHost({}) })
+  const root = new Node_('div')
+  mount(root as any, (name: string, input?: any) => worker.request(name, input))
+  await settle()
+  const bar = () => root.find((n) => n.className === 'filter-wrap')!
+  const card = (title: string) => root.find((n) => n.tag === 'button' && n.textContent === title)
+  root.find((n) => n.id === 'filter-bots-Beta')!.click()
+  assert.ok(card('Synthetic title') && !card('Other synthetic title'))
+  card('Synthetic title')!.click()
+  await settle()
+  assert.equal(bar().hidden, true)
+  root.find((n) => n.tag === 'button' && n.textContent === 'Open in Orca')!.click()
+  await settle()
+  assert.deepEqual(opened, ['orca://bot/b2?botItem=12'])
+  root.find((n) => n.tag === 'button' && n.textContent.startsWith('← Back'))!.click()
+  assert.equal(bar().hidden, false)
+  assert.equal(root.find((n) => n.id === 'filter-bots-Beta')!.attrs['aria-pressed'], 'true')
+  assert.ok(card('Synthetic title') && !card('Other synthetic title'))
+  await worker.deactivate()
+})
