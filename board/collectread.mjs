@@ -30,10 +30,10 @@ const list = (dir) => {
     return []
   }
 }
-const slashes = (p) => p.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase()
+export const slashes = (p) => p.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase()
 
 /** The bot folder a path is in: its slug, '' for a path outside every bot folder. */
-function slugOfPath(path, botsRoot) {
+export function slugOfPath(path, botsRoot) {
   const p = slashes(path)
   const root = slashes(botsRoot) + '/'
   return p.startsWith(root) ? p.slice(root.length).split('/')[0] : ''
@@ -109,7 +109,7 @@ export function readPlaces(dir, { botsRoot, bySlug, kept, privateIds }) {
 }
 export const plain = (id) => (typeof id === 'string' ? id.replace(/^orca_session_id:/, '') : null)
 
-function readItems(dir, kept) {
+export function readItems(dir, kept) {
   return withDbs(dir, ['bot-items.sqlite', 'orchestration.db'], (db, orch) => {
     const ids = JSON.stringify([...kept.keys()])
     const mine = 'owner_bot_id in (select value from json_each(?))'
@@ -232,7 +232,7 @@ async function readUsage({ roots, places, handles, bySlug, botsRoot, turns }, { 
 }
 
 // ---- Orca's commands ----
-async function result(run, args) {
+export async function result(run, args) {
   const page = JSON.parse(await run(args))
   if (page?.ok !== true || !page.result) throw new Error('shape')
   return page.result

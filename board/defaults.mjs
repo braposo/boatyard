@@ -18,9 +18,9 @@ import { writeWhole } from './write.mjs'
 export const BUNDLED = fileURLToPath(new URL('../bundled', import.meta.url))
 export const EXAMPLES = fileURLToPath(new URL('../templates/examples', import.meta.url))
 const BOARD = fileURLToPath(new URL('.', import.meta.url))
-/** The Janitor's two scripts and what they import, published in this layout so the imports still resolve. */
-const JANITOR_BOARD = ['collectread.mjs', 'collect.mjs', 'digest.mjs', 'botstats.mjs', 'checkup.mjs', 'controls.mjs', 'ledger.mjs', 'normalize.mjs', 'orcapath.mjs', 'read.mjs']
-const JANITOR_COMMANDS = [['janitor-collect', 'collectread.mjs', '--since <start> --self "<your bot name>"', 'Collector'], ['janitor-digest', 'digest.mjs', '--since <start> --self "<your bot name>"', 'Digest (read the file, then run it again with --delete "<file>")']]
+/** The Janitor's scripts and what they import, published in this layout so the imports still resolve. */
+const JANITOR_BOARD = ['collectread.mjs', 'collect.mjs', 'digest.mjs', 'botstats.mjs', 'checkup.mjs', 'cleanapply.mjs', 'cleanfind.mjs', 'cleanread.mjs', 'cleanstate.mjs', 'cleanup.mjs', 'controls.mjs', 'ledger.mjs', 'normalize.mjs', 'orcapath.mjs', 'read.mjs', 'write.mjs']
+const JANITOR_COMMANDS = [['janitor-collect', 'collectread.mjs', '--since <start> --self "<your bot name>"', 'Collector'], ['janitor-digest', 'digest.mjs', '--since <start> --self "<your bot name>"', 'Digest (read the file, then run it again with --delete "<file>")'], ['janitor-clean-find', 'cleanfind.mjs', '--self "<your bot name>"', 'Cleanup finder (removes nothing)'], ['janitor-clean-apply', 'cleanapply.mjs', '--self "<your bot name>" --item <number>', 'Cleanup apply (only for a cleanup item your owner has answered)']]
 const CHART_MAX = 2000
 const RULE_MAX = 300
 const OWN_RULES_MAX = 30

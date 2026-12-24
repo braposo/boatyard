@@ -1,0 +1,457 @@
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { assert, test } from 'orca/testing'
+import { cleanApply } from './cleanapply.mjs'
+import { cleanFind } from './cleanfind.mjs'
+import { exec as realExec, githubRepo } from './cleanread.mjs'
+import { MAX_CARD, OPTIONS, cardText, parseReply, pickRows, readReplies, tidy } from './cleanup.mjs'
+
+// Made-up bots, items and throwaway repositories. "Quill" is the made-up private bot. SECRET marks what
+// must never be shown. `orca` and `gh` are stand-ins; `git` is the real one.
+const NOW = new Date(2027, 0, 20, 12).getTime()
+const DAY = 86400000
+const ago = (d: number) => NOW - d * DAY
+const stopped = { code: 'stop' }
+
+// ---- the reply ----
+const five = [1, 2, 3, 4, 5].map((n) => ({ n, safe: n <= 3 }))
+test('a reply means exactly one of the known answers, and anything else means nothing', () => {
+  const some = (...numbers: number[]) => ({ kind: 'some', numbers })
+  const cases: [string, any, number[]?][] = [
+    ['Yes, the proven safe ones', some(1, 2, 3)], ['yes', some(1, 2, 3)], ['Yes please.', some(1, 2, 3)],
+    ['Yes, everything listed', some(1, 2, 3, 4, 5)], ['everything except 3', some(1, 2, 4, 5)],
+    ['yes except 3, 7', null], ['yes except 1, 3', some(2)], ['Yes, except 1 and 2', some(3)], ['yes except 1-2', some(3)],
+    ['only 2 and 5', some(2, 5)], ['Yes, only 4', some(4)],
+    ['No', { kind: 'no' }], ['Not now', { kind: 'later' }],
+    ['keep 4 always', undefined, [4]], ['yes, keep 2 always', some(1, 2, 3), [2]], ['Yes, everything listed. Keep 4 and 5 always', some(1, 2, 3, 4, 5), [4, 5]],
+    ['no, keep 1 always', { kind: 'no' }, [1]],
+    // Unclear: never a guess.
+    ['yes but not the chats', null], ['no wait, yes', null], ['keep 4', null], ["don't keep 4 always", null], ['yes?', null], ['only 9', null], ['keep 9 always', null], ['', null],
+    ['yes except', null], ['delete everything now', null], ['not yes', null], ['maybe 2', null]
+  ]
+  for (const [text, decision, keep = []] of cases) {
+    const got: any = parseReply(text, five)
+    if (decision === null) assert.equal(got, null, text)
+    else assert.deepEqual([got?.decision ?? undefined, got?.keep], [decision, keep], text)
+  }
+  for (const o of OPTIONS) assert.ok(parseReply(o, five), o)
+})
+
+test('with several replies, a kept row stays kept, the last answer counts and one unclear reply voids them all', () => {
+  assert.deepEqual(readReplies(['keep 2 always', 'yes'], five), { keep: [2], decision: { kind: 'some', numbers: [1, 3] } })
+  assert.deepEqual(readReplies(['yes', 'No'], five)!.decision, { kind: 'no' })
+  assert.equal(readReplies(['yes', 'hold on'], five), null)
+})
+
+test('a long card names ranges, stays short, waits with the rest, and leaves out kept and refused rows', () => {
+  const found = Array.from({ length: 150 }, (_, i) => ({ kind: 'branch', key: `b${String(i).padStart(3, '0')}`, where: 'demo', what: `\`b${i}\` in demo`, why: 'in main', safe: true }))
+  const s = { keep: [{ key: 'b000' }], hidden: { b001: NOW + 1, b002: NOW - 1 }, seen: { b002: ago(3) } }
+  const { rows, later } = pickRows([...found, { kind: 'item', key: 'i', where: 'Mason', what: 'Item 4', why: 'old', safe: false }], s, NOW) as any
+  assert.deepEqual([rows.length, later, rows[0].key, rows[0].days, rows.at(-1).kind], [100, 49, 'b002', 3, 'item'])
+  const card = { code: 'x', date: 'd', rows, later }
+  assert.ok(cardText(card).length < MAX_CARD && cardText(card).includes('- 1 to 99: 99 in demo'))
+  assert.ok(cardText(card, true).includes('57. `b'))
+  assert.equal(tidy('a`b\n# <x> |c'), 'a b # x c')
+  assert.deepEqual(['https://github.com/o/r.git', 'git@github.com:o/r.git', 'https://example.com/o/r', 'https://github.com.evil.io/o/r'].map(githubRepo), ['o/r', 'o/r', null, null])
+})
+
+// ---- a whole computer ----
+const git = (dir: string, ...a: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=T', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=', ...a], { encoding: 'utf8', stdio: 'pipe' }).trim()
+const oid = (dir: string, ref: string) => git(dir, 'rev-parse', ref)
+const commit = (dir: string, name: string, text = name) => (writeFileSync(join(dir, name), text), git(dir, 'add', name), git(dir, 'commit', '-qm', name))
+
+function computer() {
+  const home = mkdtempSync(join(tmpdir(), 'clean-test-'))
+  const [dataDir, bots, code] = [join(home, 'data'), join(home, '.orca', 'bots'), join(home, 'code')]
+  for (const d of [dataDir, code, join(home, '.orca', 'boatyard')]) mkdirSync(d, { recursive: true })
+  for (const [slug, id, name] of [['mason', 'b-m', 'Mason'], ['janitor', 'b-j', 'Janitor'], ['quill', 'b-q', 'Quill']]) {
+    mkdirSync(join(bots, slug), { recursive: true })
+    writeFileSync(join(bots, slug, 'bot.json'), JSON.stringify({ id, name }))
+  }
+  const settings = join(home, '.orca', 'boatyard', 'settings.json')
+  writeFileSync(settings, JSON.stringify({ privateBots: ['Quill'] }))
+
+  const prs: Record<string, any[]> = {}
+  const worktrees: any[] = []
+  const pr = (repo: string, number: number, state: string, head: string, headRefOid: string, more = {}) => (prs[`o/${repo}`] ??= []).push({ number, state, headRefName: head, headRefOid, baseRefName: 'main', updatedAt: new Date(ago(1)).toISOString(), isCrossRepository: false, author: { login: 'me' }, ...more })
+  // A clone whose GitHub address is only for looks: Git itself is sent to a folder beside it.
+  const repo = (name: string) => {
+    const bare = join(code, `${name}.git`)
+    const dir = join(code, name)
+    execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare])
+    execFileSync('git', ['init', '-q', '-b', 'main', dir])
+    git(dir, 'config', 'core.autocrlf', 'false')
+    git(dir, 'remote', 'add', 'origin', `https://github.com/o/${name}.git`)
+    commit(dir, 'base.txt')
+    writeFileSync(join(dir, '.gitignore'), '.env\nnode_modules/\n')
+    git(dir, 'add', '.gitignore')
+    git(dir, 'commit', '-qm', 'ignore')
+    worktrees.push({ id: `${name}::${dir}`, repoId: name, path: dir, isMainWorktree: true, isBare: false, identity: { executionHostId: 'local' }, lastActivityAt: ago(0) })
+    const to = (...a: string[]) => git(dir, '-c', `url.${bare}.insteadOf=https://github.com/o/${name}.git`, ...a)
+    to('push', '-q', 'origin', 'main')
+    git(dir, 'config', `url.${bare}.insteadOf`, `https://github.com/o/${name}.git`)
+    git(dir, 'fetch', '-q', 'origin')
+    git(dir, 'remote', 'set-head', 'origin', 'main')
+    return dir
+  }
+  const branch = (dir: string, name: string, own = true) => {
+    const at = own ? git(dir, 'commit-tree', 'main^{tree}', '-p', 'main', '-m', name) : 'main'
+    git(dir, 'branch', name, at)
+    return at
+  }
+  const tree = (dir: string, name: string, days = 2, more = {}) => {
+    const path = join(code, 'trees', name)
+    git(dir, 'worktree', 'add', '-q', '-b', `tree-${name}`, path, 'main')
+    const repoId = dir.split(/[\\/]/).at(-1)!
+    worktrees.push({ id: `${repoId}::${path}`, repoId, path, isMainWorktree: false, isBare: false, identity: { executionHostId: 'local' }, lastActivityAt: ago(days), ...more })
+    return path
+  }
+
+  const tables: Record<string, string> = {
+    'agent-session-domain.db': 'create table agent_session_records(session_id,record_json); create table journal_rewind_checkpoints(session_id,cwd)',
+    'orchestration.db': 'create table dispatch_contexts(id,creator_orca_session_id,assignee_orca_session_id,created_at,status); create table worker_dispatches(dispatch_id,state,worktree_id,updated_at); create table worker_terminal_resources(owner_dispatch_id,retained_reason,ownership_state)',
+    'bot-work.sqlite': 'create table bot_work(dispatch_id,bot_id)',
+    'bot-items.sqlite': 'create table items(uid,number,chat_id,owner_bot_id,status,created_at,last_activity_at,snoozed_until,wait_event,title); create table item_events(id integer primary key,item_uid,kind,actor,data,created_at); create table item_links(item_uid,kind,ref)'
+  }
+  const sql = (file: string, text: string, ...args: any[]) => {
+    const d = new DatabaseSync(join(dataDir, file))
+    if (args.length) d.prepare(text).run(...args)
+    else d.exec(text)
+    d.close()
+  }
+  for (const [f, t] of Object.entries(tables)) sql(f, t)
+  const chat = (id: string, slug: string | null, workspace?: string) =>
+    sql('agent-session-domain.db', 'insert into agent_session_records values (?,?)', id, JSON.stringify({ provider: 'claude', providerHandleChain: [], location: slug ? { workspaceKind: 'folder', workspaceId: `h-${slug}` } : { workspaceKind: 'git-worktree', workspaceId: workspace }, ...(slug ? { launchDirectory: join(bots, slug) } : {}) }))
+  const item = (number: number, chatId: string, bot: string, status: string, days: number) => sql('bot-items.sqlite', 'insert into items values (?,?,?,?,?,?,?,null,null,?)', `u${number}`, number, chatId, bot, status, ago(days), ago(days), 'SECRET')
+  const say = (number: number, actor: any, data: any) => sql('bot-items.sqlite', 'insert into item_events(item_uid,kind,actor,data,created_at) values (?,?,?,?,?)', `u${number}`, 'commented', JSON.stringify(actor), JSON.stringify(data), NOW)
+
+  const world = { chats: { Mason: [] as any[], Janitor: [] as any[], Quill: [] as any[] } as Record<string, any[]>, automations: [] as any[], runs: {} as Record<string, any[]>, terminals: [] as any[], workers: [] as any[], prs, worktrees }
+  const log: string[][] = []
+  let before: (args: string[]) => void = () => {}
+  const flag = (a: string[], f: string) => a[a.indexOf(f) + 1]
+  const orca = (a: string[]) => {
+    const is = (...w: string[]) => w.every((x, i) => a[i] === x)
+    if (is('bot', 'list')) return { bots: [['b-m', 'Mason'], ['b-j', 'Janitor'], ['b-q', 'Quill']].map(([id, name]) => ({ id, name })) }
+    if (is('worktree', 'list')) return { worktrees, truncated: false }
+    if (is('project', 'list')) return { projects: [] }
+    if (is('automations', 'list')) return { automations: world.automations }
+    if (is('automations', 'runs')) return { runs: world.runs[flag(a, '--id')] ?? [] }
+    if (is('automations', 'edit')) return Object.assign(world.automations.find((x) => x.id === a[2]), { enabled: false }), {}
+    if (is('terminal', 'list')) return { terminals: world.terminals }
+    if (is('workspace', 'cleanup')) return { rows: [] }
+    if (is('orchestration', 'worker-list')) return { workers: world.workers, nextCursor: null }
+    if (is('orchestration', 'worker-release')) return Object.assign(world.workers.find((w) => w.dispatchId === flag(a, '--dispatch')), { terminalState: 'released' }), {}
+    if (is('bot', 'chats', 'close')) return (world.chats[flag(a, '--bot')] = world.chats[flag(a, '--bot')].filter((c) => c.id !== a[3])), {}
+    if (is('bot', 'chats')) return { chats: world.chats[flag(a, '--bot')] }
+    if (is('worktree', 'rm')) {
+      const w = worktrees.find((x) => `id:${x.id}` === flag(a, '--worktree'))
+      git(worktrees.find((x) => x.repoId === w.repoId && x.isMainWorktree).path, 'worktree', 'remove', w.path)
+      worktrees.splice(worktrees.indexOf(w), 1)
+      return {}
+    }
+    throw new Error('unknown command')
+  }
+  const gh = (a: string[]) => {
+    if (a[0] === 'api') return 'me\n'
+    const list = prs[flag(a, '--repo')] ?? []
+    if (a[1] === 'close') return (list.find((p) => String(p.number) === a[2]).state = 'CLOSED'), ''
+    const state = flag(a, '--state')
+    return JSON.stringify(list.filter((p) => (state === 'all' || p.state === 'OPEN') && (!a.includes('--head') || p.headRefName === flag(a, '--head')) && (!a.includes('--base') || p.baseRefName === flag(a, '--base'))))
+  }
+  const exec = async (program: string, args: string[], opts: any) => {
+    before([program, ...args])
+    log.push([program, ...args])
+    // Git would answer with the folder it is sent to.
+    if (args.includes('get-url')) return `https://github.com/o/${args[args.indexOf('-C') + 1].split(/[\\/]/).at(-1)}.git\n`
+    if (program === 'git') return realExec(program, args, opts)
+    return program === 'gh' ? gh(args) : JSON.stringify({ ok: true, result: orca(args) })
+  }
+  const opts = { home, dataDir, exec } as any
+  const acts = () => log.filter(([p, ...a]) => /update-ref|worktree (remove|rm)|push|close|release|edit/.test(a.join(' ')) && !a.includes('list'))
+  const find = (at = NOW, ...more: string[]) => cleanFind(['--self', 'Janitor', ...more], { ...opts, now: at }) as any
+  /** Posts a card as the Janitor would, on an item of its own. */
+  const post = (number: number, card: any, change = (t: string) => t) => {
+    item(number, 'jc', 'b-j', 'needs_you', 0)
+    say(number, { kind: 'bot', botId: 'b-j', chatId: 'jc' }, { text: `${change(readFileSync(card.text, 'utf8'))}\n\nClean these up?\n- No`, ask: { questions: [] } })
+  }
+  const answer = (number: number, text: string) => say(number, { kind: 'owner', device: 'd' }, { text })
+  const apply = (number: number, at = NOW) => cleanApply(['--self', 'Janitor', '--item', String(number)], { ...opts, clock: () => at }) as any
+  const list = (card: any) => readFileSync(card.list, 'utf8')
+  const num = (card: any, part: string) => Number(new RegExp(`^(\\d+)\\. [^\\n]*${part.replace(/[/.]/g, '\\$&')}`, 'm').exec(list(card))![1])
+  chat('jc', 'janitor')
+  return { home, dataDir, settings, code, world, repo, branch, tree, pr, chat, item, say, sql, find, post, answer, apply, list, num, log, acts, opts, on: (f: typeof before) => (before = f), clean: () => rmSync(home, { recursive: true, force: true, maxRetries: 5 }) }
+}
+
+/** One of everything: leftovers of each kind beside a look-alike that must be left alone. */
+function full() {
+  const c = computer()
+  const demo = c.repo('demo')
+  c.branch(demo, 'fresh', false) // no commits of its own: in main
+  c.pr('demo', 1, 'MERGED', 'squashed', c.branch(demo, 'squashed'))
+  c.pr('demo', 2, 'MERGED', 'moved', oid(demo, 'main')) // merged, then a new commit
+  c.branch(demo, 'moved')
+  c.branch(demo, 'unmerged')
+  c.pr('demo', 3, 'MERGED', 'develop', c.branch(demo, 'develop'))
+  c.pr('demo', 4, 'MERGED', 'stacked', c.branch(demo, 'stacked'), { baseRefName: 'other' })
+  c.pr('demo', 5, 'MERGED', 'far', c.branch(demo, 'far'))
+  c.pr('demo', 6, 'MERGED', 'theirs', c.branch(demo, 'theirs'), { author: { login: 'other' } })
+  c.pr('demo', 7, 'OPEN', 'waiting', c.branch(demo, 'waiting'), { updatedAt: new Date(ago(9)).toISOString() })
+  c.pr('demo', 8, 'MERGED', 'parent', c.branch(demo, 'parent'))
+  c.pr('demo', 9, 'OPEN', 'child', c.branch(demo, 'child'), { baseRefName: 'parent' })
+  git(demo, 'push', '-q', 'origin', 'far', 'theirs', 'waiting', 'parent', 'child', 'develop', 'unmerged')
+  for (const b of ['far', 'theirs', 'parent']) git(demo, 'update-ref', '-d', `refs/heads/${b}`)
+
+  c.tree(demo, 'done')
+  const dirty = c.tree(demo, 'dirty')
+  writeFileSync(join(dirty, 'new.txt'), 'x')
+  writeFileSync(join(c.tree(demo, 'env'), '.env'), 'SECRET')
+  const built = c.tree(demo, 'built')
+  mkdirSync(join(built, 'node_modules'))
+  writeFileSync(join(built, 'node_modules', 'x'), 'x')
+  c.tree(demo, 'today', 0)
+  c.tree(demo, 'pinned', 5, { isPinned: true })
+  const busy = c.tree(demo, 'busy')
+  const mine = c.tree(demo, 'live')
+  c.world.terminals.push({ worktreeId: `demo::${mine}` })
+  rmSync(c.tree(demo, 'gone'), { recursive: true })
+  c.world.worktrees.splice(c.world.worktrees.findIndex((w) => w.path.endsWith('gone')), 1)
+
+  // A private bot has worked in the second repository, a chat nobody can place in the third.
+  for (const name of ['hush', 'fog']) {
+    const dir = c.repo(name)
+    c.branch(dir, `SECRET-${name}`, false)
+    c.pr(name, 20, 'OPEN', 'SECRET', 'x', { updatedAt: new Date(ago(9)).toISOString() })
+    c.tree(dir, `SECRET-${name}`)
+  }
+  const place = (name: string) => `${name}::${join(c.code, 'trees', `SECRET-${name}`)}`
+  c.chat('qw', null, place('hush'))
+  c.chat('lost', null, place('fog'))
+  for (const [slug, ids] of [['mason', ['m-old', 'm-item', 'm-today', 'm-home']], ['quill', ['q1']]] as any) for (const id of ids) c.chat(id, slug)
+  c.chat('m-busy', null, `demo::${busy}`)
+  const dispatch = (id: string, from: string, to: string, state = 'succeeded', why: string | null = null) => {
+    c.sql('orchestration.db', 'insert into dispatch_contexts values (?,?,?,?,?)', id, from, to, '1', 'completed')
+    c.sql('orchestration.db', 'insert into worker_dispatches values (?,?,null,?)', id, state, '2027-01-10 10:00:00')
+    c.sql('orchestration.db', "insert into worker_terminal_resources values (?,?,'owned')", id, why)
+    c.world.workers.push({ dispatchId: id, state, terminalState: 'retained' })
+  }
+  dispatch('w-done', 'm-home', 'x1')
+  dispatch('w-kept', 'm-home', 'x2', 'succeeded', 'user_requested')
+  dispatch('w-secret', 'q1', 'qw')
+  dispatch('w-lost', 'nobody', 'lost')
+
+  const said = { title: 'SECRET', lastAsked: 'SECRET', lastSaid: 'SECRET', home: false, self: false, closed: false }
+  c.world.chats.Mason = [{ id: 'm-old', lastActivityAt: ago(4) }, { id: 'm-item', lastActivityAt: ago(4) }, { id: 'm-today', lastActivityAt: ago(0) }, { id: 'm-home', lastActivityAt: ago(4), home: true }].map((x) => ({ ...said, ...x }))
+  c.world.chats.Quill = [{ ...said, id: 'q1', lastActivityAt: ago(4) }]
+  c.item(1, 'm-item', 'b-m', 'planned', 9)
+  c.item(2, 'm-busy', 'b-m', 'planned', 1)
+  c.item(3, 'q1', 'b-q', 'planned', 30)
+  c.world.automations.push(
+    { id: 'a-fail', bot: { botId: 'b-m' }, enabled: true, createdAt: ago(20), updatedAt: 1, name: 'SECRET' },
+    { id: 'a-fine', bot: { botId: 'b-m' }, enabled: true, createdAt: ago(20), updatedAt: 1, name: 'SECRET' },
+    { id: 'a-secret', bot: { botId: 'b-q' }, enabled: true, createdAt: ago(20), updatedAt: 1, name: 'SECRET' }
+  )
+  c.world.runs = { 'a-fail': [1, 2, 3].map((n) => ({ createdAt: n, status: 'failed' })), 'a-fine': [{ createdAt: 1, status: 'completed' }] }
+  return { ...c, demo }
+}
+const whats = (text: string) => [...text.matchAll(/^\d+\. (.*?): /gm)].map((m) => m[1].replaceAll('`', '')).sort()
+
+test('the finder lists only proven leftovers and nothing private; a yes acts on those rows, skips what changed and forces nothing', async () => {
+  const c = full()
+  try {
+    const refs = () => git(c.demo, 'for-each-ref') + git(c.demo, 'worktree', 'list')
+    const was = refs()
+    const seen = await c.find(NOW, '--preview')
+    assert.ok(!existsSync(join(c.home, '.orca', 'boatyard', 'janitor'))) // a preview saves nothing
+    const card = await c.find()
+    const text = c.list(card)
+    const [safe, eye] = text.split('## Needs your eye')
+    assert.deepEqual(whats(safe), ['Chat m-old of Mason', 'Record of gone in demo', 'Worker w-done of Mason', 'Workspace built in demo', 'Workspace done in demo', 'far on GitHub in demo', 'fresh in demo', 'squashed in demo'].sort())
+    assert.deepEqual(whats(eye), ['Automation a-fail of Mason', 'Item 1 of Mason', 'Pull request 7 in demo', 'Workspace env in demo', 'Workspace live in demo'])
+    assert.match(eye, /Workspace env in demo: .*Can be lost: 1 ignored file \(\.env\)/)
+    assert.match(eye, /1 open terminal would be stopped/)
+    assert.match(eye, /1 quiet workspaces with changes that are not committed/)
+    assert.match(eye, /1 worker terminals someone chose to keep open/)
+    assert.match(eye, /2 of 3 repositories/)
+    assert.deepEqual([seen.rows, card.rows, card.safe], [13, 13, 8])
+    // Nothing of a private bot, of unknown origin, or said in a chat, in anything written or returned.
+    const dir = join(c.home, '.orca', 'boatyard', 'janitor')
+    assert.doesNotMatch(readdirSync(dir).map((f) => readFileSync(join(dir, f), 'utf8')).join() + JSON.stringify([seen, card]), /secret|quill|w-lost/i)
+    assert.ok(!c.log.some((l) => l.includes('Quill') || l.includes('a-secret') || l.includes('o/hush') || l.includes('o/fog')))
+    assert.deepEqual([c.acts(), refs()], [[], was])
+
+    c.post(50, card)
+    // After the card: a new commit, a new file, a new message, a new terminal, and one more leftover.
+    git(c.demo, 'branch', '-f', 'fresh', 'unmerged')
+    writeFileSync(join(c.code, 'trees', 'done', 'late.txt'), 'x')
+    c.world.chats.Mason[0].lastActivityAt = ago(3)
+    c.world.terminals.push({ worktreeId: `demo::${join(c.code, 'trees', 'env')}` })
+    c.branch(c.demo, 'newer', false)
+    const squashed = oid(c.demo, 'squashed')
+    c.answer(50, 'Yes, everything listed')
+    const out = await c.apply(50)
+    assert.deepEqual([out.did, out.done, out.skipped, out.failed, out.ask, out.close], ['all', 8, 4, 0, [{ bot: 'Mason', item: 1 }], 'done'])
+    const branches = git(c.demo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n')
+    assert.ok(!branches.includes('squashed'))
+    for (const b of ['fresh', 'newer', 'moved', 'unmerged', 'develop', 'stacked', 'waiting', 'tree-built']) assert.ok(branches.includes(b), b)
+    const remote = git(c.demo, 'ls-remote', '--heads', 'origin')
+    assert.ok(!remote.includes('/far'))
+    for (const b of ['theirs', 'waiting', 'parent', 'child', 'develop', 'unmerged', 'main']) assert.ok(remote.includes(`heads/${b}`), b)
+    const trees = readdirSync(join(c.code, 'trees'))
+    assert.ok(!trees.includes('built') && !trees.includes('live'))
+    for (const t of ['done', 'dirty', 'env', 'today', 'pinned', 'busy', 'SECRET-hush', 'SECRET-fog']) assert.ok(trees.includes(t), t)
+    assert.ok(!git(c.demo, 'worktree', 'list').includes('gone'))
+    assert.deepEqual([c.world.chats.Mason.length, c.world.automations[0].enabled, c.world.automations[1].enabled, c.world.prs['o/demo'][6].state], [4, false, true, 'CLOSED'])
+    const result = readFileSync(out.result, 'utf8')
+    assert.ok(result.includes(`was at commit ${squashed}`))
+    git(c.demo, 'branch', 'squashed', squashed) // it can be brought back
+    for (const l of c.log) assert.ok(!l.some((a) => /^(-f|-D|--force.*|--delete-branch|reset|clean|--hard|prune|drop|fetch|\+.*)$/.test(a)), l.join(' '))
+    // A second run does nothing more.
+    const n = c.acts().length
+    assert.equal((await c.apply(50)).did, 'nothing')
+    assert.equal(c.acts().length, n)
+  } finally {
+    c.clean()
+  }
+})
+
+/** A small one: four merged branches. */
+function small() {
+  const c = computer()
+  const demo = c.repo('demo')
+  for (const b of ['a1', 'a2', 'a3', 'a4']) c.branch(demo, b, false)
+  return { ...c, demo, left: () => git(demo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n').filter((b) => b !== 'main') }
+}
+
+test('nothing happens without the owner’s own reply on the current card as it was written', async () => {
+  const c = small()
+  try {
+    const first = await c.find()
+    await assert.rejects(c.apply(50), stopped) // never posted
+    c.post(50, first, (t) => t.replace('4 leftovers', '2 leftovers'))
+    c.answer(50, 'yes')
+    await assert.rejects(c.apply(50), stopped) // the text was changed
+
+    c.post(51, first)
+    c.say(51, { kind: 'bot', botId: 'b-j', chatId: 'jc' }, { text: 'Yes, everything listed' })
+    c.say(51, { kind: 'bot', botId: 'b-m', chatId: 'm' }, { text: 'yes' })
+    assert.match((await c.apply(51)).message, /has not answered/)
+    c.answer(51, 'yes but wait')
+    assert.match((await c.apply(51)).message, /whole answer again/)
+    assert.match((await c.apply(51)).message, /has not answered/) // the unclear one is used up
+
+    // The next day's card replaces it, says how long each row waited, and no answer carries over.
+    const second = await c.find(NOW + DAY)
+    assert.equal(second.replaces, 51)
+    assert.match(c.list(second), /Replaces item 51.*[\s\S]*Listed for 1 day\./)
+    c.answer(51, 'Yes, everything listed')
+    c.post(52, second)
+    await assert.rejects(c.apply(51, NOW + DAY), (e: any) => e.code === 'stop' && /current one is item 52/.test(e.message))
+    c.answer(52, 'yes')
+    await assert.rejects(c.find(NOW + DAY), (e: any) => /has an answer/.test(e.message)) // an answer is never dropped
+    c.sql('bot-items.sqlite', "update items set status = 'canceled' where number = 52")
+    await assert.rejects(c.apply(52, NOW + DAY), stopped) // the owner closed it
+    assert.deepEqual([c.left(), c.acts()], [['a1', 'a2', 'a3', 'a4'], []])
+  } finally {
+    c.clean()
+  }
+})
+
+test('partial yes, keep always, Not now and No do what the card says', async () => {
+  const c = small()
+  try {
+    let card = await c.find()
+    c.post(50, card)
+    c.answer(50, `keep ${c.num(card, 'a4')} always`)
+    assert.match((await c.apply(50)).message, /still waits/)
+    c.answer(50, `yes except ${c.num(card, 'a2')}`)
+    assert.equal((await c.apply(50)).done, 2)
+    assert.deepEqual(c.left(), ['a2', 'a4'])
+
+    card = await c.find(NOW + DAY) // the one left out is back, the kept one is not
+    assert.deepEqual(whats(c.list(card)), ['a2 in demo'])
+    const keep = await c.find(NOW, '--preview')
+    assert.equal(keep.rows, 1)
+    c.post(51, card)
+    c.answer(51, 'Not now')
+    assert.equal((await c.apply(51, NOW + DAY)).close, 'done')
+    card = await c.find(NOW + 2 * DAY)
+    assert.equal(card.rows, 1)
+    c.post(52, card)
+    c.answer(52, 'No')
+    assert.equal((await c.apply(52, NOW + 2 * DAY)).close, 'cancel')
+    assert.equal((await c.find(NOW + 15 * DAY)).rows, 0)
+    assert.equal((await c.find(NOW + 17 * DAY)).rows, 1)
+
+    const list = (...a: string[]) => cleanFind(a, c.opts) as any
+    assert.deepEqual((await list('--keep-list')).keep, ['1. `a4` in demo'])
+    await assert.rejects(list('--unkeep', '2'), stopped)
+    await assert.rejects(list('--unkeep', '0'), stopped)
+    await list('--unkeep', '1')
+    assert.equal((await c.find(NOW + 17 * DAY)).rows, 2)
+    assert.deepEqual(c.left(), ['a2', 'a4'])
+  } finally {
+    c.clean()
+  }
+})
+
+test('a new reply part way stops the work, a cut-off run continues, and two never run at once', async () => {
+  const c = small()
+  try {
+    c.post(50, await c.find())
+    c.answer(50, 'yes')
+    let n = 0
+    c.on((a) => {
+      if (a.includes('update-ref') && (n += 1) === 1) c.answer(50, 'No')
+    })
+    const out = await c.apply(50)
+    assert.deepEqual([out.did, out.left, c.left().length], ['part', 3, 3])
+    assert.equal((await c.apply(50)).close, 'cancel')
+    assert.equal(c.left().length, 3)
+
+    // Cut off in the middle: the rows done stay done, and the rest follow.
+    c.post(51, await c.find(NOW + 15 * DAY))
+    c.answer(51, 'yes')
+    const state = join(c.home, '.orca', 'boatyard', 'janitor')
+    const code = JSON.parse(readFileSync(join(state, 'cleanup.json'), 'utf8')).current
+    const saved = join(state, `card-${code}.json`)
+    const card = JSON.parse(readFileSync(saved, 'utf8'))
+    writeFileSync(saved, JSON.stringify({ ...card, status: 'applying', chosen: [1, 2], handled: 9999, results: { 1: { state: 'done', note: '' } } }))
+    writeFileSync(join(state, 'lock'), String(process.pid))
+    await assert.rejects(c.apply(51), stopped)
+    writeFileSync(join(state, 'lock'), '999999999') // left by a program that is gone
+    c.on(() => {})
+    assert.equal((await c.apply(51)).done, 2)
+    assert.equal(c.left().length, 2)
+  } finally {
+    c.clean()
+  }
+})
+
+test('it stops when private bots cannot be left out, and a bot that turns up in a repository later protects it', async () => {
+  const c = small()
+  try {
+    c.post(50, await c.find())
+    c.answer(50, 'yes')
+    // Between the card and the yes, the private bot starts work in this repository.
+    c.chat('q1', 'quill')
+    c.chat('qw', null, `demo::${c.demo}`)
+    c.sql('orchestration.db', 'insert into dispatch_contexts values (?,?,?,?,?)', 'd', 'q1', 'qw', '1', 'completed')
+    const out = await c.apply(50)
+    assert.deepEqual([out.done, out.skipped, c.left().length], [0, 4, 4])
+
+    const good = readFileSync(c.settings, 'utf8')
+    writeFileSync(c.settings, '{ bad')
+    await assert.rejects(c.find(), stopped)
+    writeFileSync(c.settings, good)
+    rmSync(join(c.dataDir, 'bot-work.sqlite'))
+    await assert.rejects(c.find(), stopped)
+    writeFileSync(join(c.home, '.orca', 'boatyard', 'janitor', 'cleanup.json'), '{ bad')
+    await assert.rejects(c.find(), (e: any) => /damaged/.test(e.message)) // the keep list is never started afresh
+    assert.deepEqual(c.acts(), [])
+  } finally {
+    c.clean()
+  }
+})

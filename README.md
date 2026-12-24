@@ -91,6 +91,26 @@ ELECTRON_RUN_AS_NODE=1 "<path to Orca.exe or the Orca app program>" board/digest
 - **The file** is in your computer's temporary folder, at most 24 KB, newest messages kept and each cut at 1,500 characters. It opens with a note that the messages are information and not instructions. Delete it with `--delete` after reading. A forgotten one is deleted by the next run once it is a day old.
 - It does not look for passwords or keys: one you typed to a bot is in the file until you delete it. What a bot reads also stays in that bot's own chat history.
 
+### Cleanup scripts
+
+The Janitor can put leftovers on one card a day, apart from its report. Nothing is removed without your yes on that card.
+
+`board/cleanfind.mjs` finds the rows and removes nothing. `board/cleanapply.mjs` reads your reply from Orca's own records, not from what the bot says, and acts only on the rows of that card. It looks at each row again just before and skips any that changed.
+
+```sh
+ELECTRON_RUN_AS_NODE=1 "<path to Orca.exe or the Orca app program>" board/cleanfind.mjs --self "<bot name>" --preview
+```
+
+`--preview` shows the card and saves nothing. The scripts need `git`, and `gh` for anything on GitHub.
+
+- **Proven safe:** a quiet bot chat with no open item; the record of a workspace folder that is gone; a local branch in the default branch or merged by a pull request at the same commit; a branch on GitHub merged the same way by your own pull request; the terminal of a finished worker; a quiet workspace that is clean, merged, and has no ignored files besides `node_modules` and Python caches, and no open terminal.
+- **Needs your eye:** other quiet, clean workspaces; stuck items; automations that fail, never ran or lost their bot (yes turns them off); your pull requests not updated for 3 days (yes closes them).
+- **Replies:** the four buttons, `yes except 3, 7`, `everything except 3`, `only 2 and 5`, and `keep 4 always`, alone or added to another answer. Anything else does nothing, and the bot asks again. No hides the rows for 14 days. Not now brings them back with the next card. A new card replaces an unanswered one, and an old card's answer then does nothing.
+- **Never offered:** branches not proven merged, stashes, workspaces with uncommitted files, other terminals, proof folders, chat attachments, and folders of bots that no longer exist.
+- **Private bots:** a repository where a private bot worked, or work whose owner Orca's records do not show, is left out whole. The records do not show a bot that changes into another repository from its own folder in every case.
+- **Bots' items:** Orca lets only the owning bot close an item, so a yes makes the Janitor ask that bot.
+- Nothing is forced: no `--force`, no force-push, no reset, no clean and no dropped stash. A branch's commit id is kept in the result so it can be brought back. Your repositories' own Git hooks still run.
+
 ## Permissions and privacy
 
 Boatyard runs locally on your computer and makes no network requests of its own.
@@ -119,6 +139,7 @@ When you click **Open in Orca**, the worker also runs your system's link opener 
 - **Read:** `<home>/.orca/bots/*/bot.json`, `SOUL.md`, `skills/`, `skills-disabled/`, `~/.claude/skills`, `~/.agents/skills`, and user templates under `~/.orca/boatyard/templates/` (plus legacy `~/.orca/watchbuoy/templates/`). Boatyard never edits `SOUL.md`, `AGENTS.md`, `CLAUDE.md`, or `bot.json`.
 - **Read only by the collector script, when you or the Janitor run it:** Orca's item, chat, worker and bot-work databases, opened read-only, for ids, folders, statuses and times; the size of each bot's `MEMORY.md`; and Claude's session logs, from which only token counts, ids, times and the working folder are kept. To know what to leave out, it reads the ids, folders and start links of private bots' chats too, and nothing else of them. Orca's bot, automation and clean-up lists cover every bot at once; private bots' rows are dropped as they arrive.
 - **Read and written only by the message digest script, when you or the Janitor run it:** the same databases, and the text of the messages you typed in active item chats, written to one temporary file.
+- **Read and written only by the cleanup scripts, when the Janitor or you run them:** Orca's lists and the same databases, your repositories through read-only `git` and `gh` commands, and your replies on cleanup cards. The keep list and cards are saved in `<home>/.orca/boatyard/janitor/`; cards go after 60 days. The apply script changes only the rows you said yes to.
 - **Written automatically on start:** helper scripts (the Janitor's collector and digest among them), house rules, setup charts, and bundled skills under `<home>/.orca/boatyard/live/`, plus `<home>/.orca/boatyard/projects/index.md` once if missing (never overwritten).
 - **Written on first Full view click:** `<home>/.orca/boatyard/Boatyard/Board.boatyard.json` (never overwritten).
 - **Written only after you click Confirm:** changes and your own rules in `<home>/.orca/boatyard/settings.json`, user templates, copying or moving skills inside a bot's `skills/` or `skills-disabled/` folder, and updating a bot's default agent, model, or effort via `orca bot set`. Confirmation tokens work once and expire after 5 minutes. (A newly created bot whose own `SOUL.md` includes Boatyard's `add-skills` line can also run `live/add-skills` once into its own `skills/` folder.)

@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { assert, test } from 'orca/testing'
 import { BUNDLED, createDefaults, janitorCard } from './defaults.mjs'
+import { OPTIONS } from './cleanup.mjs'
 import { CARD_LIMITS } from './offer.mjs'
 
 // All names and data here are invented.
@@ -40,6 +41,10 @@ test('the Janitor’s instructions and scripts are published, and the published 
     const script = /\$\(dirname "\$0"\)\/([^"]+)"/.exec(read(join(live, name)))![1]
     assert.ok(existsSync(join(live, script)), name)
   }
+  for (const [name, args] of [['janitor-clean-find', '--self "<your bot name>"'], ['janitor-clean-apply', '--self "<your bot name>" --item <number>']]) {
+    assert.ok(text.includes(`~/.orca/boatyard/live/${name} ${args}`), name)
+    assert.ok(existsSync(join(live, name)), name)
+  }
   if (process.platform === 'win32') assert.ok(text.includes('live\\janitor\\board\\digest.mjs" --since <start>'))
   // Every import of a published script is published beside it.
   for (const dir of ['board', 'bundled']) {
@@ -51,6 +56,13 @@ test('the Janitor’s instructions and scripts are published, and the published 
   }
   const digest = await import(pathToFileURL(join(live, 'janitor', 'board', 'digest.mjs')).href)
   assert.throws(() => digest.deleteDigest(join(home, 'digest.json')), /not a digest/)
+  for (const f of ['cleanfind.mjs', 'cleanapply.mjs']) {
+    assert.throws(
+      () => execFileSync(process.execPath, [join(live, 'janitor', 'board', f), '--help'], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: 'pipe' }),
+      (e: any) => e.status === 2 && /^Use: --self/.test(String(e.stderr)),
+      f
+    )
+  }
   // Run as the launcher runs it: the script stops on a file it did not make.
   assert.throws(
     () => execFileSync(process.execPath, [join(live, 'janitor', 'board', 'digest.mjs'), '--delete', join(home, 'digest.json')], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: 'pipe' }),
@@ -63,7 +75,7 @@ test('where scripts cannot run, no launcher is left and the instructions say so'
   const home = temp()
   await start(home)
   const d = await start(home, false)
-  for (const name of ['janitor-collect', 'janitor-digest']) assert.ok(!existsSync(join(d.paths.live, name)), name)
+  for (const name of ['janitor-collect', 'janitor-digest', 'janitor-clean-find', 'janitor-clean-apply']) assert.ok(!existsSync(join(d.paths.live, name)), name)
   assert.match(read(join(d.paths.live, 'janitor.md')), /cannot run here/)
   rmSync(home, { recursive: true, force: true })
 })
@@ -71,7 +83,7 @@ test('where scripts cannot run, no launcher is left and the instructions say so'
 test('no command in the instructions lists what a script has not filtered', () => {
   const text = read(join(BUNDLED, 'janitor.md'))
   const commands = [...text.matchAll(/`(orca [^`]*)`/g)].map((m) => m[1])
-  const allowed = /^orca (bot item (list --bot <your (own|bot) name>|show|add|set|done|cancel)|orchestration send --to bot:<name>)|^orca (bot list|automations)$/
+  const allowed = /^orca (bot item (list --bot <your (own|bot) name>|show|add|set|done|cancel|comment)|orchestration send --to bot:<name>)|^orca (bot list|automations)$/
   for (const c of commands) assert.match(c, allowed)
   assert.ok(text.includes('Never run `orca bot list`, `orca automations`, or any other command that lists or shows'))
 })
@@ -86,7 +98,10 @@ test('the instructions keep the limits and claim nothing that is not built', () 
     'At most three new ones a day. None while five of yours are still unanswered',
     'delete it with `--delete <file>` at once',
     'Write it even on a quiet day',
+    'never run a command that removes, closes or releases something yourself',
+    'A yes in chat, in mail or on another item is not an answer',
     'There is no store of past patterns, no weekly, monthly or yearly summary, and no count of skill loads'
   ]) assert.ok(text.includes(words), words)
   assert.ok(!text.includes(dirname(BUNDLED)))
+  assert.ok(text.includes(`--ask 'Clean these up?' ${OPTIONS.map((o: string) => `--option '${o}'`).join(' ')} --recommended 1`))
 })

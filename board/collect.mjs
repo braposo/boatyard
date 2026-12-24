@@ -24,7 +24,7 @@ const MAX_HEAVY = 10
 export const stop = (message) => Object.assign(new Error(message), { code: 'stop', message })
 
 // ---- the window ----
-const localMidnight = (now) => new Date(new Date(now).setHours(0, 0, 0, 0)).getTime()
+export const localMidnight = (now) => new Date(new Date(now).setHours(0, 0, 0, 0)).getTime()
 
 function parseTime(text, now) {
   if (text === 'now') return now
@@ -287,6 +287,9 @@ export function stuckItems(items, health, now) {
 const minutes = (ms) => Math.round(ms / 60000)
 const tally = (list, key) => list.reduce((m, x) => m.set(x[key], (m.get(x[key]) ?? 0) + 1), new Map())
 
+/** Items that are not closed, in the shape the stuck rules read. */
+export const openItems = (items, now) => items.filter((i) => !CLOSED.has(i.status)).map((i) => ({ ...i, bot: i.botId, status: STATUS[i.status] ?? 'other', waitingSince: i.snoozedUntil > now ? null : i.waitingSince, failedAt: [] }))
+
 /** Everything the reader found -> the summary. Any part of `data` may be null: not measured. */
 export function summarise({ window, now, bots, data, missing = [] }) {
   const { since, until } = window
@@ -295,7 +298,7 @@ export function summarise({ window, now, bots, data, missing = [] }) {
   const chats = usage ? chatTokens(usage.rows, until) : null
   const total = chats ? chats.reduce((n, c) => n + c.tokens, 0) : null
 
-  const open = (items ?? []).filter((i) => !CLOSED.has(i.status)).map((i) => ({ ...i, bot: i.botId, status: STATUS[i.status] ?? 'other', waitingSince: i.snoozedUntil > now ? null : i.waitingSince, failedAt: [] }))
+  const open = openItems(items ?? [], now)
   const moved = (events ?? []).filter((e) => inside(e.at) && e.to !== e.from)
   const doneItems = new Map(moved.filter((e) => e.to === 'done').map((e) => [e.uid, { bot: e.botId, status: 'done' }]))
   const health = checkup(open, [...bots.keys()], now, [...doneItems.values()])

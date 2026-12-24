@@ -1,0 +1,134 @@
+// The Janitor's cleanup card, the pure half: what the card says, what the owner's reply means and
+// which rows it covers. No files, no commands. See cleanfind.mjs and cleanapply.mjs for the two
+// scripts, and cleanread.mjs for how a row is found and checked again.
+import { DAY_MS } from './collect.mjs'
+
+export const MAX_ROWS = 100
+const MAX_EYE = 40
+/** Longest card text, well under what Orca takes for a comment. */
+export const MAX_CARD = 6000
+/** More rows of one kind and place than this are named as a range; the attached list has each one. */
+const LONG = 8
+export const NO_DAYS = 14
+export const OPTIONS = ['Yes, the proven safe ones', 'Yes, everything listed', 'No', 'Not now']
+
+/** What each kind of row is, what a yes does, and what that can cost. */
+export const KINDS = {
+  chat: { title: 'Bot chats', does: 'closes the chat', undo: 'yes, the history stays and the chat can be opened again', lose: 'nothing' },
+  missing: { title: 'Records of workspace folders that are gone', does: 'removes the record from Git', undo: 'no, and nothing is needed', lose: 'only the record' },
+  branch: { title: 'Local branches already merged', does: 'deletes the branch on this computer', undo: 'yes, from the commit id kept in the result', lose: 'nothing, the work is in the default branch' },
+  remote: { title: 'Branches on GitHub already merged', does: 'deletes the branch on GitHub', undo: 'yes, from the commit id kept in the result or its pull request', lose: 'nothing, the work is in the default branch' },
+  worker: { title: 'Terminals of finished workers', does: 'releases the terminal', undo: 'no', lose: 'scrollback; Orca keeps an archive' },
+  workspace: { title: 'Quiet workspaces', does: 'removes the folder; its branch stays', undo: 'the branch can be opened in a new workspace; ignored files cannot be brought back', lose: 'ignored files in the folder' },
+  item: { title: 'Stuck items', does: 'asks the bot that owns the item to close it', undo: 'yes, the bot can reopen it', lose: 'a decision or promise drops out of view' },
+  automation: { title: 'Automations', does: 'turns the automation off', undo: 'yes, turn it on again', lose: 'its runs until then' },
+  pr: { title: 'Pull requests not updated for 3 days', does: 'closes the pull request; its branch stays', undo: 'yes, reopen it', lose: 'review attention' }
+}
+const ORDER = Object.keys(KINDS)
+
+/** Any name from outside, made safe to show: one line, no Markdown or tags, not long. */
+export const tidy = (s) => String(s ?? '').replace(/[\p{C}`<>|*[\]\\]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)
+
+/** Found rows -> the numbered rows of a card: safe ones first. Rows the owner keeps always, or said No
+ *  to in the last 14 days, are left out. Rows over the limit wait for a later card. */
+export function pickRows(found, { keep, hidden, seen }, now, max = MAX_ROWS) {
+  const kept = new Set(keep.map((k) => k.key))
+  const wanted = found.filter((r) => !kept.has(r.key) && !(hidden[r.key] > now)).sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || a.where.localeCompare(b.where) || a.key.localeCompare(b.key))
+  const eye = wanted.filter((r) => !r.safe).slice(0, Math.min(MAX_EYE, max))
+  const safe = wanted.filter((r) => r.safe).slice(0, max - eye.length)
+  const rows = [...safe, ...eye].map((r, i) => ({ ...r, n: i + 1, days: Math.floor((now - (seen[r.key] ?? now)) / DAY_MS) }))
+  return { rows, later: wanted.length - rows.length }
+}
+
+const waited = (r) => (r.days ? ` Listed for ${r.days} day${r.days === 1 ? '' : 's'}.` : '')
+export const rowLine = (r) => `${r.n}. ${r.what}: ${r.why}.${r.lose ? ` Can be lost: ${r.lose}.` : ''}${waited(r)}`
+
+function section(rows, whole) {
+  const out = []
+  for (const kind of ORDER) {
+    const mine = rows.filter((r) => r.kind === kind)
+    if (!mine.length) continue
+    const k = KINDS[kind]
+    out.push('', `**${k.title}.** Yes ${k.does}. Can be lost: ${k.lose}. Can be undone: ${k.undo}.`, '')
+    for (const where of [...new Set(mine.map((r) => r.where))]) {
+      const group = mine.filter((r) => r.where === where)
+      if (whole || group.length <= LONG) out.push(...group.map(rowLine))
+      else out.push(`- ${group[0].n} to ${group.at(-1).n}: ${group.length} in ${where}. Each one is in the attached list.${waited({ days: Math.max(...group.map((r) => r.days)) })}`)
+    }
+  }
+  return out
+}
+
+export function cardText({ code, date, rows, later = 0, notes = [], replaces = null }, whole = false) {
+  const safe = rows.filter((r) => r.safe)
+  const eye = rows.filter((r) => !r.safe)
+  const out = [`Cleanup card ${code}, ${date}. ${rows.length} leftover${rows.length === 1 ? '' : 's'}. Nothing is removed without your yes, and each row is checked again just before.`]
+  if (replaces) out.push('', `Replaces item ${replaces}. An answer there no longer does anything.`)
+  if (safe.length) out.push('', `## Proven safe (${safe.length})`, ...section(safe, whole))
+  if (eye.length) out.push('', `## Needs your eye (${eye.length})`, ...section(eye, whole))
+  if (later) out.push('', `${later} more will be on a later card.`)
+  if (notes.length) out.push('', '## Left alone', '', ...notes.map((n) => `- ${n}`))
+  out.push('', 'You can also reply `yes except 3, 7` (the proven safe ones without those), `everything except 3`, `only 2 and 5`, or add `keep 4 always`.')
+  return out.join('\n')
+}
+
+// ---- the owner's reply ----
+const NUMS = String.raw`(\d{1,3}(?:\s*-\s*\d{1,3})?(?:(?:\s*,\s*and\s+|\s*,\s*|\s+and\s+|\s*&\s*|\s+)\d{1,3}(?:\s*-\s*\d{1,3})?)*)`
+const KEEP = new RegExp(String.raw`(?:(?:^|[,;.\n])\s*(?:and\s+)?|\s+and\s+)keep\s+${NUMS}\s+always(?=\s*(?:$|[,;.\n]|and\s))`, 'g')
+
+function numbers(text) {
+  const out = []
+  for (const [, a, b] of text.matchAll(/(\d+)(?:\s*-\s*(\d+))?/g)) for (let n = Number(a); n <= Number(b ?? a); n += 1) out.push(n)
+  return out
+}
+
+/** What a reply means: { decision, keep } or null when it is not one of the known forms. The decision is
+ *  'some' with the row numbers, 'no', 'later', or null when it only names rows to keep. Nothing is
+ *  guessed: any other word, or a number that is not on the card, makes the whole reply unclear. */
+export function parseReply(text, rows) {
+  const known = new Set(rows.map((r) => r.n))
+  const keep = []
+  const rest = String(text)
+    .toLowerCase()
+    .replace(/[–—]/g, '-')
+    .replace(KEEP, (_, nums) => (keep.push(...numbers(nums)), ' '))
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s,;.]+|[\s,;.!]+$/g, '')
+  const all = rows.map((r) => r.n)
+  const safe = rows.filter((r) => r.safe).map((r) => r.n)
+  let decision
+  let named = []
+  const match = (source) => new RegExp(`^${source}$`).exec(rest)
+  const except = String.raw`(?:,? (?:except|but not) ${NUMS})?`
+  let m
+  if (rest === '') decision = keep.length ? null : undefined
+  else if (/^no(,? thanks|,? thank you)?$/.test(rest)) decision = { kind: 'no' }
+  else if (rest === 'not now') decision = { kind: 'later' }
+  else if ((m = match(`(?:yes|ok|okay)(?:,? please)?(?:,? the proven safe ones)?${except}`))) (named = numbers(m[1] ?? '')), (decision = { kind: 'some', numbers: safe.filter((n) => !named.includes(n)) })
+  else if ((m = match(`(?:yes,? )?(?:everything|all)(?: listed)?${except}`))) (named = numbers(m[1] ?? '')), (decision = { kind: 'some', numbers: all.filter((n) => !named.includes(n)) })
+  else if ((m = match(`(?:yes,? )?only ${NUMS}`))) (named = numbers(m[1])), (decision = { kind: 'some', numbers: all.filter((n) => named.includes(n)) })
+  if (decision === undefined || [...named, ...keep].some((n) => !known.has(n))) return null
+  return { decision, keep: [...new Set(keep)] }
+}
+
+/** Several replies in order -> one answer. Every row named to keep is kept, and the last decision counts.
+ *  One unclear reply makes all of them unclear: it may have taken something back. */
+export function readReplies(texts, rows) {
+  const parsed = texts.map((t) => parseReply(t, rows))
+  if (parsed.includes(null)) return null
+  const keep = [...new Set(parsed.flatMap((p) => p.keep))]
+  const decision = parsed.map((p) => p.decision).filter(Boolean).at(-1) ?? null
+  return { keep, decision: decision?.kind === 'some' ? { ...decision, numbers: decision.numbers.filter((n) => !keep.includes(n)) } : decision }
+}
+
+/** What was done, skipped and failed, with the commit ids that bring a branch back. */
+export function resultText({ code, rows, results, pending = 0 }) {
+  const of = (state) => rows.filter((r) => results[r.n]?.state === state)
+  const out = [`Result of cleanup card ${code}: ${of('done').length} done, ${of('ask').length} to ask a bot for, ${of('skipped').length} skipped, ${of('failed').length} failed${pending ? `, ${pending} not reached` : ''}.`]
+  const part = (title, list) => list.length && out.push('', `**${title}**`, '', ...list.map((r) => `${r.n}. ${r.what}${results[r.n].note ? `: ${results[r.n].note}` : ''}`))
+  part('Done', of('done'))
+  part('To ask the bot for', of('ask'))
+  part('Skipped', of('skipped'))
+  part('Failed', of('failed'))
+  return out.join('\n')
+}

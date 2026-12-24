@@ -1,0 +1,402 @@
+// How the cleanup scripts find a leftover, and check it again just before acting on it: the same code
+// answers both. Everything here only reads. Git and GitHub are asked with read-only commands, and
+// nothing is fetched.
+//
+// Private bots come first, as in the collector. A repository where a private bot has worked, or a chat
+// that cannot be placed, is left out whole: a branch or a pull request does not say whose it is.
+import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join, parse } from 'node:path'
+import { checkup } from './checkup.mjs'
+import { DAY_MS, PRIVATE, UNKNOWN, localMidnight, openItems, stop, stuckItems } from './collect.mjs'
+import { begin, plain, readItems, readPlaces, result, slashes, slugOfPath, withDbs } from './collectread.mjs'
+import { mentions } from './digest.mjs'
+import { tidy } from './cleanup.mjs'
+import { launcherPath } from './orcapath.mjs'
+
+const PR_LIMIT = 1000
+const PR_QUIET_DAYS = 3
+/** Folders any project rebuilds with one command: losing them loses nothing. */
+const REBUILT = /(^|\/)(node_modules|__pycache__|\.pytest_cache)\/$/
+/** Branches that stay for good, whatever was merged from them. */
+const LASTING = /^(main|master|trunk|dev|develop|development|staging|stage|production|prod|next|gh-pages|release([/-].*)?|hotfix)$/i
+const BRANCH = /^[\w][\w./@+#-]*$/
+const ID = /^[\w:.-]{1,200}$/
+const SETTLED = ['succeeded', 'failed', 'stopped']
+
+/** Runs a program without a shell. `orca` is Orca's own command line; the bot's identity goes with it. */
+export function exec(program, args, { timeout = 60000 } = {}) {
+  const file = program === 'orca' ? launcherPath() : program
+  if (!file) return Promise.reject(new Error('missing'))
+  const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GH_PROMPT_DISABLED: '1' }
+  for (const k of ['ELECTRON_RUN_AS_NODE', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) delete env[k]
+  // From the home folder, so a program in a repository is never picked up in place of the real one.
+  return new Promise((done, fail) => execFile(file, args, { shell: false, cwd: homedir(), windowsHide: true, timeout, maxBuffer: 32 * 1024 * 1024, encoding: 'utf8', env }, (e, out) => (e ? fail(Object.assign(new Error('failed'), { status: e.code })) : done(out))))
+}
+
+const gitIn = (ctx, dir, ...args) => ctx.exec('git', ['-c', 'core.fsmonitor=false', '-C', dir, ...args])
+const orca = (ctx, ...args) => result((a) => ctx.exec('orca', a), [...args, '--json'])
+const ok = (promise) => promise.then(() => true, (e) => (e.status === 1 ? false : Promise.reject(e)))
+
+/** owner/name of a github.com address, or null. */
+export const githubRepo = (url) => /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(url.trim())?.[1] ?? null
+
+// ---- what may be looked at ----
+/** Whose chat, workspace and repository is whose. It stops when any of it cannot be read. */
+export async function openContext({ self, now, home, dataDir, exec: run = exec }) {
+  const base = await begin(['--self', self], { now, run: (args) => run('orca', args), home })
+  const ctx = { ...base, now, home, dataDir, exec: run, midnight: localMidnight(now) }
+  try {
+    const { places } = await readPlaces(dataDir, base)
+    const listed = await orca(ctx, 'worktree', 'list', '--limit', '1000')
+    if (listed.truncated !== false || !listed.worktrees.every((w) => typeof w.id === 'string' && typeof w.path === 'string' && typeof w.repoId === 'string')) throw new Error('shape')
+    const { automations } = await orca(ctx, 'automations', 'list')
+    const { projects } = await orca(ctx, 'project', 'list')
+    Object.assign(ctx, { places, automations }, await readOwners(ctx, places, listed.worktrees, automations, projects))
+  } catch {
+    throw stop('Orca’s records could not be read, so private bots could not be left out. Nothing was listed or removed.')
+  }
+  ctx.privateWords = [...ctx.privateNames, ...[...ctx.folders, ...ctx.listed].filter((b) => ctx.privateIds.has(b.id)).flatMap((b) => [b.name, b.slug])].filter(Boolean)
+  return ctx
+}
+
+function readOwners(ctx, places, all, automations, projects) {
+  const hiding = (p) => p === PRIVATE || p === UNKNOWN
+  const known = (botId) => ctx.kept.has(botId)
+  return withDbs(ctx.dataDir, ['agent-session-domain.db', 'orchestration.db', 'bot-work.sqlite'], async (sessions, orch, work) => {
+    // Every workspace anyone has worked in, with who: private, unknown, or fine to look at.
+    const byWorkspace = new Map()
+    const add = (workspace, place) => workspace && byWorkspace.set(workspace, [...(byWorkspace.get(workspace) ?? []), place])
+    for (const c of sessions.all("select session_id id, json_extract(record_json,'$.location.workspaceId') workspace from agent_session_records")) add(c.workspace, places.get(c.id) ?? UNKNOWN)
+    const botOf = new Map(work.all('select dispatch_id d, bot_id b from bot_work').map((r) => [r.d, r.b]))
+    const dispatchOwner = new Map()
+    for (const d of orch.all('select d.id, d.creator_orca_session_id creator, d.assignee_orca_session_id assignee, w.worktree_id workspace from dispatch_contexts d left join worker_dispatches w on w.dispatch_id = d.id')) {
+      const bot = botOf.get(d.id)
+      const said = [places.get(plain(d.assignee)), places.get(plain(d.creator)), bot && (ctx.privateIds.has(bot) ? PRIVATE : known(bot) ? bot : UNKNOWN)].filter(Boolean)
+      const owner = said.includes(PRIVATE) ? PRIVATE : said.find((p) => p !== UNKNOWN) ?? UNKNOWN
+      dispatchOwner.set(d.id, owner)
+      add(d.workspace, owner)
+    }
+    for (const w of all) if (w.botOwner) add(w.id, known(w.botOwner.botId) ? w.botOwner.botId : PRIVATE)
+    // An automation can start in a project before any chat is recorded there.
+    const repoOfProject = new Map(projects.map((p) => [p.id, p.sourceRepoIds ?? []]))
+    const hiddenRepos = new Set()
+    for (const a of automations) if (a.bot && !known(a.bot.botId)) for (const r of [a.projectId, ...(repoOfProject.get(a.projectId) ?? [])]) hiddenRepos.add(r)
+    for (const [workspace, who] of byWorkspace) if (workspace.includes('::') && who.some(hiding)) hiddenRepos.add(workspace.split('::')[0])
+    const roots = all.map((w) => ({ repoId: w.repoId, path: slashes(w.path) }))
+    for (const r of sessions.all('select distinct session_id id, cwd from journal_rewind_checkpoints where cwd is not null')) {
+      if (!hiding(places.get(r.id) ?? UNKNOWN)) continue
+      const cwd = slashes(r.cwd)
+      for (const w of roots) if (cwd === w.path || cwd.startsWith(w.path + '/') || w.path.startsWith(cwd + '/')) hiddenRepos.add(w.repoId)
+    }
+    const worktrees = all.filter((w) => w.identity?.executionHostId === 'local')
+    const repos = []
+    for (const w of worktrees.filter((x) => x.isMainWorktree && !x.isBare && existsSync(x.path))) {
+      const url = await gitIn(ctx, w.path, 'remote', 'get-url', 'origin').catch(() => null)
+      const github = url && githubRepo(url)
+      const branch = await gitIn(ctx, w.path, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD').catch(() => null)
+      repos.push({ id: w.repoId, path: w.path, name: tidy(w.path.split(/[\\/]/).filter(Boolean).at(-1)), github, base: branch?.trim().replace(/^origin\//, '') || null, hidden: hiddenRepos.has(w.repoId) || slugOfPath(w.path, ctx.botsRoot) !== '' })
+    }
+    // Two copies of one GitHub repository share its branches.
+    const hiddenGithub = new Set(repos.filter((r) => r.hidden && r.github).map((r) => r.github.toLowerCase()))
+    for (const r of repos) if (r.github && hiddenGithub.has(r.github.toLowerCase())) r.hidden = true
+    const clear = repos.filter((r) => !r.hidden)
+    return { byWorkspace, dispatchOwner, worktrees, repos, clear }
+  })
+}
+
+const isOpenTo = (ctx, place) => place !== undefined && place !== PRIVATE && place !== UNKNOWN
+/** A workspace may be looked at when everyone who worked in it is known, and someone is, or its
+ *  repository is clear as a whole. */
+function workspaceIsOpen(ctx, id) {
+  const who = ctx.byWorkspace.get(id) ?? []
+  if (who.length) return who.every((p) => isOpenTo(ctx, p))
+  return ctx.clear.some((r) => r.id === id.split('::')[0])
+}
+
+// ---- merged or not ----
+const PR_FIELDS = 'number,state,headRefName,headRefOid,baseRefName,updatedAt,isCrossRepository,author'
+async function pullRequests(ctx, repo, ...filter) {
+  if (!repo.github) return null
+  return JSON.parse(await ctx.exec('gh', ['pr', 'list', '--repo', repo.github, '--limit', String(PR_LIMIT), '--json', PR_FIELDS, ...filter]))
+}
+const isAncestor = (ctx, repo, oid) => ok(gitIn(ctx, repo.path, 'merge-base', '--is-ancestor', oid, `refs/remotes/origin/${repo.base}`))
+const mergedPr = (prs, repo, oid) => prs?.find((p) => p.state === 'MERGED' && p.headRefOid === oid && p.baseRefName === repo.base) ?? null
+const lasting = (repo, name) => name === repo.base || LASTING.test(name)
+
+/** Branches a rebase or bisect is in the middle of. Git lists such a workspace as on no branch. */
+async function busyBranches(ctx, repo) {
+  const { readFileSync, readdirSync } = await import('node:fs')
+  const common = (await gitIn(ctx, repo.path, 'rev-parse', '--path-format=absolute', '--git-common-dir')).trim()
+  const dirs = [common, ...(existsSync(join(common, 'worktrees')) ? readdirSync(join(common, 'worktrees')).map((d) => join(common, 'worktrees', d)) : [])]
+  const out = new Set()
+  for (const d of dirs) for (const f of ['rebase-merge/head-name', 'rebase-apply/head-name', 'BISECT_START']) if (existsSync(join(d, f))) out.add(readFileSync(join(d, f), 'utf8').trim().replace(/^refs\/heads\//, ''))
+  return out
+}
+
+async function localBranches(ctx, repo) {
+  const out = await gitIn(ctx, repo.path, 'for-each-ref', '--format=%(refname:lstrip=2)%09%(objectname)%09%(worktreepath)', 'refs/heads')
+  const busy = await busyBranches(ctx, repo)
+  return out.split('\n').filter(Boolean).map((l) => l.replace(/\r$/, '').split('\t')).map(([name, oid, used]) => ({ name, oid, used: Boolean(used) || busy.has(name) }))
+}
+
+// ---- one finder per kind ----
+// Each takes the context and, for a second look, the row it is about. It returns the rows that are
+// leftovers now. `print` holds everything the owner's yes relied on: if it differs later, the row is
+// skipped. `count` adds to the "left alone" notes.
+const repoOf = (ctx, row) => (row ? ctx.clear.filter((r) => r.id === row.target.repo) : ctx.clear)
+
+const finders = {
+  async chat(ctx, row) {
+    const busy = new Set(await withDbs(ctx.dataDir, ['bot-items.sqlite'], (db) => db.all("select distinct chat_id c from items where status not in ('done','canceled') and chat_id is not null").map((r) => plain(r.c))))
+    const names = ctx.listed.map((b) => b.name.toLowerCase())
+    const out = []
+    for (const b of ctx.listed.filter((x) => ctx.kept.has(x.id) && (!row || row.target.bot === x.name))) {
+      if (names.filter((n) => n === b.name.toLowerCase()).length > 1) continue // the command takes a name
+      const { chats } = await orca(ctx, 'bot', 'chats', '--bot', b.name)
+      for (const c of chats) {
+        // Orca prints chat text here. Only the id and the time are kept.
+        const id = plain(String(c.id).replace(/^chat:/, ''))
+        if (c.closed !== false || c.home !== false || c.self !== false || !ID.test(String(c.id)) || !(c.lastActivityAt < ctx.midnight) || busy.has(id) || ctx.places.get(id) !== b.id) continue
+        out.push({ kind: 'chat', key: `chat:${id}`, where: tidy(b.name), what: `Chat ${id.slice(0, 8)} of ${tidy(b.name)}`, why: `quiet since ${day(c.lastActivityAt)}, no open item`, safe: true, print: [c.lastActivityAt], target: { id: String(c.id), bot: b.name } })
+      }
+    }
+    return out
+  },
+
+  async missing(ctx, row) {
+    const out = []
+    for (const repo of repoOf(ctx, row)) {
+      for (const block of (await gitIn(ctx, repo.path, 'worktree', 'list', '--porcelain')).replaceAll('\r', '').split('\n\n')) {
+        const field = (k) => block.split('\n').find((l) => l === k || l.startsWith(`${k} `))?.slice(k.length + 1)
+        const path = field('worktree')
+        // A folder on a drive that is not there now is not gone.
+        if (!path || field('prunable') === undefined || field('locked') !== undefined || existsSync(path) || !existsSync(parse(path).root)) continue
+        const head = field('HEAD')
+        if (!workspaceIsOpen(ctx, ctx.worktrees.find((w) => slashes(w.path) === slashes(path))?.id ?? `${repo.id}::${path}`)) continue
+        // With no branch, the record may be all that holds its commits.
+        if (!field('branch') && !(repo.base && (await isAncestor(ctx, repo, head)))) {
+          ctx.count('workspace records whose commits are on no branch')
+          continue
+        }
+        out.push({ kind: 'missing', key: `missing:${repo.id}:${slashes(path)}`, where: repo.name, what: `Record of ${tidy(path.split(/[\\/]/).at(-1))} in ${repo.name}`, why: 'its folder is gone', safe: true, print: [head, field('branch') ?? ''], target: { repo: repo.id, dir: repo.path, path } })
+      }
+    }
+    return out
+  },
+
+  async branch(ctx, row) {
+    const out = []
+    for (const repo of repoOf(ctx, row).filter((r) => r.base)) {
+      const prs = await (row ? pullRequests(ctx, repo, '--state', 'all', '--head', row.target.name) : ctx.prs(repo)).catch(() => null)
+      const inBase = new Set((await gitIn(ctx, repo.path, 'for-each-ref', `--merged=refs/remotes/origin/${repo.base}`, '--format=%(objectname)', 'refs/heads')).split(/\s+/).filter(Boolean))
+      for (const b of await localBranches(ctx, repo)) {
+        if (b.used || lasting(repo, b.name) || !BRANCH.test(b.name) || (row && b.name !== row.target.name)) continue
+        if (prs?.some((p) => p.state === 'OPEN' && p.headRefName === b.name)) continue
+        const pr = mergedPr(prs, repo, b.oid)
+        if (!pr && !inBase.has(b.oid)) {
+          ctx.count('local branches not proven merged')
+          continue
+        }
+        out.push({ kind: 'branch', key: `branch:${repo.id}:${b.name}`, where: repo.name, what: `\`${b.name}\` in ${repo.name}`, why: pr ? `merged in pull request ${pr.number}` : `in ${repo.base}`, safe: true, print: [b.oid], target: { repo: repo.id, dir: repo.path, name: b.name, oid: b.oid } })
+      }
+    }
+    return out
+  },
+
+  async remote(ctx, row) {
+    const out = []
+    const seen = new Set()
+    for (const repo of repoOf(ctx, row).filter((r) => r.base && r.github)) {
+      if (seen.has(repo.github.toLowerCase())) continue
+      seen.add(repo.github.toLowerCase())
+      const [me, prs, branches, refs] = await Promise.all([
+        ctx.me(),
+        row ? Promise.all([pullRequests(ctx, repo, '--state', 'all', '--head', row.target.name), pullRequests(ctx, repo, '--state', 'open', '--base', row.target.name)]).then((x) => x.flat()) : ctx.prs(repo),
+        localBranches(ctx, repo),
+        gitIn(ctx, repo.path, 'ls-remote', '--heads', 'origin', ...(row ? [`refs/heads/${row.target.name}`] : []))
+      ])
+      const local = new Map(branches.map((b) => [b.name, b]))
+      for (const line of refs.split('\n').filter(Boolean)) {
+        const [oid, ref] = line.trim().split('\t')
+        const name = ref.replace(/^refs\/heads\//, '')
+        if (lasting(repo, name) || !BRANCH.test(name) || (row && name !== row.target.name)) continue
+        if (prs.some((p) => p.state === 'OPEN' && ((p.headRefName === name && !p.isCrossRepository) || p.baseRefName === name))) continue
+        const here = local.get(name)
+        const pr = mergedPr(prs, repo, oid)
+        // Only the owner's own pull request says the branch is theirs.
+        if (!pr || pr.isCrossRepository || pr.headRefName !== name || pr.author?.login !== me || here?.used || (here && here.oid !== oid)) {
+          ctx.count('branches on GitHub not proven merged and yours')
+          continue
+        }
+        out.push({ kind: 'remote', key: `remote:${repo.github.toLowerCase()}:${name}`, where: repo.name, what: `\`${name}\` on GitHub in ${repo.name}`, why: `merged in pull request ${pr.number}`, safe: true, print: [oid], target: { repo: repo.id, dir: repo.path, name, oid } })
+      }
+    }
+    return out
+  },
+
+  async worker(ctx, row) {
+    const states = new Map()
+    for (let cursor, i = 0; i < 50; i += 1) {
+      const page = await orca(ctx, 'orchestration', 'worker-list', '--limit', '100', ...(cursor ? ['--cursor', cursor] : []))
+      for (const w of page.workers) states.set(w.dispatchId, w)
+      if (!page.nextCursor || page.nextCursor === cursor) break
+      cursor = page.nextCursor
+    }
+    const rows = await withDbs(ctx.dataDir, ['orchestration.db'], (db) =>
+      db.all("select w.dispatch_id id, w.state, w.updated_at at, t.retained_reason why, t.ownership_state own from worker_dispatches w join worker_terminal_resources t on t.owner_dispatch_id = w.dispatch_id")
+    )
+    const out = []
+    for (const w of rows) {
+      const live = states.get(w.id)
+      const at = Date.parse(`${String(w.at).replace(' ', 'T').replace(/Z$/, '')}Z`)
+      if (!live || !ID.test(w.id) || !isOpenTo(ctx, ctx.dispatchOwner.get(w.id)) || !SETTLED.includes(w.state) || live.state !== w.state || !['retained', 'reclaimable'].includes(live.terminalState) || !(at < ctx.midnight) || (row && row.target.id !== w.id)) continue
+      if (w.own !== 'owned' || w.why === 'user_requested') {
+        ctx.count('worker terminals someone chose to keep open')
+        continue
+      }
+      const bot = ctx.kept.get(ctx.dispatchOwner.get(w.id))?.name
+      out.push({ kind: 'worker', key: `worker:${w.id}`, where: tidy(bot ?? 'your own chats'), what: `Worker ${w.id}${bot ? ` of ${tidy(bot)}` : ''}`, why: `finished on ${day(at)}`, safe: true, print: [w.state, live.terminalState, w.at], target: { id: w.id } })
+    }
+    return out
+  },
+
+  async workspace(ctx, row) {
+    const terminals = await orca(ctx, 'terminal', 'list', '--limit', '1000')
+    const auto = await orca(ctx, 'workspace', 'cleanup', 'preview').then((r) => new Set(r.rows.filter((x) => x.evaluation?.action === 'delete').map((x) => x.worktreeId)), () => new Set())
+    const inUse = await withDbs(ctx.dataDir, ['agent-session-domain.db', 'bot-items.sqlite', 'orchestration.db'], (sessions, items, orch) => {
+      const open = new Set(items.all("select chat_id c from items where status not in ('done','canceled') and chat_id is not null").map((r) => plain(r.c)))
+      const chats = sessions.all("select session_id id, json_extract(record_json,'$.location.workspaceId') w from agent_session_records")
+      const working = orch.all(`select worktree_id w from worker_dispatches where worktree_id is not null and state not in ('succeeded','failed','stopped','abandoned')`)
+      return new Set([...chats.filter((c) => open.has(c.id)).map((c) => c.w), ...working.map((r) => r.w)])
+    })
+    const out = []
+    const now = row ? (await orca(ctx, 'worktree', 'list', '--limit', '1000')).worktrees.filter((w) => w.identity?.executionHostId === 'local') : ctx.worktrees
+    for (const w of now) {
+      if (w.isMainWorktree || w.isBare || !ID.test(w.repoId) || !existsSync(join(w.path, '.git')) || (row && row.target.id !== w.id)) continue
+      if (!workspaceIsOpen(ctx, w.id) || !(w.lastActivityAt < ctx.midnight) || w.isPinned || inUse.has(w.id)) continue
+      const repo = ctx.repos.find((r) => r.id === w.repoId)
+      const status = await gitIn(ctx, w.path, 'status', '--porcelain=v1', '--ignored', '--untracked-files=normal')
+      const lines = status.split('\n').filter(Boolean)
+      if (lines.some((l) => !l.startsWith('!! '))) {
+        ctx.count('quiet workspaces with changes that are not committed')
+        continue
+      }
+      const ignored = lines.map((l) => l.slice(3).replace(/\r$/, '').replace(/^"|"$/g, ''))
+      const other = ignored.filter((f) => !REBUILT.test(f))
+      const oid = (await gitIn(ctx, w.path, 'rev-parse', 'HEAD')).trim()
+      const branch = await gitIn(ctx, w.path, 'symbolic-ref', '--short', 'HEAD').then((s) => s.trim(), () => null)
+      const contained = Boolean(repo?.base) && (await isAncestor(ctx, repo, oid))
+      if (!branch && !contained) {
+        ctx.count('quiet workspaces whose commits are on no branch')
+        continue
+      }
+      // Pull requests are asked for only where the whole repository may be looked at.
+      const pr = !contained && repo?.base && !repo.hidden ? mergedPr(await (row ? pullRequests(ctx, repo, '--state', 'all', '--head', branch) : ctx.prs(repo)).catch(() => null), repo, oid) : null
+      const live = terminals.terminals.filter((t) => t.worktreeId === w.id).length
+      const merged = contained || Boolean(pr)
+      const lose = [other.length && `${other.length} ignored file${other.length === 1 ? '' : 's or folders'} (${other.slice(0, 3).map(tidy).join(', ')}${other.length > 3 ? ', …' : ''})`, live && `${live} open terminal${live === 1 ? '' : 's'} would be stopped`].filter(Boolean).join('; ')
+      const name = tidy(w.path.split(/[\\/]/).at(-1))
+      out.push({ kind: 'workspace', key: `workspace:${w.id}`, where: repo?.name ?? 'other', what: `Workspace ${name}${repo ? ` in ${repo.name}` : ''}`, why: `quiet since ${day(w.lastActivityAt)}, nothing uncommitted, ${merged ? 'merged' : 'not proven merged'}${auto.has(w.id) ? '; Orca’s own cleanup is about to remove it' : ''}`, lose, safe: merged && !other.length && !live, print: [oid, branch ?? '', w.lastActivityAt, live, ...ignored.sort()], target: { id: w.id, path: w.path } })
+    }
+    return out
+  },
+
+  async item(ctx, row) {
+    const { items } = await readItems(ctx.dataDir, ctx.kept)
+    const open = openItems(items.filter((i) => i.botId !== ctx.selfId), ctx.now)
+    const stuck = stuckItems(open, checkup(open, [...ctx.kept.keys()], ctx.now, []), ctx.now)
+    return stuck
+      .filter((s) => ctx.kept.get(s.bot)?.listed && (!row || row.target.number === s.number))
+      .map((s) => {
+        const at = open.find((i) => i.number === s.number).lastActivityAt
+        const bot = ctx.kept.get(s.bot).name
+        return { kind: 'item', key: `item:${s.number}`, where: tidy(bot), what: `Item ${s.number} of ${tidy(bot)}`, why: `${s.status.replaceAll('_', ' ')}, untouched for ${s.days} day${s.days === 1 ? '' : 's'}`, safe: false, print: [s.status, at], target: { number: s.number, bot } }
+      })
+  },
+
+  async automation(ctx, row) {
+    const out = []
+    for (const a of row ? (await orca(ctx, 'automations', 'list')).automations : ctx.automations) {
+      const bot = ctx.kept.get(a.bot?.botId)
+      if (!bot || a.enabled !== true || !ID.test(a.id) || (row && row.target.id !== a.id)) continue
+      const { runs } = await orca(ctx, 'automations', 'runs', '--id', a.id)
+      const last = [...runs].sort((x, y) => y.createdAt - x.createdAt).slice(0, 3)
+      const failing = last.length === 3 && last.every((r) => /fail|error/i.test(String(r.status)))
+      const why = !bot.listed ? 'its bot no longer exists' : failing ? 'its last 3 runs failed' : !runs.length && !a.once && a.createdAt < ctx.now - 7 * DAY_MS ? 'it has never run' : null
+      if (why) out.push({ kind: 'automation', key: `automation:${a.id}`, where: tidy(bot.name), what: `Automation ${a.id.slice(0, 8)} of ${tidy(bot.name)}`, why, safe: false, print: [a.updatedAt, why], target: { id: a.id } })
+    }
+    return out
+  },
+
+  async pr(ctx, row) {
+    const out = []
+    const seen = new Set()
+    for (const repo of repoOf(ctx, row).filter((r) => r.github)) {
+      if (seen.has(repo.github.toLowerCase())) continue
+      seen.add(repo.github.toLowerCase())
+      const me = await ctx.me()
+      for (const p of (row ? await pullRequests(ctx, repo, '--state', 'open') : await ctx.prs(repo)).filter((x) => x.state === 'OPEN' && x.author?.login === me)) {
+        if (!(Date.parse(p.updatedAt) < ctx.now - PR_QUIET_DAYS * DAY_MS) || (row && row.target.number !== p.number)) continue
+        out.push({ kind: 'pr', key: `pr:${repo.github.toLowerCase()}:${p.number}`, where: repo.name, what: `Pull request ${p.number} in ${repo.name}`, why: `last updated on ${day(Date.parse(p.updatedAt))}`, safe: false, print: [p.updatedAt, p.headRefOid], target: { repo: repo.id, github: repo.github, number: p.number } })
+      }
+    }
+    return out
+  }
+}
+const LABELS = { chat: 'bot chats', missing: 'workspace records', branch: 'local branches', remote: 'branches on GitHub', worker: 'worker terminals', workspace: 'workspaces', item: 'stuck items', automation: 'automations', pr: 'pull requests' }
+
+const pad = (n) => String(n).padStart(2, '0')
+function day(ms) {
+  const d = new Date(ms)
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+export { day }
+
+function prepare(ctx) {
+  const prs = new Map()
+  let me
+  const counts = new Map()
+  return Object.assign(ctx, {
+    counts,
+    count: (label) => counts.set(label, (counts.get(label) ?? 0) + 1),
+    prs: (repo) => prs.get(repo.id) ?? prs.set(repo.id, pullRequests(ctx, repo, '--state', 'all')).get(repo.id),
+    me: () => (me ??= ctx.exec('gh', ['api', 'user', '--jq', '.login']).then((s) => s.trim() || Promise.reject(new Error('shape'))))
+  })
+}
+
+/** Last net: a row that names a private bot anywhere is dropped. */
+const unnamed = (ctx, rows) => rows.filter((r) => !mentions(JSON.stringify([r.what, r.why, r.lose ?? '', r.where, r.target]), ctx.privateWords))
+
+/** Every leftover now, with notes on what is left alone. A kind that cannot be read is noted, never guessed. */
+export async function findAll(ctx) {
+  prepare(ctx)
+  const notes = []
+  const found = await Promise.all(
+    Object.entries(finders).map(([kind, find]) =>
+      find(ctx).catch(() => {
+        notes.push(`Not checked: ${LABELS[kind]}.`)
+        return []
+      })
+    )
+  )
+  for (const [label, n] of ctx.counts) notes.push(`${n} ${label}.`)
+  let stashes = 0
+  for (const r of ctx.clear) stashes += (await gitIn(ctx, r.path, 'stash', 'list', '--format=%H').catch(() => '')).split('\n').filter(Boolean).length
+  if (stashes) notes.push(`${stashes} stash${stashes === 1 ? '' : 'es'}. A stash is shared by every checkout, so none is ever offered.`)
+  const gone = ctx.folders.filter((f) => ctx.kept.has(f.id) && !ctx.kept.get(f.id).listed).length
+  if (gone) notes.push(`${gone} folder${gone === 1 ? '' : 's'} of bots no longer listed. They hold a bot's memory, so they are yours to deal with.`)
+  const skipped = ctx.repos.length - ctx.clear.length
+  if (skipped) notes.push(`${skipped} of ${ctx.repos.length} repositories, because whose work is in them cannot be told.`)
+  const baseless = ctx.clear.filter((r) => !r.base).length
+  if (baseless) notes.push(`Branches of ${baseless} repositor${baseless === 1 ? 'y' : 'ies'} with no known default branch on GitHub.`)
+  notes.push('Not looked at: other terminals, proof folders, chat attachments, open ports, browser tabs, reminders and cloud deployments.')
+  return { rows: unnamed(ctx, found.flat()), notes }
+}
+
+/** The row as it is now, or null when it is no longer a leftover. */
+export async function findAgain(ctx, row) {
+  prepare(ctx)
+  return unnamed(ctx, await finders[row.kind](ctx, row)).find((r) => r.key === row.key) ?? null
+}
