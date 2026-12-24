@@ -54,7 +54,7 @@ Boatyard runs locally on your computer and makes no network requests of its own.
 
 ### Why it uses `trusted-worker`
 
-Orca's sandboxed panel views cannot run the `orca` CLI. Boatyard uses a `trusted-worker` Node process on your machine so it can read bot, automation, usage, and worker state via fixed `execFile` calls to the `orca` CLI (no shell, scrubbed environment, 20-second timeout). Dynamic inputs such as bot names, pagination cursors, and dispatch ids are checked against strict patterns before being passed. When you click **Open in Orca**, the worker also runs your system's link opener (`rundll32`, `open` or `xdg-open`, no shell) with one `orca://` item link.
+Orca's sandboxed panel views cannot run the `orca` CLI. Boatyard uses a `trusted-worker` Node process on your machine so it can read bot, automation, usage, and worker state via fixed `execFile` calls to the `orca` CLI (no shell, scrubbed environment, 20-second timeout). Dynamic inputs such as bot names, pagination cursors, and dispatch ids are checked against strict patterns before being passed.
 
 ### Capabilities requested
 
@@ -68,6 +68,8 @@ Orca's sandboxed panel views cannot run the `orca` CLI. Boatyard uses a `trusted
 | `notifications:show` | Shows desktop notifications when an item newly enters Needs you or an agent becomes blocked or waiting. |
 
 Boatyard does **not** request `terminal:send` and never sends keystrokes or text to any terminal.
+
+When you click **Open in Orca**, the worker also runs your system's link opener (`rundll32`, `open` or `xdg-open`, no shell) with one `orca://` item link.
 
 ### Files read and written
 
