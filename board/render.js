@@ -120,27 +120,22 @@ function card(item, onOpen) {
 /** A done item no worker reported completing. Cancelled items are never marked. */
 const noProofMark = (item) => (item.proof === false ? el('span', 'noproof', 'No proof') : null)
 
-/** One small meter: label and percent, a bar, then when it resets. */
-function meter(label, name, w) {
-  const pct = Math.max(0, Math.min(100, Math.round(w.usedPercent)))
-  const cell = el('div', `meter${pct >= 90 ? ' meter-high' : ''}`)
-  cell.append(el('p', 'meter-head', label), el('span', 'meter-pct', `${pct}%`))
-  const track = el('div', 'meter-track')
-  track.setAttribute('role', 'meter')
-  track.setAttribute('aria-label', `${name} ${label.toLowerCase()}`)
-  track.setAttribute('aria-valuemin', '0')
-  track.setAttribute('aria-valuemax', '100')
-  track.setAttribute('aria-valuenow', String(pct))
-  const fill = el('div', 'meter-fill')
-  fill.style.setProperty('--pct', String(pct))
-  track.append(fill)
-  cell.append(track)
-  if (w.resetsAt) cell.append(el('p', 'meter-reset', `Resets ${when(w.resetsAt)}`))
-  return cell
+const percent = (w) => Math.max(0, Math.min(100, Math.round(w.usedPercent)))
+const exact = (ms) => new Date(ms).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+
+/** How far off a time is: "in 45m", "in 3h 10m", "in 1d 6h", "in 4d"; "now" once it has passed. */
+export function until(at, now) {
+  const min = Math.ceil((at - now) / 60000)
+  if (min <= 0) return 'now'
+  if (min < 60) return `in ${min}m`
+  const h = Math.floor(min / 60)
+  if (h < 24) return min % 60 ? `in ${h}h ${min % 60}m` : `in ${h}h`
+  const d = Math.floor(h / 24)
+  return d < 2 && h % 24 ? `in ${d}d ${h % 24}h` : `in ${d}d`
 }
 
-/** Small bars for one window's recent readings (latest per hour or day; a gap is a stub), then the pace
- *  and a plain estimate. With too little data it says so; it never guesses. */
+/** Small bars for one window's recent readings (latest per hour or day; a gap is a stub), then the pace.
+ *  With too little data it says so; it never guesses. */
 function trendBlock(name, label, t, perDay) {
   const box = el('div', 'trend')
   const readings = t && Array.isArray(t.bars) ? t.bars : []
@@ -156,94 +151,103 @@ function trendBlock(name, label, t, perDay) {
       spark.append(bar)
     }
   }
-  const text = el('p', 'trend-text')
   let line = 'Not enough data yet.'
-  if (t && t.verdict === 'full') line = t.resetsAt ? `Used up. Resets ${when(t.resetsAt)}.` : 'Used up.'
-  else if (t && t.verdict === 'steady') line = 'Barely moving this window.'
-  else if (t && (t.verdict === 'runs-out' || t.verdict === 'lasts')) {
+  if (t && t.verdict === 'full') line = 'Used up.'
+  else if (t && ['steady', 'runs-out', 'lasts'].includes(t.verdict)) {
     const rate = perDay ? t.pace * 24 : t.pace
-    const pace = `${rate < 1 ? 'Under 1' : `About ${Math.round(rate)}`}% ${perDay ? 'a day' : 'an hour'}.`
-    line = t.verdict === 'runs-out' ? `${pace} At this pace it runs out around ${when(t.runsOutAt)}, before it resets ${when(t.resetsAt)}.` : `${pace} At this pace it lasts until it resets.`
+    line = `${rate < 1 ? 'Under 1' : `About ${Math.round(rate)}`}% ${perDay ? 'a day' : 'an hour'}.`
   }
-  text.textContent = line
-  // The label and bar space are always there, so providers line up side by side.
-  box.append(el('p', 'trend-label', (t && t.label) || (perDay ? 'Last 14 days' : 'Last 24 hours')), spark, text)
+  // The label and bar space are always there, so the two windows line up.
+  box.append(el('p', 'trend-label', (t && t.label) || (perDay ? 'Last 14 days' : 'Last 24 hours')), spark, el('p', 'trend-text', line))
   return box
 }
 
-const HIGH_PCT = 90
-const percent = (w) => Math.max(0, Math.min(100, Math.round(w.usedPercent)))
-
-/** The narrow view: one line per provider, and a note only when a limit is nearly used. */
-function usageBrief(usage) {
-  const table = el('table', 'usage-brief')
-  const head = el('tr')
-  for (const t of ['Provider', 'Session used', 'Week used']) {
-    const th = el('th', t === 'Provider' ? 'sr-only' : 'usage-num', t)
-    th.setAttribute('scope', 'col')
-    head.append(th)
-  }
-  table.append(head)
-  for (const u of usage) {
-    const tr = el('tr')
-    const name = el('th', 'usage-name', u.provider)
-    name.setAttribute('scope', 'row')
-    tr.append(name)
-    const notes = []
-    for (const [w, label] of [[u.session, 'Session'], [u.weekly, 'Weekly']]) {
-      const high = w && percent(w) >= HIGH_PCT
-      tr.append(el('td', `usage-num${high ? ' usage-high' : ''}`, w ? `${percent(w)}%` : '–'))
-      if (high) notes.push(`${label} limit ${percent(w) >= 100 ? 'used up' : 'nearly used'}.${w.resetsAt ? ` Resets ${when(w.resetsAt)}.` : ''}`)
+/** One provider's card: a line per window with what is left and when it resets, and a warning only
+ *  when a window is used up or will run out first. The whole card opens its history. `ticks` collects
+ *  the functions that rewrite the relative times. */
+function usageCard(u, tr, open, ticks, now) {
+  const details = el('details', 'usage-more')
+  details.open = open.has(u.provider)
+  details.addEventListener('toggle', () => (details.open ? open.add(u.provider) : open.delete(u.provider)))
+  const summary = el('summary', 'usage-summary')
+  summary.id = `usage-${u.provider}`
+  const name = el('span', 'usage-name', u.provider)
+  const chev = el('span', 'usage-chev')
+  chev.setAttribute('aria-hidden', 'true')
+  const top = el('span', 'usage-top')
+  top.append(name, chev)
+  summary.append(top)
+  const said = [] // the screen reader label, one part per line and warning
+  const alerts = []
+  const trends = el('div', 'trends')
+  for (const [key, label, w] of [['session', 'Session', u.session], ['weekly', 'Week', u.weekly]]) {
+    if (!w) continue
+    const t = tr ? tr[key] : null
+    const left = 100 - percent(w)
+    const out = left === 0
+    const runsOut = !out && t && t.verdict === 'runs-out' && t.runsOutAt ? t.runsOutAt : null
+    const row = el('span', `usage-line${out ? ' is-out' : runsOut ? ' is-warn' : ''}`)
+    const track = el('span', 'meter-track')
+    track.setAttribute('role', 'meter')
+    track.setAttribute('aria-label', `${u.provider} ${label.toLowerCase()} left`)
+    track.setAttribute('aria-valuemin', '0')
+    track.setAttribute('aria-valuemax', '100')
+    track.setAttribute('aria-valuenow', String(left))
+    const fill = el('span', 'meter-fill')
+    fill.style.setProperty('--pct', String(left))
+    track.append(fill)
+    const reset = el('span', 'usage-reset')
+    row.append(el('span', 'usage-window', label), track, el('span', 'usage-left', `${left}%`), reset)
+    summary.append(row)
+    if (w.resetsAt) {
+      reset.title = `Resets ${exact(w.resetsAt)}`
+      const icon = el('span', null, '↻ ')
+      icon.setAttribute('aria-hidden', 'true')
+      const time = el('span')
+      reset.append(icon, el('span', 'sr-only', 'resets '), time)
+      ticks.push(() => (time.textContent = until(w.resetsAt, now())))
     }
-    table.append(tr)
-    if (notes.length) {
-      const row = el('tr')
-      const td = el('td', 'usage-note', notes.join(' '))
-      td.colSpan = 3
-      row.append(td)
-      table.append(row)
+    said.push(() => `${label} ${left}% left${w.resetsAt ? `, resets ${until(w.resetsAt, now())}, ${exact(w.resetsAt)}` : ''}`)
+    if (out || runsOut) {
+      const alert = el('span', `usage-alert${out ? ' is-out' : ''}`)
+      const at = out ? w.resetsAt : runsOut
+      if (at) alert.title = out ? `Resets ${exact(at)}` : `Runs out around ${exact(at)}, resets ${exact(t.resetsAt)}`
+      const words = () => {
+        if (out) return `${label} used up${at ? `, back ${until(at, now())}` : ''}`
+        return at > now() ? `${label} runs out ${until(at, now())}, before reset` : `${label} may have run out`
+      }
+      ticks.push(() => (alert.textContent = `${out ? '✕' : '⚠'} ${words()}`))
+      said.push(() => `${words()}${at ? `, ${exact(at)}` : ''}`)
+      alerts.push(alert)
     }
+    trends.append(trendBlock(u.provider, key === 'session' ? 'Session' : 'Weekly', t, key === 'weekly'))
   }
-  return table
+  summary.append(...alerts)
+  ticks.push(() => summary.setAttribute('aria-label', `${[u.provider, ...said.map((f) => f())].join('. ')}. History`))
+  details.append(summary, trends)
+  const li = el('li', 'usage-row')
+  li.append(details)
+  return li
 }
 
-/** A strip with one block per provider Orca reports; not tied to any item. `state.open` remembers
- *  whether the narrow view shows the full blocks. */
-function usageSection(usage, trend = [], state = {}) {
+/** A column with one card per provider Orca reports; not tied to any item. `open` holds the providers
+ *  whose history is showing, so it survives redraws. `tick()` brings the relative times up to date. */
+function usageSection(usage, trend = [], open, now) {
   const sec = el('section', 'usage')
   sec.setAttribute('aria-labelledby', 'usage-head')
   const h = el('h2', 'section-head', 'Usage')
   h.id = 'usage-head'
-  const toggle = el('button', 'link-btn usage-toggle')
-  toggle.type = 'button'
-  const show = () => {
-    sec.className = state.open ? 'usage usage-open' : 'usage'
-    toggle.textContent = state.open ? 'Hide trends and reset times' : 'Show trends and reset times'
-    toggle.setAttribute('aria-expanded', String(Boolean(state.open)))
-  }
-  toggle.addEventListener('click', () => {
-    state.open = !state.open
-    show()
-  })
-  show()
-  sec.append(h, usageBrief(usage), toggle)
+  const key = el('span', 'usage-key', '% left · ↻ resets')
+  key.setAttribute('aria-hidden', 'true')
+  const head = el('div', 'usage-head')
+  head.append(h, key)
   const list = el('ul', 'usage-list')
-  for (const u of usage) {
-    const li = el('li', 'usage-row')
-    li.append(el('span', 'usage-name', u.provider))
-    const meters = el('div', 'meters')
-    if (u.session) meters.append(meter('Session used', u.provider, u.session))
-    if (u.weekly) meters.append(meter('Week used', u.provider, u.weekly))
-    li.append(meters)
-    const tr = Array.isArray(trend) ? trend.find((x) => x && x.provider === u.provider) : null
-    const trends = el('div', 'trends')
-    if (u.session) trends.append(trendBlock(u.provider, 'Session', tr ? tr.session : null, false))
-    if (u.weekly) trends.append(trendBlock(u.provider, 'Weekly', tr ? tr.weekly : null, true))
-    li.append(trends)
-    list.append(li)
-  }
-  sec.append(list)
-  return sec
+  const ticks = []
+  for (const u of usage) list.append(usageCard(u, Array.isArray(trend) ? trend.find((x) => x && x.provider === u.provider) : null, open, ticks, now))
+  sec.append(head, list)
+  const tick = () => ticks.forEach((f) => f())
+  tick()
+  return { node: sec, tick }
 }
 
 /** One finished item of the Done list. */
@@ -736,7 +740,7 @@ const withTimeout = (p, ms) =>
   })
 
 /** `request()` resolves with the worker's `board.read` answer; nothing else supplies data. */
-export function mount(root, request, { timeoutMs = 30000, openExternal, subscribe, fullView = false } = {}) {
+export function mount(root, request, { timeoutMs = 30000, openExternal, subscribe, fullView = false, now = Date.now, every = setInterval } = {}) {
   root.classList.add('by')
   let active = 'planned'
   let view = 'board' // board | archive | bots | workers
@@ -745,7 +749,8 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   let botPage = null // { bot, tab, filter, cache } while one bot's page is open, under any open item
   let state = { phase: 'loading' } // loading | ok | error
   const draft = {} // Design a bot form text, kept in memory between redraws
-  const usageState = { open: false }
+  const usageOpen = new Set() // providers whose usage history is showing
+  let usageTick = null
   // Which bots and projects the board and Archive show. Memory only, so it survives live updates.
   const selection = createSelection()
   const filterState = { open: false }
@@ -978,7 +983,9 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     }
     if (data.usage.length && view !== 'bots') {
       usage.dataset.view = view
-      usage.replaceChildren(usageSection(data.usage, data.usageTrend, usageState))
+      const section = usageSection(data.usage, data.usageTrend, usageOpen, now)
+      usageTick = section.tick
+      usage.replaceChildren(section.node)
       usage.hidden = false
     }
     if (view === 'bots') {
@@ -1146,5 +1153,8 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       if (view === 'workers' && !detail) workersView.load()
     })
   }
+  // Relative reset times move on while the board is open, without a redraw that would take focus.
+  every(() => usageTick?.(), 15000)?.unref?.()
+  if (typeof document.addEventListener === 'function') document.addEventListener('visibilitychange', () => usageTick?.())
   load()
 }
