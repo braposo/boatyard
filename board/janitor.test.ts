@@ -121,6 +121,12 @@ test('the instructions keep the limits and claim nothing that is not built', () 
   assert.ok(text.includes(`--ask '${QUESTION}' ${OPTIONS.map((o: string) => `--option '${o}'`).join(' ')} --recommended 1`))
 })
 
+test('the cleanup result is attached to its item, since it can be longer than a comment may be', () => {
+  const text = read(join(BUNDLED, 'janitor.md'))
+  assert.match(text, /With a `result` file: attach it, never paste it.*`orca bot item comment <id> --text '.*' --file <result>`/)
+  assert.ok(!text.includes('--text-file <result>'))
+})
+
 test('the daily report is a short message in the chat, with the full record on a closed item', () => {
   const text = read(join(BUNDLED, 'janitor.md'))
   const inOrder = (part: string, markers: string[]) => {
