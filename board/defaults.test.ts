@@ -24,7 +24,7 @@ test('publishing writes the live files; nothing is stored until you change somet
   const rules = readText(join(live, 'rules.md'))
   assert.match(rules, /Ask the owner before merging/)
   const everyBot = rules.split('## Every bot')[1].split('\n## ')[0]
-  const chatsRule = 'Give each new piece of work its own short chat with one deliverable (send it to yourself with --chat new). Hand it a short summary of what it needs instead of carrying on in a long chat. Fixes to the same deliverable stay with it.'
+  const chatsRule = 'Keep your Home Chat for questions, routing and status. Give each new piece of work its own short chat with one deliverable (send it to yourself with --chat new). Hand it a short summary of what it needs instead of carrying on in a long chat. Fixes to the same deliverable stay with it. Stay quiet when there is nothing to report.'
   const contextRule = "Context isn't a task. Do what was asked. If you're not sure something is part of it, leave it out and say so."
   const roleRule = 'Stick to your role. If part of a request belongs to another role, do your part and pass the rest back.'
   assert.ok(everyBot.includes(`\n- ${chatsRule}\n`), 'chats rule in Every bot')
