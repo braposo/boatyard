@@ -38,7 +38,7 @@ On startup, Boatyard publishes its house rules, setups, Coordinator guide (`live
 ## Workers and Needs you alerts
 
 - **Workers tab:** shows Blocked, Running, and Finished counts alongside a unified list across terminal agents, active bot work, and supervised workers. From a row you can open its **Workspace**, **Go to terminal**, preview the last 20 lines of **Output** (on click, kept in memory only), **Keep open**, **Stop** a running supervised worker (after Confirm), or **Close** a finished terminal (after Confirm).
-- **Status bar and notifications:** a `Needs you N` status bar item and desktop alerts tell you when an item newly enters Needs you or an agent moves to blocked or waiting. Updates are driven by Orca's workspace and agent-status events (throttled to at most once every 5 seconds), with no background timer polling.
+- **Status bar and notifications:** a status bar count and desktop alerts tell you when an item newly enters Needs you or an agent moves to blocked or waiting. Updates are driven by Orca's workspace and agent-status events (throttled to at most once every 5 seconds), with no background timer polling.
 
 ## Checks
 
