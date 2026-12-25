@@ -4,7 +4,7 @@ A status bar count and a desktop notification when an item starts to need you. B
 
 ## Sub-features
 
-- `count` status bar item `Needs you N`.
+- `count` status bar item showing the Needs you number (highlighted above zero, with a tooltip explaining it).
 - `open` clicking it opens the panel.
 - `notify` one notification when an item newly enters Needs you, or an agent becomes blocked or waiting.
 

@@ -116,7 +116,7 @@
     "statusBarItems": [
       {
         "id": "needs-you",
-        "text": "Needs you",
+        "text": "0",
         "icon": "bell",
         "tooltip": "Items that need you. Click to open Boatyard.",
         "command": "open"
