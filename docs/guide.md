@@ -2,7 +2,7 @@
 
 Boatyard is a control center for building products in Orca. This guide covers everything each screen does. New here? Start with the [README](../README.md).
 
-To open the wide board without **Full view**, open any `*.boatyard.json` or `*.watchbuoy.json` file in Orca, such as `samples/demo.boatyard.json`. To run Boatyard from a local checkout, use `orca plugin dev load .` in its folder. Orca asks for approval there too.
+To open the wide board without **Full view**, open any `*.boatyard.json` file in Orca, such as `samples/demo.boatyard.json`. To run Boatyard from a local checkout, use `orca plugin dev load .` in its folder. Orca asks for approval there too.
 
 The header switches between **Board**, **Bots**, **Workers**, and **Archive**.
 
@@ -36,10 +36,6 @@ On startup, Boatyard publishes its house rules, setups, Coordinator guide (`live
 
 - **Workers tab:** shows Blocked, Running, and Finished counts alongside a unified list across terminal agents, active bot work, and supervised workers. From a row you can open its **Workspace**, **Go to terminal**, preview the last 20 lines of **Output** (on click, kept in memory only), **Keep open**, **Stop** a running supervised worker (after Confirm), or **Close** a finished terminal (after Confirm).
 - **Status bar and notifications:** a `Needs you N` status bar item and desktop alerts tell you when an item newly enters Needs you or an agent moves to blocked or waiting. Updates are driven by Orca's workspace and agent-status events (throttled to at most once every 5 seconds), with no background timer polling.
-
-## Upgrading from watchbuoy
-
-Upgrading from the earlier `watchbuoy` id: Orca binds plugin approval and `storage:own` data to the plugin id, so renaming from `watchbuoy` to `boatyard` prompts for approval once and starts provider usage history (`usageHistory`) and your chosen create-request bot (`handlerBot`) fresh. Your saved defaults and own rules (`<home>/.orca/boatyard/settings.json`), user templates (`<home>/.orca/boatyard/templates/` and `<home>/.orca/watchbuoy/templates/`), and shared project notes (`<home>/.orca/boatyard/projects/`) are kept.
 
 ## Checks
 

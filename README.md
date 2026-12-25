@@ -175,7 +175,7 @@ Parts of Boatyard, such as the model picker, have been tested only on Windows so
 ## More
 
 - [How I work with Boatyard](docs/how-we-work.md), with my story, the setups and what goes on an item
-- [Guide](docs/guide.md) to every screen, upgrading from `watchbuoy`, and the checks to run before you change the code
+- [Guide](docs/guide.md) to every screen, and the checks to run before you change the code
 - [Janitor](docs/janitor.md) and its report and cleanup scripts
 - [Permissions and privacy](docs/privacy.md)
 - [Changelog](CHANGELOG.md)
