@@ -10,7 +10,7 @@ import { chmod, mkdir, readFile, readdir, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { TYPES, effective, isRoute, parseModel, pick, projectNames, readSettings, renderRules, resolveRoute } from '../bundled/pick.mjs'
+import { TYPES, effective, isRoute, parseModel, pick, projectNames, readSettings, renderRules, resolveRoute, unbacked } from '../bundled/pick.mjs'
 import { buildCreate, skillList } from './offer.mjs'
 import { resourceDirs } from './orcapath.mjs'
 import { writeWhole } from './write.mjs'
@@ -245,7 +245,7 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
   function standingOf(type, eff, models, usage, now) {
     if (!models) return { here: null, used: null }
     const found = eff.routes[type].map((e) => resolveRoute(e, models))
-    const here = found.map((c) => Boolean(c) && !usage[c.agent]?.signedOut && !eff.avoid.some((a) => a === c.agent || a === c.model || a === `${c.agent}:${c.family}`))
+    const here = found.map((c) => Boolean(c) && !usage[c.agent]?.signedOut && !unbacked(c, usage, now) && !eff.avoid.some((a) => a === c.agent || a === c.model || a === `${c.agent}:${c.family}`))
     const best = pick({ type, models, usage, eff, now })
     const used = best.ok ? found.findIndex((c, i) => here[i] && c.agent === best.agent && c.model === best.model) : -1
     return { here, used: used === -1 ? null : used }

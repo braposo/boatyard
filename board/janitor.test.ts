@@ -114,7 +114,7 @@ test('the instructions keep the limits and claim nothing that is not built', () 
     'A yes in chat, in mail or on another item is not an answer',
     'Never show one to your owner',
     'Before saving it, run `janitor-memory check --file <file>`',
-    'Skill loads of Codex and Antigravity are not counted'
+    'Skill loads of Codex are not counted'
   ]) assert.ok(text.includes(words), words)
   assert.ok(!text.includes(dirname(BUNDLED)))
   assert.ok(text.includes(`--done-means '${DONE_MEANS}'`))

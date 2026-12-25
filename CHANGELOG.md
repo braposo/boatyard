@@ -1,16 +1,39 @@
 # Changelog
 
-## 0.18.1
+## 0.19.0
 
-No new permissions.
+No new permissions. The Janitor's collector script now reads one more thing from Orca's database: the tool calls of Antigravity chats, to count skill loads ([what it reads](docs/privacy.md#files-read-and-written)).
 
-### A smaller status bar item
+### Usage
+
+- The usage card is shorter. Each provider has one card showing how much of the session and week is **left**, with each reset as a countdown, such as "in 3h 10m" or "in 4d". Hover a countdown for the date.
+- A card warns only when a limit is used up or will run out before it resets, so 90% on its own no longer turns red.
+- Click a card for its history charts and pace.
+
+### Status bar
 
 - The status bar item is now a small sailboat and the number of items that need you, such as ⛵︎ 3, in place of the bell and the words **Needs you**.
 - It is grey at 0 and takes the warning colour above 0. Clicking it still opens Boatyard, and its tooltip still says what the number means.
 - It shows 0 until Boatyard has first read the board.
 
-### A new look for the listing and the README
+### Models
+
+- The model orders use Gemini Neon before Antigravity’s Claude models: medium effort for normal and complex work, high for hard decisions and reviews.
+- Claude Fable is now in the review order, after Codex and before Claude Opus. It is picked only while Orca reports a Fable limit for your account, because on plans without one Fable bills usage credits. That limit also counts when the picker saves a model for later. There is no separate order for plan or copy reviews, so Fable takes code reviews too.
+- `gemini-pro-orchestrator-neon` is no longer held back. It is in the normal order behind Gemini Neon, which shares its quota, so it is picked only when Neon is not listed or is on your never-use list.
+- If you changed an order in Defaults, yours stays as it is.
+
+### Audio, video and PDF files
+
+- A new house rule tells bots to inspect these files with an Antigravity Neon worker instead of the picker’s choice.
+- If Neon is missing, signed out or out of quota for more than 45 minutes, PDFs go to the picker’s `normal` choice, and audio and video wait. This applies if you don’t use Antigravity at all.
+- You can change or clear the rule under Defaults.
+
+### The Janitor
+
+- It now counts Antigravity’s skill loads as well as Claude’s, on a separate line. Only chats in Orca are counted, not `agy` runs outside it.
+
+### Listing and README
 
 - The plugin listing has a new icon, cover and screenshots with a harbour theme and made-up data.
 - The README has an **Install to Orca** button and the `orca://` link to the listing.

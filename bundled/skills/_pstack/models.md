@@ -10,6 +10,7 @@ Before starting a worker or subagent, run the Boatyard model picker (the command
 | feature, refactoring, bug fix, performance, hill climb, arena runners | `complex` |
 | judgment, prose, design decisions | `hard` |
 | reviewers, judges, interrogate | `review`, with the author's provider and model |
+| inspecting audio, video or PDF files | no picker type: an Antigravity Neon worker, as the rule in `rules.md` says |
 
 A panel needs models from different providers: ask the picker once per seat and pass the providers already used with `--exclude`. With one provider, use different models and say the panel is from one provider.
 `inherit-parent` or `auto` means the parent's own model. If the picker says nothing is available, say so and give the time it prints.

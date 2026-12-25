@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createActivate } from '../worker.mjs'
 import { readBoard, readItem } from './read.mjs'
-import { DONE_DAYS, mount } from './render.js'
+import { DONE_DAYS, mount, until } from './render.js'
 
 // A minimal DOM, just enough for render.js. Synthetic data only.
 class Node_ {
@@ -78,9 +78,9 @@ test('the real worker answer renders four lanes, the Done list and usage, with n
   assert.ok(!text.includes('Synthetic title 7') && !text.includes('Synthetic title 8'))
   assert.equal(root.find((n) => n.id === 'tab-done'), null)
   assert.equal(all(root, (n) => n.attrs.role === 'tab').length, 4)
-  // Usage: one row per provider Orca reports, tied to no item.
+  // Usage: one card per provider Orca reports, tied to no item, showing what is left.
   const usage = root.find((n) => n.className === 'usage')!.textContent
-  assert.ok(usage.includes('claude') && usage.includes('Session used 36%') && usage.includes('Week used 51%') && usage.includes('codex') && usage.includes('Session used 100%') && usage.includes('Resets'))
+  assert.ok(usage.includes('claude') && usage.includes('Session  64%') && usage.includes('Week  49%') && usage.includes('codex') && usage.includes('Session  0%') && usage.includes('resets'))
   assert.ok(!usage.includes('gemini'))
   // Nothing Orca does not provide is shown.
   for (const t of ['unknown', 'Unknown', 'Tokens', 'Cost', 'Quota', 'No linked workers', 'Type', 'model model-a']) assert.ok(!text.includes(t), t)
@@ -300,7 +300,7 @@ test('usage shows a trend per provider: an estimate when the readings support it
   const rowsEl = all(root, (n) => n.className === 'usage-row')
   assert.equal(rowsEl.length, 2)
   const claude = rowsEl[0].textContent
-  assert.ok(claude.includes('At this pace it runs out around') && claude.includes('About 12% an hour'), claude)
+  assert.ok(claude.includes('Session runs out in 5h 40m, before reset') && claude.includes('About 12% an hour'), claude)
   assert.ok(claude.includes('Not enough data yet.')) // the weekly window has only an hour of readings
   const codex = rowsEl[1].textContent
   assert.ok(codex.includes('Not enough data yet.'), codex)
@@ -389,17 +389,38 @@ test('with no bots at all the board shows one next step, and it opens the Bots t
   assert.equal(switchOf(root, 'Bots').attrs['aria-pressed'], 'true')
 })
 
-test('a nearly used limit is said in words on the narrow lines, and the full blocks open on a click', async () => {
-  const usage = [{ provider: 'codex', session: { usedPercent: 0, resetsAt: null }, weekly: { usedPercent: 92, resetsAt: null } }]
+test('relative times are short: minutes, hours, then days, and "now" once passed', () => {
+  const M = 60000
+  assert.deepEqual([0, -M, 30000, 45 * M, 190 * M, 180 * M, 30 * 60 * M, 48 * 60 * M, 101 * 60 * M].map((ms) => until(ms, 0)), ['now', 'now', 'in 1m', 'in 45m', 'in 3h 10m', 'in 3h', 'in 1d 6h', 'in 2d', 'in 4d'])
+})
+
+test('the usage card warns only when used up, counts down while open, and keeps history open across refreshes', async () => {
+  const M = 60000
+  let now = Date.now()
+  const usage = [{ provider: 'codex', session: { usedPercent: 92, resetsAt: now + 190 * M }, weekly: { usedPercent: 100, resetsAt: now + 101 * 60 * M } }]
+  const answer = async () => ({ ok: true, items: [], finished: [], finishedKnown: true, usage, usageKnown: true, bots: 1, botNames: ['Alpha'], skippedBots: 0, hidden: 0, finishedHidden: 0, fetchedAt: now, workersRead: 0, workersTotal: 0 })
+  const ticks: Function[] = []
   const root = new Node_('div')
-  mount(root as any, async () => ({ ok: true, items: [], finished: [], finishedKnown: true, usage, usageKnown: true, bots: 1, botNames: ['Alpha'], skippedBots: 0, hidden: 0, finishedHidden: 0, fetchedAt: 1, workersRead: 0, workersTotal: 0 }))
+  mount(root as any, answer, { now: () => now, every: ((f: Function) => { ticks.push(f) }) as any })
   await settle()
-  const brief = root.find((n) => n.className === 'usage-brief')!.textContent
-  assert.ok(brief.includes('92%') && brief.includes('Weekly limit nearly used.') && !brief.includes('Session limit'))
-  const more = buttonWith(root, 'Show trends and reset times')
-  more.click()
-  assert.equal(more.attrs['aria-expanded'], 'true')
-  assert.equal(root.find((n) => n.className === 'usage usage-open') !== null, true)
+  const summary = () => root.find((n) => n.className === 'usage-summary')!
+  const alerts = () => all(root, (n) => n.className.startsWith('usage-alert')).map((n) => n.textContent)
+  // 92% used is not a warning by itself; 100% is.
+  assert.deepEqual(alerts(), ['✕ Week used up, back in 4d'])
+  assert.ok(summary().textContent.includes('in 3h 10m') && summary().textContent.includes('8%'))
+  assert.ok(summary().attrs['aria-label'].startsWith('codex. Session 8% left, resets in 3h 10m, '))
+  assert.ok(all(root, (n) => n.title.startsWith('Resets ')).length === 3) // two times and the warning carry the date
+  now += 11 * M
+  ticks.forEach((f) => f())
+  assert.ok(summary().textContent.includes('in 2h 59m') && summary().attrs['aria-label'].includes('in 2h 59m'))
+  const more = () => root.find((n) => n.className === 'usage-more')! as any
+  assert.equal(more().open, false)
+  more().open = true
+  for (const f of more().handlers.toggle) f()
+  refreshOf(root).click()
+  await settle()
+  assert.equal(more().open, true)
+  assert.equal(summary().id, 'usage-codex') // an event refresh finds it again to put focus back
 })
 
 test('Open chat on a question opens the chat that asked, and no chat id reaches the panel', async () => {
