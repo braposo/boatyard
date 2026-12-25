@@ -12,7 +12,7 @@ import { orcaDataDir } from './collectread.mjs'
 
 const USAGE = 'Use: --self <your bot name> [--preview], or --keep-list, or --unkeep <number>.'
 
-/** Everything it returns may be shown: no private bot, no chat text, no title. */
+/** Everything it returns may be shown: no private bot and no chat text beyond a chat's title. */
 export async function cleanFind(argv, { now = Date.now(), home = homedir(), dataDir = orcaDataDir(), exec = realExec } = {}) {
   const state = openState(home)
   if (argv[0] === '--keep-list' && argv.length === 1) return { keep: state.load().keep.map((k, i) => `${i + 1}. ${k.what}`) }

@@ -111,8 +111,8 @@ function computer() {
   }
 
   const tables: Record<string, string> = {
-    'agent-session-domain.db': 'create table agent_session_records(session_id,record_json); create table journal_rewind_checkpoints(session_id,cwd)',
-    'orchestration.db': 'create table dispatch_contexts(id,creator_orca_session_id,assignee_orca_session_id,created_at,status); create table worker_dispatches(dispatch_id,state,worktree_id,updated_at); create table worker_terminal_resources(owner_dispatch_id,retained_reason,ownership_state)',
+    'agent-session-domain.db': 'create table agent_session_records(session_id,record_json); create table journal_rewind_checkpoints(session_id,cwd); create table journal_items(session_id,kind,lifecycle_state,payload_json); create table journal_queue_cards(session_id,state)',
+    'orchestration.db': 'create table dispatch_contexts(id,creator_orca_session_id,assignee_orca_session_id,created_at,status); create table worker_dispatches(dispatch_id,state,worktree_id,updated_at); create table worker_terminal_resources(owner_dispatch_id,retained_reason,ownership_state); create table messages(to_handle,read,delivery_contract); create table open_bot_requests(from_handle); create table runs(id,coordinator_orca_session_id,coordinator_orca_session_id_generation,consumer_generation); create table remote_dispatches(run_id,status,task_settled_here); create table remote_run_links(run_id,conversation_id,state); create table remote_placements(conversation_id,state); create table tasks(run_id,status); create table decision_gates(run_id,status); create table question_threads(run_id,status); create table remote_owned_questions(run_id,ended); alter table dispatch_contexts add run_id',
     'bot-work.sqlite': 'create table bot_work(dispatch_id,bot_id)',
     'bot-items.sqlite': 'create table items(uid,number,chat_id,owner_bot_id,status,created_at,last_activity_at,snoozed_until,wait_event,title,description,done_means); create table item_events(id integer primary key autoincrement,item_uid,kind,actor,data,created_at); create table item_links(item_uid,kind,ref)'
   }
@@ -242,7 +242,7 @@ function full() {
   for (const [slug, ids] of [['mason', ['m-old', 'm-item', 'm-today', 'm-home']], ['quill', ['q1']]] as any) for (const id of ids) c.chat(id, slug)
   c.chat('m-busy', null, `demo::${busy}`)
   const dispatch = (id: string, from: string, to: string, state = 'succeeded', why: string | null = null) => {
-    c.sql('orchestration.db', 'insert into dispatch_contexts values (?,?,?,?,?)', id, from, to, '1', 'completed')
+    c.sql('orchestration.db', 'insert into dispatch_contexts(id,creator_orca_session_id,assignee_orca_session_id,created_at,status) values (?,?,?,?,?)', id, from, to, '1', 'completed')
     c.sql('orchestration.db', 'insert into worker_dispatches values (?,?,null,?)', id, state, '2027-01-10 10:00:00')
     c.sql('orchestration.db', "insert into worker_terminal_resources values (?,?,'owned')", id, why)
     c.world.workers.push({ dispatchId: id, state, terminalState: 'retained' })
@@ -252,7 +252,7 @@ function full() {
   dispatch('w-secret', 'q1', 'qw')
   dispatch('w-lost', 'nobody', 'lost')
 
-  const said = { title: 'SECRET', lastAsked: 'SECRET', lastSaid: 'SECRET', home: false, self: false, closed: false }
+  const said = { title: 'Plan the demo', lastAsked: 'SECRET', lastSaid: 'SECRET', home: false, self: false, closed: false }
   c.world.chats.Mason = [{ id: 'm-old', lastActivityAt: ago(4) }, { id: 'm-item', lastActivityAt: ago(4) }, { id: 'm-today', lastActivityAt: ago(0) }, { id: 'm-home', lastActivityAt: ago(4), home: true }].map((x) => ({ ...said, ...x }))
   c.world.chats.Quill = [{ ...said, id: 'q1', lastActivityAt: ago(4) }]
   c.item(1, 'm-item', 'b-m', 'planned', 9)
@@ -278,7 +278,7 @@ test('the finder lists only proven leftovers and nothing private; a yes acts on 
     const card = await c.find()
     const text = c.list(card)
     const [safe, eye] = text.split('## Needs your eye')
-    assert.deepEqual(whats(safe), ['Chat m-old of Mason', 'Record of gone in demo', 'Worker w-done of Mason', 'Workspace built in demo', 'Workspace done in demo', 'far on GitHub in demo', 'fresh in demo', 'squashed in demo'].sort())
+    assert.deepEqual(whats(safe), ['Chat m-old of Mason "Plan the demo"', 'Record of gone in demo', 'Worker w-done of Mason', 'Workspace built in demo', 'Workspace done in demo', 'far on GitHub in demo', 'fresh in demo', 'squashed in demo'].sort())
     assert.deepEqual(whats(eye), ['Automation a-fail of Mason', 'Item 1 of Mason', 'Pull request 7 in demo', 'Workspace env in demo', 'Workspace live in demo'])
     assert.match(eye, /Workspace env in demo: .*Can be lost: 1 ignored file \(\.env\)/)
     assert.match(eye, /1 open terminal would be stopped/)
@@ -700,7 +700,7 @@ test('it stops when private bots cannot be left out, and a bot that turns up in 
     // Between the card and the yes, the private bot starts work in this repository.
     c.chat('q1', 'quill')
     c.chat('qw', null, `demo::${c.demo}`)
-    c.sql('orchestration.db', 'insert into dispatch_contexts values (?,?,?,?,?)', 'd', 'q1', 'qw', '1', 'completed')
+    c.sql('orchestration.db', 'insert into dispatch_contexts(id,creator_orca_session_id,assignee_orca_session_id,created_at,status) values (?,?,?,?,?)', 'd', 'q1', 'qw', '1', 'completed')
     const out = await c.apply(50)
     assert.deepEqual([out.done, out.skipped, c.left().length], [0, 4, 4])
 
@@ -713,6 +713,97 @@ test('it stops when private bots cannot be left out, and a bot that turns up in 
     writeFileSync(join(c.home, '.orca', 'boatyard', 'janitor', 'cleanup.json'), '{ bad')
     await assert.rejects(c.find(), (e: any) => /damaged/.test(e.message)) // the keep list is never started afresh
     assert.deepEqual(c.acts(), [])
+  } finally {
+    c.clean()
+  }
+})
+
+test('a chat is offered once all its items are closed, or after a quiet day when it has none, and never while it is working or owed an answer', async () => {
+  const c = computer()
+  try {
+    const said = { lastAsked: 'SECRET', lastSaid: 'SECRET', home: false, self: false, closed: false }
+    const add = (id: string, title: string | null, days = 0, slug = 'mason') => (c.chat(id, slug), c.world.chats[slug === 'mason' ? 'Mason' : 'Quill'].push({ ...said, id, title, lastActivityAt: ago(days) }))
+    add('finished', 'Ship the `filter` [now]') // used today
+    c.item(1, 'finished', 'b-m', 'done', 1)
+    c.item(2, 'finished', 'b-m', 'canceled', 1)
+    add('part', 'Half done', 9)
+    c.item(3, 'part', 'b-m', 'done', 9)
+    c.item(4, 'part', 'b-m', 'waiting', 0)
+    add('quiet', 'null', 3)
+    add('leaky', 'Ask Quill about it', 3)
+    add('recent', 'No item yet')
+    add('q-done', 'SECRET', 9, 'quill')
+    c.item(5, 'q-done', 'b-q', 'done', 9)
+
+    // Each of these has every item closed, and one thing still going on.
+    const orch = (text: string, ...a: any[]) => c.sql('orchestration.db', text, ...a)
+    const chats = (text: string, ...a: any[]) => c.sql('agent-session-domain.db', text, ...a)
+    const address = (id: string) => `orca_session_id:${id}`
+    const run = (id: string) => orch('insert into runs values (?,?,1,1)', `run-${id}`, id)
+    const going: Record<string, (id: string) => void> = {
+      turn: (id) => chats("insert into journal_items values (?,'turn','running','{}')", id),
+      approval: (id) => chats("insert into journal_items values (?,'approval',null,?)", id, JSON.stringify({ body: { resolution: { state: 'pending' } } })),
+      queued: (id) => chats("insert into journal_queue_cards values (?,'queued')", id),
+      mail: (id) => orch("insert into messages values (?,0,'current_delivery')", address(id)),
+      bot: (id) => orch('insert into open_bot_requests values (?)', address(id)),
+      worker: (id) => orch("insert into dispatch_contexts(id,assignee_orca_session_id,status) values ('d9',?,'dispatched')", id),
+      coordinator: (id) => (run(id), orch("insert into tasks values (?,'blocked')", `run-${id}`)),
+      runmail: (id) => (run(id), orch("insert into messages values (?,0,'current_delivery')", `run:run-${id}`)),
+      automation: (id) => c.world.automations.push({ id: 'a-chat', enabled: true, createdAt: ago(0), bot: { botId: 'b-m', runsIn: 'chat', chat: { sessionId: id } } })
+    }
+    let n = 10
+    for (const [id, make] of Object.entries(going)) (add(id, id), c.item((n += 1), id, 'b-m', 'done', 1), make(id))
+    // What has been answered or read holds nothing back.
+    add('answered', 'Answered')
+    c.item(40, 'answered', 'b-m', 'done', 1)
+    chats("insert into journal_items values ('answered','turn','completed','{}')")
+    chats("insert into journal_items values ('answered','approval',null,?)", JSON.stringify({ body: { resolution: { state: 'resolved' } } }))
+    orch("insert into messages values (?,1,'current_delivery')", address('answered'))
+    run('answered')
+
+    const card = await c.find()
+    const text = c.list(card)
+    assert.deepEqual(whats(text), ['Chat answered of Mason "Answered"', 'Chat finished of Mason "Ship the filter now"', 'Chat leaky of Mason', 'Chat quiet of Mason'])
+    assert.match(text, /"Ship the filter now": its 2 items are closed \(\[item 1\]\(item:1\), \[item 2\]\(item:2\)\)\./)
+    assert.match(text, /Chat quiet of Mason: quiet since [\d-]+, no item\./)
+    assert.match(text, /9 chats that are working or still owed an answer\./)
+    assert.doesNotMatch(text + JSON.stringify(card), /secret|quill/i)
+
+    // An item reopened and a question sent after the card: both rows are skipped.
+    c.post(50, card)
+    c.sql('bot-items.sqlite', "update items set status = 'working' where number = 1")
+    orch('insert into open_bot_requests values (?)', address('quiet'))
+    c.answer(50, 'yes')
+    const out = await c.apply(50)
+    assert.deepEqual([out.done, out.skipped, out.failed], [2, 2, 0])
+  } finally {
+    c.clean()
+  }
+})
+
+test('a row that fails says why, in the words Orca or Git gave', async () => {
+  const c = small()
+  try {
+    for (const [id, days] of [['c1', 3], ['c2', 3]] as const) {
+      c.chat(id, 'mason')
+      c.world.chats.Mason.push({ id, lastActivityAt: ago(days), home: false, self: false, closed: false })
+    }
+    const card = await c.find()
+    c.post(50, card)
+    c.answer(50, 'yes')
+    const run = c.opts.exec
+    const refusal = JSON.stringify({ ok: true, result: { bot: 'Mason', chats: [{ chatId: 'c1', status: 'refused', reason: 'It has running workers, unread mail or an unanswered request.' }] } })
+    c.opts.exec = async (program: string, args: string[], o: any) => {
+      if (args.includes('close')) throw Object.assign(new Error('failed'), args.includes('c1') ? { status: 1, out: refusal, err: '' } : { status: 1, out: JSON.stringify({ ok: false, error: { message: 'Orca cannot close chats on this computer right now.' } }) })
+      if (args.includes('update-ref') && args.includes('refs/heads/a1')) throw Object.assign(new Error('failed'), { status: 128, out: '', err: "fatal: cannot lock ref 'refs/heads/a1'\n" })
+      return run(program, args, o)
+    }
+    const out = await c.apply(50)
+    assert.equal(out.failed, 3)
+    const result = readFileSync(out.result, 'utf8')
+    assert.match(result, /Chat c1 of Mason: it was left as it is: It has running workers, unread mail or an unanswered request\n/)
+    assert.match(result, /Chat c2 of Mason: it was left as it is: Orca cannot close chats on this computer right now\n/)
+    assert.match(result, /a1` in demo: it was left as it is: fatal: cannot lock ref 'refs\/heads\/a1'$/)
   } finally {
     c.clean()
   }

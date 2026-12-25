@@ -14,6 +14,7 @@ import { DAY_MS, PRIVATE, UNKNOWN, localMidnight, openItems, stop, stuckItems } 
 import { begin, plain, readItems, readPlaces, result, slashes, slugOfPath, withDbs } from './collectread.mjs'
 import { mentions } from './digest.mjs'
 import { tidy } from './cleanup.mjs'
+import { busyChats, chatItems } from './cleanchats.mjs'
 import { launcherPath } from './orcapath.mjs'
 
 const PR_LIMIT = 1000
@@ -33,7 +34,7 @@ export function exec(program, args, { timeout = 60000 } = {}) {
   const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GH_PROMPT_DISABLED: '1', GIT_NO_REPLACE_OBJECTS: '1' }
   for (const k of ['ELECTRON_RUN_AS_NODE', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_NAMESPACE', 'GH_REPO', 'GH_HOST']) delete env[k]
   // From the home folder, so a program in a repository is never picked up in place of the real one.
-  return new Promise((done, fail) => execFile(file, args, { shell: false, cwd: homedir(), windowsHide: true, timeout, maxBuffer: 32 * 1024 * 1024, encoding: 'utf8', env }, (e, out) => (e ? fail(Object.assign(new Error('failed'), { status: e.code })) : done(out))))
+  return new Promise((done, fail) => execFile(file, args, { shell: false, cwd: homedir(), windowsHide: true, timeout, maxBuffer: 32 * 1024 * 1024, encoding: 'utf8', env }, (e, out, err) => (e ? fail(Object.assign(new Error('failed'), { status: e.code, out, err })) : done(out))))
 }
 
 const gitIn = (ctx, dir, ...args) => ctx.exec('git', ['-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false', '-C', dir, ...args])
@@ -229,6 +230,14 @@ async function isBareRecord(ctx, repo, path) {
   return Boolean(dir) && (await isOnlyRecord(ctx, repo.path, dir)) && ok(ctx.exec('git', [`--git-dir=${dir}`, 'diff-index', '--cached', '--quiet', 'HEAD']))
 }
 
+const MAX_LINKS = 3
+/** Why a finished chat is listed, with links to the items the owner can open to check it. */
+function itemsClosed(numbers) {
+  const links = numbers.slice(0, MAX_LINKS).map((n) => `[item ${n}](item:${n})`).join(', ')
+  const more = numbers.length > MAX_LINKS ? ` and ${numbers.length - MAX_LINKS} more` : ''
+  return `${numbers.length === 1 ? 'its item is' : `its ${numbers.length} items are`} closed (${links}${more})`
+}
+
 // ---- one finder per kind ----
 // Each takes the context and, for a second look, the row it is about. It returns the rows that are
 // leftovers now. `print` holds everything the owner's yes relied on: if it differs later, the row is
@@ -237,17 +246,28 @@ const repoOf = (ctx, row) => (row ? ctx.clear.filter((r) => r.id === row.target.
 
 const finders = {
   async chat(ctx, row) {
-    const busy = new Set(await withDbs(ctx.dataDir, ['bot-items.sqlite'], (db) => db.all("select distinct chat_id c from items where status not in ('done','canceled') and chat_id is not null").map((r) => plain(r.c))))
+    const items = await chatItems(ctx)
+    const busy = await busyChats(ctx)
     const names = ctx.listed.map((b) => b.name.toLowerCase())
     const out = []
     for (const b of ctx.listed.filter((x) => ctx.kept.has(x.id) && (!row || row.target.bot === x.name))) {
       if (names.filter((n) => n === b.name.toLowerCase()).length > 1) continue // the command takes a name
       const { chats } = await orca(ctx, 'bot', 'chats', '--bot', b.name)
       for (const c of chats) {
-        // Orca prints chat text here. Only the id and the time are kept.
+        // Orca prints chat text here. Only the id, the time and the title are kept.
         const id = plain(String(c.id).replace(/^chat:/, ''))
-        if (c.closed !== false || c.home !== false || c.self !== false || !ID.test(String(c.id)) || !(c.lastActivityAt < ctx.midnight) || busy.has(id) || ctx.places.get(id) !== b.id) continue
-        out.push({ kind: 'chat', key: `chat:${id}`, where: tidy(b.name), what: `Chat ${id.slice(0, 8)} of ${tidy(b.name)}`, why: `quiet since ${day(c.lastActivityAt)}, no open item`, safe: true, print: [c.lastActivityAt], target: { id: String(c.id), bot: b.name } })
+        if (c.closed !== false || c.home !== false || c.self !== false || !ID.test(String(c.id)) || ctx.places.get(id) !== b.id) continue
+        const { open = 0, closed = [] } = items.get(id) ?? {}
+        // A chat whose items are all closed is finished, however lately it was used. One that never had
+        // an item has nothing to say so, and waits until it has been quiet since yesterday.
+        if (open || (!closed.length && !(c.lastActivityAt < ctx.midnight))) continue
+        if (busy.has(id)) {
+          if (!row) ctx.count('chats that are working or still owed an answer')
+          continue
+        }
+        // A title that names a private bot is left off; the row stays.
+        const title = typeof c.title === 'string' && c.title !== 'null' && !mentions(c.title, ctx.privateWords) ? tidy(c.title).slice(0, 60).trim() : ''
+        out.push({ kind: 'chat', key: `chat:${id}`, where: tidy(b.name), what: `Chat ${id.slice(0, 8)} of ${tidy(b.name)}${title ? ` "${title}"` : ''}`, why: closed.length ? itemsClosed(closed) : `quiet since ${day(c.lastActivityAt)}, no item`, safe: true, print: [c.lastActivityAt, ...closed], target: { id: String(c.id), bot: b.name } })
       }
     }
     return out

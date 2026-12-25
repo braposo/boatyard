@@ -55,7 +55,8 @@ function section(rows, whole) {
     out.push('', `**${k.title}.** Yes ${k.does}. Can be lost: ${k.lose}. Can be undone: ${k.undo}.`, '')
     for (const where of [...new Set(mine.map((r) => r.where))]) {
       const group = mine.filter((r) => r.where === where)
-      if (whole || group.length <= LONG) out.push(...group.map(rowLine))
+      // Each chat stays named on the card itself, so the owner can check it.
+      if (whole || kind === 'chat' || group.length <= LONG) out.push(...group.map(rowLine))
       else out.push(`- ${group[0].n} to ${group.at(-1).n}: ${group.length} in ${where}. Each one is in the attached list.${waited({ days: Math.max(...group.map((r) => r.days)) })}`)
     }
   }

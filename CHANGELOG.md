@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The Janitor's cleanup card now offers every bot chat whose items are all closed, even one used today, with links to those items. A chat that never had an item still waits until it has been quiet since yesterday. Chats that are working or still owed an answer are left off, and each row shows the chat's title (Orca has no link to a chat).
+- A cleanup row that fails now says why. Orca leaves some chats open, such as one still waiting for another bot to answer, and the result used to drop its reason.
 - The Janitor's daily report is now a short message in its chat: a health verdict, the decisions waiting for you and a table of bots with their tokens. The full record is kept on a closed item that the message links to, so the report no longer goes to Needs you. Decisions still do.
 
 ## 0.17.0
