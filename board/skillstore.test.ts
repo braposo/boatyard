@@ -14,7 +14,7 @@ const skill = (dir: string, name: string, desc = 'A made-up skill.') => {
   writeFileSync(join(dir, name, 'extra.txt'), 'x')
 }
 function fixture() {
-  const home = mkdtempSync(join(tmpdir(), 'wb-'))
+  const home = mkdtempSync(join(tmpdir(), 'boatyard-'))
   const examples = join(home, 'examples')
   mkdirSync(examples)
   const bots = join(home, '.orca', 'bots')
@@ -188,20 +188,6 @@ test('the request text carries one exact create command for the chosen bot and s
   f.done()
 })
 
-test('a template saved under the old name is still listed and its skill can be added, and is left where it is', async () => {
-  const f = fixture()
-  const dir = join(f.home, '.orca', 'watchbuoy', 'templates', 'kept-one')
-  mkdirSync(join(dir, 'skills', 'kept-skill'), { recursive: true })
-  writeFileSync(join(dir, 'template.json'), JSON.stringify({ name: 'Kept one', purpose: 'Saved before the rename.', skills: ['kept-skill'] }))
-  writeFileSync(join(dir, 'skills', 'kept-skill', 'SKILL.md'), '---\nname: kept-skill\ndescription: Invented.\n---\n')
-  const all: any = await f.store.readAll()
-  const found = all.templates.find((x: any) => x.name === 'Kept one')
-  assert.equal(found.source, 'mine')
-  assert.ok((await f.store.resolveSource(found.skills.find((s: any) => s.name === 'kept-skill').id)).dir.endsWith('kept-skill'))
-  assert.ok(readFileSync(join(dir, 'template.json'), 'utf8').includes('Kept one'))
-  f.done()
-})
-
 test('save writes only a new template.json in the local templates folder and never overwrites', async () => {
   const f = fixture()
   const form = { name: 'My Helper', purpose: 'Does an invented job.', template: '', watches: '', does: '', reports: '' }
@@ -264,7 +250,7 @@ test('handler bot: defaults to the only bot, otherwise must be chosen, and is re
 })
 
 test('Bug Fixer, Verifier and Gardener ship with their bundled skills, the default rules and proof where they write code', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'wb-'))
+  const home = mkdtempSync(join(tmpdir(), 'boatyard-'))
   // A bot with a skill of the same name must not replace the bundled one.
   skill(join(home, '.orca', 'bots', 'alpha', 'skills'), 'principle-prove-it-works')
   writeFileSync(join(home, '.orca', 'bots', 'alpha', 'bot.json'), JSON.stringify({ id: 'id-a' }))

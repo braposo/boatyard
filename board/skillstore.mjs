@@ -89,8 +89,6 @@ export function createStore({ home = homedir(), examples = EXAMPLES, bundled = B
   const readPacks = packs ?? (async () => (await json('defaults.json')).packs ?? {})
   const botsRoot = join(home, '.orca', 'bots')
   const templatesRoot = join(home, '.orca', 'boatyard', 'templates')
-  // Where templates were saved while the plugin was called Watchbuoy: still read, never written or moved.
-  const oldTemplatesRoot = join(home, '.orca', 'watchbuoy', 'templates')
   const userRoots = { 'user-claude': join(home, '.claude', 'skills'), 'user-agents': join(home, '.agents', 'skills') }
 
   async function subdirs(dir, { follow = false } = {}) {
@@ -219,8 +217,7 @@ export function createStore({ home = homedir(), examples = EXAMPLES, bundled = B
 
   async function readTemplates(library, all_ = {}) {
     const mine = await readTemplateFolder(templatesRoot, 'mine')
-    const old = (await readTemplateFolder(oldTemplatesRoot, 'old')).filter((o) => !mine.some((m) => m.folder === o.folder))
-    const all = [...(await readTemplateFolder(examples, 'example')), ...mine, ...old]
+    const all = [...(await readTemplateFolder(examples, 'example')), ...mine]
     const out = []
     for (const t of all) {
       const bundled = await subdirs(join(t.root, 'skills'))
@@ -243,8 +240,7 @@ export function createStore({ home = homedir(), examples = EXAMPLES, bundled = B
         skills.push({ name: n, id, description, label: label || 'Not found on this computer' })
       }
       const { root, skillNames, ...pub } = t
-      // A template saved under the old name is still one of yours.
-      out.push({ ...pub, source: t.source === 'old' ? 'mine' : t.source, skills })
+      out.push({ ...pub, skills })
     }
     return out
   }
@@ -254,7 +250,6 @@ export function createStore({ home = homedir(), examples = EXAMPLES, bundled = B
     if (!isName(folder)) return null
     if (source === 'example') return join(examples, folder)
     if (source === 'mine') return join(templatesRoot, folder)
-    if (source === 'old') return join(oldTemplatesRoot, folder)
     return null
   }
 
@@ -282,7 +277,7 @@ export function createStore({ home = homedir(), examples = EXAMPLES, bundled = B
     } else throw refuse('bad_source', 'That skill could not be found.')
     if (!isName(name)) throw refuse('bad_name', 'That skill name is not allowed.')
     // A linked skill may point anywhere inside the user skill folders or another bot's skills; nothing else.
-    for (const r of [...Object.values(userRoots), bundled, examples, templatesRoot, oldTemplatesRoot]) allowed.push(await real(r))
+    for (const r of [...Object.values(userRoots), bundled, examples, templatesRoot]) allowed.push(await real(r))
     for (const b of await subdirs(botsRoot)) allowed.push(await real(join(botsRoot, b, 'skills')))
     const rp = await real(dir)
     if (!rp || !allowed.some((a) => a && inside(rp, a))) throw refuse('outside', 'That skill is outside the folders Boatyard may read.')

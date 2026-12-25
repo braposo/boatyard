@@ -5,7 +5,7 @@ description: "Prove a Boatyard feature on the real running Orca plugin: open the
 
 # Verify Boatyard
 
-Boatyard was called Watchbuoy and now uses the plugin id `boatyard`, so every `orca plugin` command names `local.boatyard`.
+The plugin id is `boatyard`, so every `orca plugin` command names `local.boatyard`.
 
 Boatyard is an Orca plugin with an HTML sidebar panel, a wide board editor and a worker. It reads real bots, items, workers and terminals, and some buttons change them. Read **Safety** before you click anything.
 
