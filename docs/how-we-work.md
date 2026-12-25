@@ -1,24 +1,65 @@
-# Why Boatyard works this way
+# How I work with Boatyard
 
-The longer version of [Why we built it](../README.md#why-we-built-it): what changes when bots run the development, what goes on an item, and why each setup exists.
+The longer version of [Why I built it](../README.md#why-i-built-it).
 
-## From workspaces to bots
+## My story
 
-Orca gives each change its own workspace, with its own copy of the code and its own agents. When you work in workspaces yourself, you are the one who holds everything together. You start the agent, read its terminal, decide what comes next and remember which workspace had the question.
+I'm an engineer, and I'm reinventing the way I work with AI.
 
-We moved that job to bots. You tell a bot what you want. The bot starts workers in workspaces, follows them and comes back when it needs a decision or has a result. Workspaces are still where the code is written, and you can open one from the board at any time.
+I used to work on workspaces directly. Now I handle development through bots. I tell a bot what I want, it runs the workers, and it comes back when it needs a decision or has a result. The code is still written in workspaces, and I can open one from the board at any time.
 
-Three ideas follow from that:
+AI development can be really confusing and frustrating if it doesn't have a good structure. Even for engineers it can be really challenging, and most people are still trying to figure out how to work with it. Boatyard puts that structure in place. This is my way of making building more accessible to anyone.
 
-- **You keep the decisions that matter.** The house rules tell bots to ask before they merge, deploy, send anything outside, spend money or add access. They also tell bots to settle small things that are easy to undo without asking.
-- **Work is done when someone has seen it run.** The rules ask for coding work to be proven in the real app, with a note of what was not checked. We want that to work before we run more agents at once, so the rules say one worker by default and three at most.
-- **A bot is a role, not a project.** An Engineering Lead or a Verifier works across all your projects. What bots learn about a project goes in shared notes, so another bot can pick it up.
+## Why Orca
 
-House rules are instructions that bots read. Boatyard does not enforce them, and a bot follows them only if its creation card tells it to, as the cards Boatyard and Shipwright write do.
+I use Orca because it lets me use multiple agents and providers. I want to manage them with minimal token usage, on cheaper subscription plans.
+
+Boatyard has a few parts for that:
+
+- **A model picker.** Before a bot starts a worker, it runs the picker with the type of work: small, normal, complex, a hard decision or a review. Each type has its own order of models. For small work, the lighter models come first. You can change every order.
+- **Limits.** The picker skips a provider that is at its limit, unless the limit resets within 45 minutes. If you are using a weekly limit faster than the week is passing, it tries the other providers first. It tells bots never to use paid overage.
+- **Pacing on the board.** Each provider has a meter, and Boatyard says if your recent pace will run out before the reset.
+- **Fewer workers.** The house rules say one worker by default and three at most.
+
+Usage figures come from Orca. When there is no current figure, the picker chooses on fit and says so.
+
+## The structure
+
+The focus is on performance and shipping consistently. These are the parts:
+
+- **House rules.** Every bot made with Boatyard is told to read them. Bots ask before they merge, deploy, send anything outside, spend money or add access. They settle small things that are easy to undo without asking.
+- **Proof.** The rules say coding work is done only once it is proven in the real app, with a note of what was not checked. On the board, a done item with no worker report is marked No proof.
+- **Items.** Work and decisions are tracked in one place. [What goes on an item](#what-goes-on-an-item) has the details.
+- **Shared notes.** What bots learn about a project goes in notes that your other bots read too. A bot's own memory holds only how it does its job.
+- **Roles.** A bot has a role, such as Engineering Lead or Verifier, and works across projects.
+
+House rules are instructions. Boatyard does not enforce them, so a bot can still get one wrong.
+
+## What I brought from pstack
+
+Many of the skills in Boatyard come from [pstack](https://github.com/posaune0423/pstack-orca) by Lauren Tan (poteto), packaged for Orca by Asuma Yamada. They hold working principles, such as "prove it works" and "fix root causes", and ways to plan, build and review code. The idea for Shipwright comes from Lauren too.
+
+I'm adding my own flavour on top:
+
+- The skills use Boatyard's model picker instead of fixed models.
+- They follow the house rules. Where a skill let an agent merge, deploy or spend on its own, it now waits for your yes.
+- New bots get a small set of skills for their role, and you can change the sets.
+- I added skills for the house rules, the model picker and keeping memory tidy.
+
+The full list of changes is in [INSTALL.md](../bundled/skills/_pstack/INSTALL.md).
+
+## A system that keeps improving
+
+I want a system that is reliable, keeps improving and adapts to its owner. That is the goal, and I'm still building it. This is what works towards it today:
+
+- **The Janitor** reports on how your bots are doing, including slower replies, token use and corrections you keep having to make. It suggests up to three changes a day and changes nothing without your yes. It measures tokens for Claude only. You ask it for the report, because nothing schedules it yet. [More about the Janitor](janitor.md)
+- **Memory sync.** The rules tell a bot to tidy its memory and the project notes when they get long, or after 7 days. It keeps a copy of what it takes out, and asks before it changes one of your decisions.
+- **Reflect.** When you ask, a bot looks back at a chat, proposes changes to its own skills and waits for your yes.
+- **Your own defaults.** You can change the rules, model order, skill sets and team chart, and add rules of your own. Boatyard saves only what you changed, so an update doesn't overwrite it.
 
 ## What goes on an item
 
-An item is Orca's record of one piece of work. It has a status, a description, what counts as done, links and a history. We use items as the main place where bots and you communicate, because an item says where the work stands without the whole chat, and your other bots can read it.
+An item is Orca's record of one piece of work. It has a status, a description, what counts as done, links and a history. I use items as the main channel between bots and me.
 
 | What | Where it goes |
 | --- | --- |
@@ -26,7 +67,7 @@ An item is Orca's record of one piece of work. It has a status, a description, w
 | A decision for you | The item, as a question with choices. It moves to Needs you. Your answer goes back to the bot and the item returns to In progress. |
 | Workers, pull requests, files | Linked to the item. |
 | What a worker says it finished | On the item's page in Boatyard, under Proof. |
-| Handing work to another bot, or asking it something | A direct message between the bots. Boatyard does not show these. The bot that takes the work tracks it on an item of its own. |
+| Handing work to another bot, or asking it something | A direct message between the bots. Boatyard does not show these. |
 | The conversation about the work | The bot's chat. |
 | Facts and decisions that last | The project's shared notes, in `~/.orca/boatyard/projects/`. |
 | Code | Git. |
@@ -39,37 +80,36 @@ An item is Orca's record of one piece of work. It has a status, a description, w
 | Questions on items, and where you answer them | A Needs you count in the status bar and a desktop alert |
 | Messages between bots | House rules that say what belongs on an item |
 | Workers, terminals and workspaces | One list of what is running, and a No proof mark on finished items with no worker report |
-| The card you accept to create a bot | Shipwright, role templates, setups, skill packs and a model picker |
+| Usage figures for each provider | Pacing on the board, and a model picker that reads the limits |
+| The card you accept to create a bot | Shipwright, role templates, setups and skill packs |
 
 ## The setups
 
-Shipwright offers these in its first reply. You choose, and each bot still gets its own card for you to accept.
+The right team depends on what you want to do, so Shipwright comes first and offers these in its first reply. Each bot gets its own card for you to accept.
 
 ### Just Shipwright
 
 You have one bot, and it designs the others when you ask. Before it offers a bot, it checks whether a skill, an automation or a bot you already have is enough.
 
-This setup exists for people who don't need a software team, or who want to add one bot and see how it goes.
-
 ### Software factory
 
-A team for writing code, with one job per bot. Four bots are preselected.
+A team for writing code, with one role per bot. I kept the starter set small, with four bots.
 
-| Bot | What it does | Why it is separate |
+| Bot | What it does | What it leaves to others |
 | --- | --- | --- |
-| **Coordinator** | Sends each request to the right bot, says what each bot is doing and brings you their questions. It never does the work. | You have one bot to talk to. The rules, the team chart and the project notes are kept outside it, so you can replace it or have several, for example one for each group of projects. |
-| **Engineering Lead** | Plans code work, runs the workers and brings the result back ready to review. | One bot answers for a change, however many workers it took. |
-| **Verifier** | Tries finished work in the real app and saves the proof. It changes no code. | The bot that checks the work is not the one that ran it. |
-| **Janitor** | Reports on how the bots are doing and suggests up to three changes a day. It changes nothing without your yes. | It looks at the whole team, so it sits beside it. [More about the Janitor](janitor.md) |
+| **Coordinator** | It is the bot you talk to. It sends each request to the right bot, says what each bot is doing and brings you their questions. | It never does the work. The rules, the team chart and the project notes are kept outside it, so you can replace it or have several. |
+| **Engineering Lead** | Plans code work, runs the workers and brings the result back ready to review. | It sends finished work to be checked, and merges or deploys only with your yes. |
+| **Verifier** | Tries finished work in the real app and saves the proof. | It changes no code. |
+| **Janitor** | Reports on how the bots are doing and suggests changes. | It sits beside the team and changes nothing without your yes. |
 
 You can add two more at any time:
 
-| Bot | What it does | When to add it |
-| --- | --- | --- |
-| **Bug Fixer** | Takes one bug, reproduces it, fixes the cause and proves the fix. | When bugs keep interrupting the larger work. |
-| **Gardener** | Does small upkeep, such as stale docs, dead code and failing checks. It starts only when you ask. | When small jobs keep being put off. |
+| Bot | What it does |
+| --- | --- |
+| **Bug Fixer** | Takes one bug, reproduces it, fixes the cause and proves the fix. |
+| **Gardener** | Does small upkeep, such as stale docs, dead code and failing checks. It starts only when you ask. |
 
-The starter set is small on purpose, because each bot is one more to follow. While a role has no bot, Engineering Lead covers it with a worker.
+While a role has no bot, Engineering Lead covers it with a worker.
 
 ### How a request moves
 

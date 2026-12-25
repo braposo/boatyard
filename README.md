@@ -2,7 +2,7 @@
 
 **See what every Orca bot is working on, and which one needs you.**
 
-Boatyard is an open source plugin for Orca. It puts the work of all your bots on one board, so you don't have to open each chat to find the one that is stuck. You get a desktop alert when an item starts to need you.
+Boatyard is an open source plugin for Orca. It puts the work of all your bots on one board, so you don't have to open each chat to find the one that is stuck. You get a desktop alert when an item starts to need you. [Install it](#quick-start) in three steps.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/board-phone-dark.gif">
@@ -12,6 +12,24 @@ Boatyard is an open source plugin for Orca. It puts the work of all your bots on
 </picture>
 
 <sub>The screens on this page are the real Boatyard screens, cropped, with made-up data.</sub>
+
+## Why I built it
+
+I'm an engineer, and I'm reinventing the way I work with AI. I used to work on workspaces directly. Now I handle development through bots, with Boatyard.
+
+I use Orca because it lets me use multiple agents and providers. I want to manage them with minimal token usage, on cheaper subscription plans. So before a bot starts a worker, Boatyard's model picker looks at the type of work and at what is left of your limits.
+
+AI development can be really confusing and frustrating if it doesn't have a good structure. Even for engineers it can be really challenging, and most people are still trying to figure out how to work with it.
+
+Boatyard puts that structure in place, with a focus on performance and shipping consistently:
+
+- **House rules** tell your bots to ask you before they merge, deploy or spend money.
+- **Proof** comes before done. The rules ask for code to be proven in the real app, and the board marks finished items that have no worker report.
+- **Shared notes** keep what bots learn about a project where your other bots can read it.
+
+Many of the skills come from pstack by Lauren Tan (poteto), and I'm adding my own flavour. I want a system that is reliable, keeps improving and adapts to its owner. Today the [Janitor](docs/janitor.md) suggests changes and waits for your yes, bots tidy their own memory, and you can change the rules to fit you.
+
+This is my way of making building more accessible to anyone. [Read the longer version](docs/how-we-work.md).
 
 ## Quick start
 
@@ -27,17 +45,9 @@ You need Orca 1.4.291 or newer.
 2. Open **Boatyard** in Orca's right sidebar. Press **Full view** to see all five lanes side by side.
 3. No bots yet? Press **Get Shipwright** on the board. Shipwright is a bot that designs your other bots. If you already have bots, you can set it up from the **Bots** tab.
 
-## Why we built it
-
-We used to work in workspaces directly. You open one for a change, start an agent, read its terminal and decide what comes next. With several changes at once, you spend your time looking for the chat that has stopped.
-
-Now we develop through bots. You tell a bot what you want. It runs the workers and comes back when it needs a decision or has a result. The workspaces are still there, and you can open one at any time.
-
-Your part is to say what you want, answer questions and judge the result. Boatyard is the screen for that part. Its house rules tell bots to ask you before they merge, deploy or spend money, and to settle small things themselves.
-
 ## How bots and you stay in step
 
-Bots track their work as **items**, and we use items as the main channel between bots and you. A chat belongs to one bot, and the answer you need can be far up in it. An item says where the work stands now, and your other bots can read it.
+Bots track their work as **items**, and I use items as the main channel between bots and me. An item says where the work stands, and your other bots can read it.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/items-phone-dark.png">
@@ -53,7 +63,7 @@ Orca provides the bots, the items and the messages. Boatyard adds the board acro
 
 ## Which team should I start with?
 
-Shipwright offers two setups. You accept each bot on its own card, so nothing is created without your yes.
+The right team depends on what you want to do, so Shipwright offers two setups. You accept each bot on its own card, so nothing is created without your yes.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/setups-phone-dark.png">
@@ -62,10 +72,10 @@ Shipwright offers two setups. You accept each bot on its own card, so nothing is
   <img src="docs/images/setups-light.png" alt="Two org charts. Just Shipwright: you ask Shipwright, which designs your own bots. Software factory: you talk to Coordinator, which passes requests to Engineering Lead. Below it are Verifier, in the starter set, and Bug Fixer and Gardener, to add when you need them. Janitor and Shipwright sit beside the team.">
 </picture>
 
-- **Just Shipwright** is for when you don't need a team yet. You add one bot at a time, and Shipwright first checks whether a skill or a bot you already have is enough.
-- **Software factory** is for writing code. You talk to one bot, one bot answers for each change, and a different bot checks the work in the real app. It starts with four bots, and you can add two more later.
+- **Just Shipwright.** You add one bot at a time. Shipwright first checks whether a skill or a bot you already have is enough.
+- **Software factory.** A team for writing code. You talk to Coordinator, Engineering Lead runs the work, and Verifier checks it in the real app. It starts with four bots, and you can add two more later.
 
-You can change the chart to fit how you work. [Why Boatyard works this way](docs/how-we-work.md) explains each role and follows a request from start to finish.
+You can change the chart to fit how you work. [How I work with Boatyard](docs/how-we-work.md) explains each role and follows a request from start to finish.
 
 ## What needs me?
 
@@ -141,7 +151,7 @@ Parts of Boatyard, such as the model picker, have been tested only on Windows so
 
 ## More
 
-- [Why Boatyard works this way](docs/how-we-work.md), with the setups and what goes on an item
+- [How I work with Boatyard](docs/how-we-work.md), with my story, the setups and what goes on an item
 - [Guide](docs/guide.md) to every screen, upgrading from `watchbuoy`, and the checks to run before you change the code
 - [Janitor](docs/janitor.md) and its report and cleanup scripts
 - [Permissions and privacy](docs/privacy.md)
