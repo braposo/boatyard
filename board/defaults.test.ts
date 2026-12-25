@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { mockHost, mountWorker } from 'orca/testing'
 import { createActivate } from '../worker.mjs'
-import { BUNDLED, createDefaults } from './defaults.mjs'
+import { BUNDLED, RULE_MAX, createDefaults } from './defaults.mjs'
 import { createStore } from './skillstore.mjs'
 import { buildCreate, PROOF_LINE, RULES_LINE } from './offer.mjs'
 
@@ -109,6 +109,32 @@ test('customised rules from an earlier version survive adding the two new defaul
   assert.ok(rules.includes('- Stick to your role. If part of a request belongs to another role, do your part and pass the rest back.'))
   rmSync(home, { recursive: true, force: true })
   rmSync(shipped, { recursive: true, force: true })
+})
+
+test('every bundled rule fits RULE_MAX and the chats default can be saved as shown, edited, turned off and reset', async () => {
+  const shipped = JSON.parse(readText(join(BUNDLED, 'defaults.json')))
+  for (const r of shipped.rules) {
+    assert.ok(r.text.length <= RULE_MAX, `${r.id} (${r.text.length}) exceeds RULE_MAX (${RULE_MAX})`)
+    assert.ok(!/[\u0000-\u001f]/.test(r.text), `${r.id} has control characters`)
+  }
+  const home = temp()
+  const d = createDefaults({ home })
+  await d.publish()
+  const chats = shipped.rules.find((r: any) => r.id === 'chats').text
+  await (await d.plan({ key: 'waitMinutes', value: 15 })).exec()
+  assert.equal(await (await d.plan({ key: 'rule', id: 'chats', value: chats })).exec(), 'Saved.')
+  assert.deepEqual(JSON.parse(readText(d.paths.settingsFile)), { waitMinutes: 15 })
+  const edited = `${chats} Plus one note.`
+  assert.ok(edited.length > 300 && edited.length <= RULE_MAX)
+  await (await d.plan({ key: 'rule', id: 'chats', value: edited })).exec()
+  assert.ok(readText(join(d.paths.live, 'rules.md')).includes(edited))
+  await (await d.plan({ key: 'rule', id: 'chats', value: '' })).exec()
+  assert.equal((await d.view()).rules.find((r: any) => r.id === 'chats').text, '')
+  assert.equal(await (await d.plan({ key: 'rule', id: 'chats', value: null })).exec(), 'Put back to the default.')
+  assert.equal((await d.view()).rules.find((r: any) => r.id === 'chats').text, chats)
+  assert.ok(readText(join(d.paths.live, 'rules.md')).includes(chats))
+  await assert.rejects(d.plan({ key: 'rule', id: 'chats', value: 'x'.repeat(RULE_MAX + 1) }), (e: any) => typeof e.userMessage === 'string')
+  rmSync(home, { recursive: true, force: true })
 })
 
 test('bad settings are refused and private bots must be real ones', async () => {

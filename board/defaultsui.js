@@ -185,7 +185,7 @@ export function defaultsPanel({ request }) {
         editor: (form) => {
           const t = el('textarea', 'field-input')
           t.rows = 4
-          t.maxLength = 300
+          t.maxLength = 400
           t.value = r.text
           t.setAttribute('aria-label', `${label}: the rule. Leave it empty to turn it off.`)
           refs.set(`first-${id}`, t)

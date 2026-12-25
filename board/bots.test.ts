@@ -342,22 +342,61 @@ test('the Defaults screen shows both new house rules for every bot', async () =>
     throw new Error('unused')
   }
   const worker = await mountWorker({ default: createActivate({ home, defaults, run, read: async () => { throw new Error('unused') } }) }, { host })
-  let done!: () => void
-  const loaded = new Promise<void>((r) => (done = r))
+  const waiters = new Map<string, { promise: Promise<void>; resolve: () => void }>()
+  const arm = (name: string) => {
+    let resolve!: () => void
+    const promise = new Promise<void>((r) => (resolve = r))
+    waiters.set(name, { promise, resolve })
+    return promise
+  }
+  let waitRead = arm('defaults.read')
   const root = defaultsPanel({
     request: async (n: string, i: any) => {
       const out = await worker.request(n, i)
-      setTimeout(done, 0)
+      const w = waiters.get(n)
+      if (w) {
+        arm(n)
+        setTimeout(w.resolve, 0)
+      }
       return out
     }
   }) as any as N
-  await loaded
+  await waitRead
   const heads = root.all((n) => n.className === 'default-name').map((n) => n.textContent)
   assert.ok(heads.includes("Context isn't a task"), `got heads: ${heads.join(', ')} (${root.textContent})`)
   assert.ok(heads.includes('Stick to your role'), `got heads: ${heads.join(', ')}`)
   const vals = root.all((n) => n.className === 'default-value').map((n) => n.textContent)
   assert.ok(vals.includes("Context isn't a task. Do what was asked. If you're not sure something is part of it, leave it out and say so."))
   assert.ok(vals.includes('Stick to your role. If part of a request belongs to another role, do your part and pass the rest back.'))
+  const chatsRule = 'Keep your Home Chat for questions, routing and status. Give each new piece of work its own short chat with one deliverable (send it to yourself with --chat new). Hand it a short summary of what it needs instead of carrying on in a long chat. Fixes to the same deliverable stay with it. Stay quiet when there is nothing to report.'
+  assert.ok(vals.includes(chatsRule))
+  root.find((n) => n.tag === 'button' && n.attrs['aria-label'] === 'Edit Short, quiet chats')!.fire('click')
+  const field = root.find((n) => n.tag === 'textarea' && n.attrs['aria-label']?.startsWith('Short, quiet chats:'))!
+  assert.equal((field as any).maxLength, 400)
+  assert.equal(field.value, chatsRule)
+  let waitPlan = arm('action.plan')
+  btn(root, 'Save').fire('click')
+  await waitPlan
+  waitRead = arm('defaults.read')
+  btn(root, 'Confirm').fire('click')
+  await waitRead
+  root.find((n) => n.tag === 'button' && n.attrs['aria-label'] === 'Edit Short, quiet chats')!.fire('click')
+  const field2 = root.find((n) => n.tag === 'textarea' && n.attrs['aria-label']?.startsWith('Short, quiet chats:'))!
+  field2.value = `${chatsRule} Extra.`
+  waitPlan = arm('action.plan')
+  btn(root, 'Save').fire('click')
+  await waitPlan
+  waitRead = arm('defaults.read')
+  btn(root, 'Confirm').fire('click')
+  await waitRead
+  assert.ok(root.all((n) => n.className === 'default-value').some((n) => n.textContent === `${chatsRule} Extra.`))
+  waitPlan = arm('action.plan')
+  root.find((n) => n.tag === 'button' && n.attrs['aria-label'] === 'Put back the default for Short, quiet chats')!.fire('click')
+  await waitPlan
+  waitRead = arm('defaults.read')
+  btn(root, 'Confirm').fire('click')
+  await waitRead
+  assert.ok(root.all((n) => n.className === 'default-value').some((n) => n.textContent === chatsRule))
   await worker.deactivate()
   rmSync(home, { recursive: true, force: true })
 })

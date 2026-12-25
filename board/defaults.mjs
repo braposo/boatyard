@@ -22,7 +22,8 @@ const BOARD = fileURLToPath(new URL('.', import.meta.url))
 const JANITOR_BOARD = ['collectread.mjs', 'collect.mjs', 'digest.mjs', 'janitorledger.mjs', 'janitormemory.mjs', 'janitorstore.mjs', 'patterns.mjs', 'savecheck.mjs', 'summaries.mjs', 'botstats.mjs', 'checkup.mjs', 'cleanapply.mjs', 'cleanfind.mjs', 'cleanread.mjs', 'cleanstate.mjs', 'cleanup.mjs', 'controls.mjs', 'ledger.mjs', 'normalize.mjs', 'orcapath.mjs', 'read.mjs', 'write.mjs']
 const JANITOR_COMMANDS = [['janitor-collect', 'collectread.mjs', '--since <start> --self "<your bot name>"', 'Collector'], ['janitor-digest', 'digest.mjs', '--since <start> --self "<your bot name>"', 'Digest (read the file, then run it again with --delete "<file>")'], ['janitor-clean-find', 'cleanfind.mjs', '--self "<your bot name>"', 'Cleanup finder (removes nothing)'], ['janitor-clean-apply', 'cleanapply.mjs', '--self "<your bot name>" --item <number>', 'Cleanup apply (only for a cleanup item your owner has answered)'], ['janitor-ledger', 'janitorledger.mjs', '<command> --self "<your bot name>"', 'Pattern ledger (see Patterns and action items)'], ['janitor-memory', 'janitormemory.mjs', '<command> --self "<your bot name>"', 'Summaries and the report check (see Summaries)']]
 const CHART_MAX = 2000
-const RULE_MAX = 300
+export const RULE_MAX = 400
+const OWN_RULE_MAX = 300
 const OWN_RULES_MAX = 30
 const PROJECTS_INDEX = `# Projects
 
@@ -308,7 +309,7 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
       if (!rule) throw refuse('That rule does not exist.')
       what = `the rule “${rule.text.slice(0, 60)}”`
       const v = back ? rule.text : typeof value === 'string' ? value.trim() : null
-      if (v === null || v.length > RULE_MAX || /[\u0000-\u001f]/.test(v)) throw refuse('A rule is one line of at most 300 characters. Leave it empty to turn it off.')
+      if (v === null || v.length > RULE_MAX || /[\u0000-\u001f]/.test(v)) throw refuse(`A rule is one line of at most ${RULE_MAX} characters. Leave it empty to turn it off.`)
       apply = (next) => inside(next, 'rules', id, v, v === rule.text)
       text = v || '(turned off)'
     } else if (key === 'ownRule') {
@@ -316,7 +317,7 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
       const old = typeof id === 'string' ? id : null
       const v = back ? null : typeof value === 'string' ? value.trim() : ''
       if (back && old === null) throw refuse('Choose one of your rules.')
-      if (v !== null && (!v || v.length > RULE_MAX || /[\u0000-\u001f\u007f\u2028\u2029]/.test(v))) throw refuse('A rule is one line of 1 to 300 characters.')
+      if (v !== null && (!v || v.length > OWN_RULE_MAX || /[\u0000-\u001f\u007f\u2028\u2029]/.test(v))) throw refuse(`A rule is one line of 1 to ${OWN_RULE_MAX} characters.`)
       const change = (list) => {
         if (old !== null && !list.includes(old)) throw refuse('That rule has changed meanwhile. Open Defaults again.')
         if (v !== null && v !== old && list.includes(v)) throw refuse('You already have that rule.')
