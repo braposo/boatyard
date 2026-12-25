@@ -4,62 +4,47 @@ The longer version of [Why I built it](../README.md#why-i-built-it).
 
 ## My story
 
-I'm an engineer, and I'm reinventing the way I work with AI.
+I'm an engineer, and I'm reinventing the way I work with AI. I started out working on workspaces directly, and today I handle development through bots.
 
-I used to work on workspaces directly. Now I handle development through bots. I tell a bot what I want, it runs the workers, and it comes back when it needs a decision or has a result. The code is still written in workspaces, and I can open one from the board at any time.
+AI development can be really confusing and frustrating if it doesn't have a good structure. It can be really challenging even for engineers, and most people are still trying to figure out how they can work with it. An agent can write the code, but someone still has to decide what it works on, which model it uses, what it's allowed to do on its own and when the work is really done. When I worked on workspaces directly, that someone was me.
 
-AI development can be really confusing and frustrating if it doesn't have a good structure. Even for engineers it can be really challenging, and most people are still trying to figure out how to work with it. Boatyard puts that structure in place. It's much more than a board that shows what each bot is doing. It's a whole management system, a control center for building products in Orca. This is my way of making building more accessible to anyone.
+Handling development through bots changed my side of the work. I tell a bot what I want, it runs the workers, and it comes back when it needs a decision or has a result. The code is still written in workspaces, and I can open one whenever I want to look closer, but I follow the work through items.
+
+Boatyard grew along with that change. It began as a read-only board that showed the items of a single bot. Then I added every other bot, the limits of each provider and the workers that were running, and after that came the parts that shape the work, such as a bot that designs other bots, house rules, a model picker and a ready-made team. That's why I think of it as much more than a board. It's a whole management system, a control center for building products in Orca.
 
 ## Why Orca
 
-I use Orca because it lets me use multiple agents and providers. I want to manage them with minimal token usage, on cheaper subscription plans.
+I use Orca because it gives me the possibility of using multiple agents and providers, and I want to manage them with minimal token usage on the cheaper subscription plans. Those plans come with limits, so it matters which model does which job, and that's what the model picker is for. Before a bot starts a worker, it runs the picker with the kind of work it has, which can be small, normal, complex, a hard decision or a review. Each kind has its own order of models, with the lighter ones first for small work, and you can change every order. The picker skips a provider that has reached its limit, unless it resets within 45 minutes, and if a weekly limit is being used faster than the week is passing, it tries the other providers first. The bots are also told never to use paid overage, and to start one worker by default and never more than three.
 
-Boatyard has a few parts for that:
+On the board, each provider has a meter that says whether your recent pace will run out before the reset. The usage figures come from Orca, and when there isn't a current one, the picker chooses on fit and says so.
 
-- **A model picker.** Before a bot starts a worker, it runs the picker with the type of work: small, normal, complex, a hard decision or a review. Each type has its own order of models. For small work, the lighter models come first. You can change every order.
-- **Limits.** The picker skips a provider that is at its limit, unless the limit resets within 45 minutes. If you are using a weekly limit faster than the week is passing, it tries the other providers first. It tells bots never to use paid overage.
-- **Pacing on the board.** Each provider has a meter, and Boatyard says if your recent pace will run out before the reset.
-- **Fewer workers.** The house rules say one worker by default and three at most.
+## The structure I wanted
 
-Usage figures come from Orca. When there is no current figure, the picker chooses on fit and says so.
+I built Boatyard with a focus on performance and shipping consistently, and most of that comes down to agreeing on a few things with the bots before they start. Every bot made with Boatyard is told to read the house rules. They ask it to check with me before it merges, deploys, sends anything outside, spends money or adds access, and to settle small things that are easy to undo without asking. They also say that coding work is only done once it's proven in the real app, with a note of what wasn't checked, and the board marks a finished item as No proof when no worker reported on it.
 
-## The structure
+Work and decisions live on items, which are the main channel between the bots and me. What the bots learn about a project goes into shared notes that the other bots read too, so a bot's own memory only has to hold how it does its job. And because each bot has a role, such as Engineering Lead or Verifier, the same team can work across all my projects.
 
-The focus is on performance and shipping consistently. These are the parts:
-
-- **House rules.** Every bot made with Boatyard is told to read them. Bots ask before they merge, deploy, send anything outside, spend money or add access. They settle small things that are easy to undo without asking.
-- **Proof.** The rules say coding work is done only once it is proven in the real app, with a note of what was not checked. On the board, a done item with no worker report is marked No proof.
-- **Items.** Work and decisions are tracked in one place. [What goes on an item](#what-goes-on-an-item) has the details.
-- **Shared notes.** What bots learn about a project goes in notes that your other bots read too. A bot's own memory holds only how it does its job.
-- **Roles.** A bot has a role, such as Engineering Lead or Verifier, and works across projects.
-
-House rules are instructions. Boatyard does not enforce them, so a bot can still get one wrong.
+House rules are still instructions. Boatyard doesn't enforce them, so a bot can get one wrong.
 
 ## What I brought from pstack
 
-Many of the skills in Boatyard come from [pstack](https://github.com/posaune0423/pstack-orca) by Lauren Tan (poteto), packaged for Orca by Asuma Yamada. They hold working principles, such as "prove it works" and "fix root causes", and ways to plan, build and review code. The idea for Shipwright comes from Lauren too.
+I didn't write all of this from scratch. Many of the skills come from [pstack](https://github.com/posaune0423/pstack-orca) by Lauren Tan (poteto), packaged for Orca by Asuma Yamada. They hold working principles, such as proving that something works and fixing root causes, along with ways to plan, build and review code. The idea for Shipwright, the bot that designs your other bots, comes from Lauren too.
 
-I'm adding my own flavour on top:
+I'm adding my own flavour on top. The skills now use Boatyard's model picker instead of fixed models, and they follow the house rules, so where a skill used to let an agent merge, deploy or spend on its own, it now waits for your yes. New bots start with a small set of skills for their role, which you can change, and I added skills of my own for the house rules, the model picker and keeping memory tidy. The full list of changes is in [INSTALL.md](../bundled/skills/_pstack/INSTALL.md).
 
-- The skills use Boatyard's model picker instead of fixed models.
-- They follow the house rules. Where a skill let an agent merge, deploy or spend on its own, it now waits for your yes.
-- New bots get a small set of skills for their role, and you can change the sets.
-- I added skills for the house rules, the model picker and keeping memory tidy.
+## Where I want to take it
 
-The full list of changes is in [INSTALL.md](../bundled/skills/_pstack/INSTALL.md).
+I want Boatyard to be a true control center for building products, and a system that is reliable and keeps improving and adapting to its owner. I'm still building towards that, but you can already see the beginning of it.
 
-## A system that keeps improving
+The [Janitor](janitor.md) is a bot that looks at how the others are doing, including slower replies, token use and the corrections you keep having to make. When you ask for its report, it suggests up to three changes a day, and it changes nothing without your yes. For now it measures tokens for Claude only, and nothing schedules the report yet. The other bots look after themselves a little too. They're told to tidy their memory and the project notes when those get long or a week has passed, keeping a copy of what they take out and asking before they change one of your decisions. When you ask a bot to reflect, it looks back at a chat, proposes changes to its own skills and waits for you to agree.
 
-I want a system that is reliable, keeps improving and adapts to its owner. That is the goal, and I'm still building it. This is what works towards it today:
+The adapting part is also in your hands. You can change the rules, the order of models, the skill sets and the team chart, and add rules of your own, and Boatyard saves only what you changed so that an update doesn't overwrite it.
 
-- **The Janitor** reports on how your bots are doing, including slower replies, token use and corrections you keep having to make. It suggests up to three changes a day and changes nothing without your yes. It measures tokens for Claude only. You ask it for the report, because nothing schedules it yet. [More about the Janitor](janitor.md)
-- **Memory sync.** The rules tell a bot to tidy its memory and the project notes when they get long, or after 7 days. It keeps a copy of what it takes out, and asks before it changes one of your decisions.
-- **Reflect.** When you ask, a bot looks back at a chat, proposes changes to its own skills and waits for your yes.
-- **Your own defaults.** You can change the rules, model order, skill sets and team chart, and add rules of your own. Boatyard saves only what you changed, so an update doesn't overwrite it.
+All of this is my way of making building more accessible to anyone. Most people are still trying to figure out how they can work with AI, and I think a good structure makes that easier.
 
 ## What goes on an item
 
-An item is Orca's record of one piece of work. It has a status, a description, what counts as done, links and a history. I use items as the main channel between bots and me.
+An item is Orca's record of one piece of work. It has a status, a description, what counts as done, links and a history, and I use items as the main channel between the bots and me. This is where each kind of information ends up:
 
 | What | Where it goes |
 | --- | --- |
@@ -89,11 +74,11 @@ The right team depends on what you want to do, so Shipwright comes first and off
 
 ### Just Shipwright
 
-You have one bot, and it designs the others when you ask. Before it offers a bot, it checks whether a skill, an automation or a bot you already have is enough.
+You have one bot, and it designs the others when you ask. Before it offers you a new one, it checks whether a skill, an automation or a bot you already have is enough.
 
 ### Software factory
 
-A team for writing code, with one role per bot. I kept the starter set small, with four bots.
+This is a team for writing code, where each bot has one role. I kept the starter set small, with four bots.
 
 | Bot | What it does | What it leaves to others |
 | --- | --- | --- |
@@ -121,4 +106,4 @@ While a role has no bot, Engineering Lead covers it with a worker.
 
 ### Make it your own
 
-You can edit the chart under **Bots**, then **Defaults**. The bots in the setup read it, so a change reaches them too. To turn the setup off, clear the chart. For a role it doesn't have, ask Shipwright or start from a [template](guide.md#bots-shipwright-and-defaults).
+You can edit the chart under **Bots**, then **Defaults**, and because the bots in the setup read it, a change reaches them too. Clearing the chart turns the setup off. If you need a role it doesn't have, ask Shipwright or start from a [template](guide.md#bots-shipwright-and-defaults).
