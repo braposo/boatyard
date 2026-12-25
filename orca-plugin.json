@@ -8,44 +8,38 @@
   "icon": "icon.png",
   "cover": {
     "path": "images/cover.png",
-    "alt": "Boatyard wide board in dark mode showing provider usage trends and five item lanes"
+    "alt": "Boatyard, the control center for building products in Orca: a boat on a slipway while a crane lifts an item that needs a decision"
   },
   "screenshots": [
     {
-      "path": "images/board-dark.png",
-      "alt": "Boatyard five-column board and provider usage meters with trend bars in dark mode",
-      "caption": "Five-column board with provider usage and trend bars",
-      "theme": "dark"
+      "path": "images/board.png",
+      "alt": "Boatyard board with usage meters, bot and project filters, four lanes of items and a Needs you count in the status bar, over a harbour illustration",
+      "caption": "Every bot’s work on one board"
     },
     {
-      "path": "images/board-light.png",
-      "alt": "Boatyard five-column board and provider usage meters with trend bars in light mode",
-      "caption": "Wide board and usage strip in light mode",
-      "theme": "light"
+      "path": "images/done.png",
+      "alt": "Boatyard Done list grouped by day, with a bot and a project pill on each item",
+      "caption": "Finished work by day"
     },
     {
-      "path": "images/item-detail.png",
-      "alt": "Boatyard item detail view showing a Needs you question, worker proof report, and timeline",
-      "caption": "Item detail with Needs you choices, Proof report, and timeline",
-      "theme": "light"
+      "path": "images/item.png",
+      "alt": "An item asking how long a cached timetable may be shown, with three choices and one recommended",
+      "caption": "Decisions with choices and a recommendation"
     },
     {
-      "path": "images/bots-overview.png",
-      "alt": "Boatyard Bots overview showing per-bot cards with five-state counts and overdue alerts",
-      "caption": "Bots overview with five-state counts and overdue pills",
-      "theme": "dark"
+      "path": "images/bots.png",
+      "alt": "Bots overview with a card per bot counting items that need you, are in progress, waiting, planned and done",
+      "caption": "What each bot has on"
     },
     {
-      "path": "images/bot-stats.png",
-      "alt": "Boatyard Bot page Stats tab showing open counts, median status times, and automation metrics",
-      "caption": "Per-bot Stats with status medians and automation usage",
-      "theme": "light"
+      "path": "images/workers.png",
+      "alt": "Workers list with a blocked worker first and the last lines of one terminal open",
+      "caption": "Running and finished workers"
     },
     {
-      "path": "images/workers-tab.png",
-      "alt": "Boatyard Workers tab showing blocked, running, and finished workers with inline terminal output",
-      "caption": "Live Workers ledger with inline output and controls",
-      "theme": "dark"
+      "path": "images/janitor.png",
+      "alt": "The Janitor’s report in its chat: health, one decision and a table of bots, beside a Needs you status bar item",
+      "caption": "The Janitor’s short daily report"
     }
   ],
   "description": "A control center for building products in Orca. Set up your team of bots, their rules and models, track work and decisions, and watch workers, limits and proof. Runs locally; changes wait for your confirmation.",
