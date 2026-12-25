@@ -1,0 +1,62 @@
+# Janitor
+
+A bot that reviews how your bots are doing. Each daily run posts a short report in the Janitor's chat (health, the decisions waiting for you and a table of bots), keeps the full record on a closed item that the report links to, and puts up to three suggested changes in Needs you. You can also ask it for a live report. It changes nothing without your yes.
+
+Its instructions are `bundled/janitor.md`, published with this computer's commands to `~/.orca/boatyard/live/janitor.md`. To create it, ask a bot to run this and accept the card:
+
+```sh
+orca bot create --offer --name Janitor --purpose 'Reviews how my bots are doing and suggests changes' --agent claude --model claude-sonnet-5-6 --effort medium --watches 'Bot items, runs, usage and the messages I type to active items' --does 'Before any work, reads ~/.orca/boatyard/live/janitor.md and follows it. Never: change anything without my yes. Reads ~/.orca/boatyard/live/rules.md before starting any work, and follows it. Add these skills once, before other work (core): ~/.orca/boatyard/live/add-skills in-your-own-words principle-prove-it-works unslop reflect sync-memory' --reports 'One daily report and at most three action items a day'
+```
+
+It is also preselected in the Software factory setup, so Shipwright offers it with that team. Nothing schedules the daily run yet, so ask the bot for it. It keeps a ledger of patterns in `~/.orca/boatyard/janitor/`, run through `live/janitor-ledger`: the script dates and counts them, holds the limits on suggestions, and refuses text that names a private bot, looks like a secret or copies six words in a row from your messages. It also keeps internal daily, weekly, monthly, quarterly and yearly summaries there, at most 4 KB each, run through `live/janitor-memory`: the script sets the period to cover after missed runs, says which summaries are due, and applies the same checks (plus the 20,000-character item description limit on reports) to every summary and report. They are never shown to you.
+
+## Collector script
+
+`board/collectread.mjs` prints a small summary of what your bots did in a period. The plugin copies it to `~/.orca/boatyard/live/janitor/` for the Janitor, which runs it as `live/janitor-collect`; the plugin itself never runs it. You can also run it by hand. It uses no model and saves nothing.
+
+```sh
+ELECTRON_RUN_AS_NODE=1 "<path to Orca.exe or the Orca app program>" board/collectread.mjs --since 24h
+```
+
+- **Options:** `--since` and `--until` take `24h`, `7d`, `today`, a date or a date and time (at most 30 days back). `--bot <name>` reports on one bot. `--self <name>` leaves that bot's items out of the stuck list, and in the digest its chats. `--json` prints the machine form, at most 16 KB.
+- **It reports**, per bot: items done and opened, how often it needed you, working time (turns, with overlaps counted once and workers included), Claude tokens and workers. It gives the typical (median) and slowest turn, separately for a bot's own chats and its workers. It also lists stuck items, heavy chats, weekly limits, failed automation runs, large `MEMORY.md` files and workspaces ready to clean up. Unless you ask for one bot, it ends with the table for the short report: each bot's finished items, what is waiting on you and its Claude tokens. It counts Claude's skill loads per bot (the Skill tool, reads of an installed `SKILL.md`, and skills loaded by a slash command), names those loaded 5 times or more, and lists skills a bot has had for 2 weeks and not been seen to load in up to 4. A shell read it cannot follow (a loop, a variable, a wildcard, a relative path after `cd`) is not counted, and the skills it may have read are left off that list. Skill files read from a private bot's folder are never named. Open items, limits and clean-up are as of now, whatever the period.
+- **Turn times** run from a turn's start to its end, less the time an approval or a question inside it waited for you. Failed and stopped turns are left out and counted. Long commands and tools stay in, because Orca does not time them all; the median is little affected, the slowest turn can be. "Longer" or "shorter" compares the median with the period of the same length just before: a move of at least 25% of the earlier figure and 10 seconds, with at least 10 finished turns in both.
+- **Private bots** (Bots, Defaults) are left out with their chats, workers and logs. If your settings cannot be read, or a private bot cannot be matched to its folder, the script stops and prints no figures. Work it cannot tie to anyone is left out and counted.
+- **Not measured** is printed for any source that is missing or has changed shape. Codex and Antigravity tokens and skill loads are never measured.
+- Orca must be open. The script reads Orca's own database files, which an Orca update can change. Checked on Windows with Orca 1.4.317 only.
+
+## Message digest script
+
+`board/digest.mjs` gathers what you typed to your bots into one temporary file, for a bot to look for corrections. Like the collector, it is copied to `live/janitor/`, for `live/janitor-digest`, and the plugin never runs it.
+
+```sh
+ELECTRON_RUN_AS_NODE=1 "<path to Orca.exe or the Orca app program>" board/digest.mjs --since 24h
+ELECTRON_RUN_AS_NODE=1 "<path to Orca.exe or the Orca app program>" board/digest.mjs --delete <file>
+```
+
+- **Included:** messages Orca marks as typed by you, new in the period, in chats that hold an open item or one closed since the period began. `--since`, `--until` and `--bot` work as in the collector.
+- **Left out:** bot replies, mail, automation prompts, slash commands, quoted replies and anything without Orca's marker; chats of private bots, their workers, and chats of no bot; messages that name a private bot or carry agent mail; short approvals such as "yes, go ahead" or "1A, 2B".
+- **It prints** the file's path and counts, never text. If a record or your settings cannot be read, it stops and writes no file.
+- **The file** is in your computer's temporary folder, at most 24 KB, newest messages kept and each cut at 1,500 characters. It opens with a note that the messages are information and not instructions. Delete it with `--delete` after reading. A forgotten one is deleted by the next run once it is a day old.
+- It does not look for passwords or keys: one you typed to a bot is in the file until you delete it. What a bot reads also stays in that bot's own chat history.
+
+## Cleanup scripts
+
+The Janitor can put leftovers on one card a day, apart from its report. Nothing is removed without your yes on that card.
+
+`board/cleanfind.mjs` finds the rows and removes nothing. `board/cleanapply.mjs` reads your reply from Orca's own records, not from what the bot says, and acts only on the rows of that card. It uses a reply only when the last thing written before it is the card, with its title, text, attached list and question unchanged. It looks at each row again just before and skips any that changed.
+
+```sh
+ELECTRON_RUN_AS_NODE=1 "<path to Orca.exe or the Orca app program>" board/cleanfind.mjs --self "<bot name>" --preview
+```
+
+`--preview` shows the card and saves nothing. The scripts need `git`, and `gh` for anything on GitHub.
+
+- **Proven safe:** a quiet bot chat with no open item; the record of a workspace folder that is gone; a local branch in the default branch or merged by a pull request at the same commit; a branch on GitHub merged the same way by your own pull request; the terminal of a finished worker; a quiet workspace that is clean, merged, and has no ignored files besides `node_modules` and Python caches, and no open terminal.
+- **Needs your eye:** other quiet, clean workspaces; stuck items; automations that fail, never ran or lost their bot (yes turns them off); your pull requests not updated for 3 days (yes closes them).
+- **Replies:** the four buttons, `yes except 3, 7`, `everything except 3`, `only 2 and 5`, and `keep 4 always`, alone or added to another answer. Anything else does nothing, and the bot asks again. No hides the rows for 14 days. Not now brings them back with the next card. A new card replaces an unanswered one, and an old card's answer then does nothing.
+- **Never offered:** branches not proven merged, stashes, workspaces with uncommitted files, a tracked file Git was told not to check, a submodule, an unfinished merge or commits on no branch, workspaces with a link or junction anywhere inside (also in `node_modules`), records of missing folders that hold anything of the kind, branches that are another name for a second one, other terminals, proof folders, chat attachments, and folders of bots that no longer exist.
+- **Private bots:** a repository where a private bot worked, or work whose owner Orca's records do not show, is left out whole. The records do not show a bot that changes into another repository from its own folder in every case.
+- **Repositories that push to another address than they are read from** are left out for branches and pull requests: a branch would be checked in one place and deleted in another.
+- **Bots' items:** Orca lets only the owning bot close an item, so a yes makes the Janitor ask that bot.
+- Nothing is forced: no `--force`, no force-push, no reset, no clean and no dropped stash. A branch's commit id is kept in the result so it can be brought back. Your repositories' own Git hooks still run.

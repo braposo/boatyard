@@ -1,0 +1,49 @@
+# Boatyard guide
+
+Boatyard is a control center for building products in Orca. This guide covers everything each screen does. New here? Start with the [README](../README.md).
+
+To open the wide board without **Full view**, open any `*.boatyard.json` file in Orca, such as `samples/demo.boatyard.json`. To run Boatyard from a local checkout, use `orca plugin dev load .` in its folder. Orca asks for approval there too.
+
+The header switches between **Board**, **Bots**, **Workers**, and **Archive**.
+
+## Board and Archive
+
+- **Five lanes:** Planned, In progress, Waiting, Needs you, and Done (items finished or cancelled in the last 3 days).
+- **Filter:** toggle one or several bots and projects to narrow the lanes and the Archive. The board says how many items are hidden, marks a hidden Needs you item on its lane, and **Clear filter** brings everything back. An item's project comes from the workers Orca links to it. An item with no worker, only folder-workspace workers, a project removed from Orca, or a worker Orca no longer lists is under **No known project**. The choice lasts until the panel reloads. The status bar, notifications, usage strip, Bots tab and Workers tab are not filtered.
+- **Archive:** older finished items grouped by day, 50 rows at a time, with outcome and completion time.
+- **Item detail:** click any card or archive row to read its summary, Waiting note, question choices, linked workers, pull request links, timeline, and worker reports under **Proof**. Done items without a completion report from a worker are marked **No proof**.
+- **Usage strip:** shows session and weekly percentage meters and reset times for each provider Orca reports, turning red at 90% or more. Under each meter, Boatyard shows a short history bar chart and whether your recent pace will last until reset (once at least 3 snapshots span 20 minutes for session or 3 hours for weekly).
+- **Open in Orca:** an item page's **Open in Orca** button opens that item in Orca's own item view, which takes Boatyard's place in the sidebar. Make changes there. Boatyard hands Orca's `orca://bot/<bot>?botItem=<number>` link to your operating system and cannot tell whether Orca showed it. Checked against Orca 1.4.317's link handling.
+- **No direct item edits:** Boatyard itself does not comment on items, change status, or answer questions as you. On a Needs you item with a held question, **Open chat** jumps straight to the chat that asked.
+- **Full view and app rail:** pressing **Full view** writes `<home>/.orca/boatyard/Boatyard/Board.boatyard.json` once (never overwritten) and opens it in Boatyard's wide editor tab. Orca's app rail currently uses a fixed built-in list of entries, so plugins cannot add an icon there.
+
+## Bots, Shipwright, and Defaults
+
+The **Bots** tab has four sections:
+
+- **Overview:** one card per bot with open counts, a five-state breakdown (Needs you, In progress, Waiting, Planned, Done), overdue alerts (Waiting >3d, Failed worker), **Open chat**, and a clickable bot name that opens that bot's page.
+- **Bot page:** click a bot's name on Overview to open its three tabs:
+  - **Work:** the bot's open items grouped by status, plus a **Finished** filter loaded on demand.
+  - **Stats:** open and finished counts, median time from creation to close, chat count and last activity time (no message text), median time items spent In progress, Waiting, and Needs you (up to 150 items), and each automation's runs, tokens, and Orca cost estimate.
+  - **Setup:** skill switches (turning a skill off moves it to `skills-disabled/` inside that bot's folder and never deletes it; **Add a skill from library** copies one in) and the bot's default agent, model, and effort (changeable via `orca bot set` after Confirm).
+- **Create bot:** build a bot from Orca's built-in templates, Boatyard's five cross-project role examples (**Coordinator**, **Engineering Lead**, **Bug Fixer**, **Verifier**, **Gardener**), your own saved templates, or from scratch. Boatyard keeps every card within Orca's field limits (putting overflow notes or skill lists into fingerprinted files under `live/cards/` and `live/lists/`) and builds the exact `orca bot create --offer ...` request text for Shipwright's chat. Orca creates nothing until you accept the offer card.
+- **Templates:** browse bundled and saved templates, or follow links to community templates from [pstack-orca](https://github.com/posaune0423/pstack-orca). External links open in your browser through Orca's confirmation prompt.
+- **Defaults:** edit Boatyard's house rules (including putting important questions and owner approvals on a Needs you item, and keeping Home Chat for questions, routing, and status while giving each piece of work its own short chat), your own custom rules (`ownRules`, local only, followed by every bot), setup org charts (for example **Software factory**, which preselects Coordinator, Engineering Lead, Verifier and Janitor while leaving Bug Fixer and Gardener optional; clear a chart to turn that setup off), skill packs (core, coding, design, review, research and writing, coordination), model picker order per task type (`small`, `normal`, `complex`, `hard`, `review`), private bots, and rate-limit wait threshold. Only your changes are saved, in `<home>/.orca/boatyard/settings.json`, after you click **Confirm**.
+
+On startup, Boatyard publishes its house rules, setups, Coordinator guide (`live/coordinator.md`), model picker (`live/pick`), skill installer (`live/add-skills`), and bundled skills (including `sync-memory` for keeping `MEMORY.md` and shared project notes under `<home>/.orca/boatyard/projects/` compact) into `<home>/.orca/boatyard/live/` so bots can use them without extra setup. The model picker runs on Orca's built-in Node runtime and skips signed-out agents or providers waiting over 45 minutes on a limit, preferring a different provider and maker for reviews when available. (Tested on Windows; macOS and Linux testing has not been run yet.)
+
+## Workers and Needs you alerts
+
+- **Workers tab:** shows Blocked, Running, and Finished counts alongside a unified list across terminal agents, active bot work, and supervised workers. From a row you can open its **Workspace**, **Go to terminal**, preview the last 20 lines of **Output** (on click, kept in memory only), **Keep open**, **Stop** a running supervised worker (after Confirm), or **Close** a finished terminal (after Confirm).
+- **Status bar and notifications:** a `Needs you N` status bar item and desktop alerts tell you when an item newly enters Needs you or an agent moves to blocked or waiting. Updates are driven by Orca's workspace and agent-status events (throttled to at most once every 5 seconds), with no background timer polling.
+
+## Checks
+
+Run from the repository root (no install step required):
+
+```sh
+orca plugin validate .
+orca plugin check .
+orca plugin test .
+orca plugin inspect .
+```
