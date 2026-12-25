@@ -120,3 +120,42 @@ test('the instructions keep the limits and claim nothing that is not built', () 
   assert.ok(text.includes(`--done-means '${DONE_MEANS}'`))
   assert.ok(text.includes(`--ask '${QUESTION}' ${OPTIONS.map((o: string) => `--option '${o}'`).join(' ')} --recommended 1`))
 })
+
+test('the daily report instructions follow the approved decisions-first layout', () => {
+  const text = read(join(BUNDLED, 'janitor.md'))
+  for (const words of [
+    'The report goes in the item description, so it can be kept current.',
+    '--description-file <file>',
+    '--status needs-you --comment-file <line-file>',
+    'An item description holds at most 20,000 characters.',
+    '[title](item:N)',
+    'Chats have no link form: name them.',
+    '**Nothing needs you. All quiet.**',
+    '## What changed',
+    '**Quiet:**',
+    '## Patterns (my judgement from your messages)',
+    '## Details',
+    '<details><summary>Heavy chats (<N>)</summary>',
+    '<details><summary>Figures by bot</summary>',
+    '<details><summary>Period and what was not measured</summary>',
+    'Period: <since> to <until>'
+  ]) assert.ok(text.includes(words), words)
+  // Order of sections in the report matches the approved layout.
+  const markers = [
+    'First line (bold):',
+    '**Decisions:**',
+    '## What changed',
+    '**Quiet / not run:**',
+    '## Patterns (my judgement from your messages)',
+    '## Details',
+    '<details><summary>Heavy chats (<N>)</summary>',
+    '<details><summary>Figures by bot</summary>',
+    '<details><summary>Period and what was not measured</summary>'
+  ]
+  let at = -1
+  for (const m of markers) {
+    const next = text.indexOf(m, at + 1)
+    assert.ok(next > at, `section out of order: ${m}`)
+    at = next
+  }
+})

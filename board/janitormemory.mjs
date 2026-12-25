@@ -11,7 +11,7 @@ import { flags, openJanitor } from './janitorstore.mjs'
 import { dayOf } from './patterns.mjs'
 import { runCli } from './read.mjs'
 import { refuseUnsafe } from './savecheck.mjs'
-import { LEVELS, PATTERN, SUMMARY_BYTES, daysCovered, due, runPeriod } from './summaries.mjs'
+import { LEVELS, PATTERN, REPORT_MAX_CHARS, SUMMARY_BYTES, daysCovered, due, runPeriod } from './summaries.mjs'
 
 const USAGE = 'Use: start | sources --period <name> | save --level <daily|weekly|monthly|quarterly|yearly> --file <text> (--until <time> for daily, --period <name> for the others) | check --file <report>, each with --self <your bot name>.'
 
@@ -56,7 +56,9 @@ export async function janitorMemory(argv, { now = Date.now(), run = runCli, home
   }
 
   if (a.command === 'check') {
-    refuseUnsafe(textIn(), await j.guard())
+    const body = textIn()
+    refuseUnsafe(body, await j.guard())
+    if (body.length > REPORT_MAX_CHARS) throw stop(`Too long for an item description: ${body.length} characters, at most ${REPORT_MAX_CHARS}. Shorten the collapsed details and check again.`)
     return { ok: true }
   }
   if (a.command === 'start') {

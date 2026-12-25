@@ -19,8 +19,8 @@ const TREND_SECONDS = 10
 export const LIMIT_PERCENT = 90
 export const MEMORY_BYTES = 4096
 export const MAX_JSON = 16 * 1024
-const MAX_STUCK = 20
-const MAX_HEAVY = 10
+export const MAX_STUCK = 20
+export const MAX_HEAVY = 20
 
 export const stop = (message) => Object.assign(new Error(message), { code: 'stop', message })
 
@@ -369,7 +369,7 @@ export function summarise({ window, now, bots, data, missing = [] }) {
   const heavy = chats
     ? chats
         .filter((c) => visible(c.owner) && (c.busiestDay > HEAVY_TOKENS || (c.requests >= HEAVY_MIN_REQUESTS && c.averageContext > HEAVY_CONTEXT)))
-        .sort((a, b) => b.busiestDay - a.busiestDay)
+        .sort((a, b) => b.busiestDay - a.busiestDay || b.averageContext - a.averageContext || a.chat.localeCompare(b.chat))
         .map((c) => ({ chat: c.chat, bot: nameOf(c.owner), tokens: c.tokens, busiestDay: c.busiestDay, requests: c.requests, averageContext: c.averageContext }))
     : null
   const notMeasured = [...missing, 'Codex and Antigravity tokens', 'Codex and Antigravity skill loads', 'retired models', 'overlapping bots']
@@ -430,6 +430,13 @@ const count = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`
 const clock = (sec) => (sec >= 3600 ? span(Math.round(sec / 60)) : sec >= 60 ? `${Math.floor(sec / 60)}m ${String(sec % 60).padStart(2, '0')}s` : `${sec}s`)
 const pace = (t) => (t === null ? NM : t.turns === 0 ? 'none' : `${clock(t.typicalSeconds)} / ${clock(t.slowestSeconds)}${t.trend === 'longer' || t.trend === 'shorter' ? ` (${t.trend}, was ${clock(t.earlierTypicalSeconds)})` : ''}`)
 const val = (v) => (v === null || v === undefined ? NM : String(v))
+const listed = (total, rows, show) => {
+  if (rows === null) return NM
+  if (total === 0) return 'none'
+  if (!rows.length) return `${total} (not listed)`
+  const omitted = total - rows.length
+  return `${total}: ${rows.map(show).join(', ')}${omitted > 0 ? `, and ${omitted} more` : ''}`
+}
 
 /** The short readable form, from the same capped summary the machine form prints. */
 export function toText(s) {
@@ -453,8 +460,8 @@ export function toText(s) {
   lines.push('')
   if (s.idle?.length) lines.push(`Idle: ${s.idle.join(', ')}`)
   lines.push(`Weekly limits: ${h.limits === null ? NM : h.limits.map((l) => `${l.provider} ${Math.round(l.weeklyPercent)}%${l.weeklyPercent >= LIMIT_PERCENT ? ' (high)' : ''}`).join(', ') || 'none reported'}`)
-  lines.push(`Stuck items: ${h.stuck === null ? NM : h.stuckTotal === 0 ? 'none' : `${h.stuckTotal}: ${h.stuck.map((i) => `${i.bot} #${i.number} (${i.status.replace('_', ' ')}, ${i.days}d)`).join(', ')}`}`)
-  lines.push(`Heavy chats: ${h.heavyChats === null ? NM : h.heavyTotal === 0 ? 'none' : `${h.heavyTotal}: ${h.heavyChats.map((c) => `${c.bot ?? 'no bot'} ${c.chat.slice(0, 8)} (${million(c.busiestDay)} in a day, ${Math.round(c.averageContext / 1000)}k average context)`).join(', ')}`}`)
+  lines.push(`Stuck items: ${listed(h.stuckTotal, h.stuck, (i) => `${i.bot} #${i.number} (${i.status.replace('_', ' ')}, ${i.days}d)`)}`)
+  lines.push(`Heavy chats: ${listed(h.heavyTotal, h.heavyChats, (c) => `${c.bot ?? 'no bot'} ${c.chat.slice(0, 8)} (${million(c.busiestDay)} in a day, ${Math.round(c.averageContext / 1000)}k average context)`)}`)
   if (h.largeMemory?.length) lines.push(`Large MEMORY.md: ${h.largeMemory.map((m) => `${m.bot} ${m.bytes} bytes`).join(', ')}`)
   if (h.workspacesToClean) lines.push(`Workspaces ready to clean up: ${h.workspacesToClean}`)
   if (s.leftOut.chats || s.leftOut.logs) lines.push(`Left out because Orca does not say whose they are: ${val(s.leftOut.chats)} chats, ${val(s.leftOut.logs)} logs`)

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, test } from 'orca/testing'
 import { janitorMemory } from './janitormemory.mjs'
-import { due, endOf, parentOf, partsOf, runPeriod, stamp, weekOf } from './summaries.mjs'
+import { REPORT_MAX_CHARS, due, endOf, parentOf, partsOf, runPeriod, stamp, weekOf } from './summaries.mjs'
 
 // Made-up bots and messages. "Quill" is the made-up private bot.
 const DAY = 86400000
@@ -94,6 +94,8 @@ test('saving: size and content checks, weekly after its week, and loading only t
     }
     assert.ok(!existsSync(join(c.dir, 'daily')))
     await assert.rejects(c.go(at('2027-01-04'), 'check', '--file', c.text('Quill again')), /private bot/)
+    await assert.rejects(c.go(at('2027-01-04'), 'check', '--file', c.text('a'.repeat(REPORT_MAX_CHARS + 1))), /Too long for an item description/)
+    assert.deepEqual(await c.go(at('2027-01-04'), 'check', '--file', c.text('a'.repeat(REPORT_MAX_CHARS))), { ok: true })
     assert.deepEqual(await c.go(at('2027-01-04'), 'check', '--file', c.text('A quiet day')), { ok: true })
 
     await c.save('2027-01-04', 'First day, rewritten later')
