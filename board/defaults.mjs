@@ -10,7 +10,7 @@ import { chmod, mkdir, readFile, readdir, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { TYPES, effective, isRoute, parseModel, pick, readSettings, renderRules, resolveRoute } from '../bundled/pick.mjs'
+import { TYPES, effective, isRoute, parseModel, pick, projectNames, readSettings, renderRules, resolveRoute } from '../bundled/pick.mjs'
 import { buildCreate, skillList } from './offer.mjs'
 import { resourceDirs } from './orcapath.mjs'
 import { writeWhole } from './write.mjs'
@@ -399,5 +399,5 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
     }
   }
 
-  return { publish, keep, view, plan, read, skillNames, paths: { root, live, settingsFile } }
+  return { publish, keep, view, plan, read, projects: () => projectNames(settings().value), skillNames, paths: { root, live, settingsFile } }
 }

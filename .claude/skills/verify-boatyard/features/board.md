@@ -1,13 +1,14 @@
 # Board
 
-Every bot's open items in five lanes, plus items finished in the last 3 days.
+Every bot's open items in four lanes, then a list of items finished in the last 3 days.
 
 ## Sub-features
 
-- `lanes` Planned, In progress, Waiting, Needs you, Done, each with a count.
+- `lanes` Planned, In progress, Waiting, Needs you, each with a count.
+- `done` list under the lanes: day groups, project chip from the title, 10 rows (5 in the sidebar), then **Show 10 more**.
 - `cards` title, bot tag, origin, number, and a line per linked worker.
 - `archive` older finished items grouped by day, 50 at a time.
-- `filter` bot and project toggles over the lanes and Archive. In the sidebar they open from **Filter**. Check that the shown and hidden counts add up, that a hidden Needs you item is marked, that the choice stays after a live update, and that **Clear filter** restores everything. A project toggle's count matches the items whose `dispatch` refs sit, in `orca orchestration worker-list`, under a repo id of that project in `orca project list`. Toggles change nothing outside the page.
+- `filter` bot and project toggles over the lanes and Archive. In the sidebar they open from **Filter**. Check that the shown and hidden counts add up, that a hidden Needs you item is marked, that the choice stays after a live update, and that **Clear filter** restores everything. A project toggle's count matches the items titled with that project (`[Name]` or `Name:`, any spelling in `settings.json`), plus untitled items whose `dispatch` refs sit, in `orca orchestration worker-list`, under a repo id of that project in `orca project list`. Toggles change nothing outside the page.
 
 ## How to get to it (user POV)
 
@@ -15,7 +16,7 @@ Open Boatyard. Board is the first tab. Archive is the last.
 
 ## Driving it with panel.py and plugin shot
 
-- Run `panel.py click "Board"`, then `orca plugin shot local.boatyard --panel board`. The narrow sidebar shows a lane switcher. A wide panel shows five columns.
+- Run `panel.py click "Board"`, then `orca plugin shot local.boatyard --panel board`. The narrow sidebar shows a lane switcher. A wide panel shows four columns.
 - Correct: the header says `Updated <time> · N open · M bots`, and N equals the items in `orca bot list` plus `orca bot item list --bot <name>` for each bot.
 - Check: compare the lane counts with `board.read` through `dev request`, then compare two or three items with `orca bot item list`.
 - Proof: the shot and the counts. Do not paste titles into anything committed.

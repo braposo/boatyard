@@ -7,6 +7,7 @@
     { "id": "proof", "coding": true, "text": "Coding work is done only once it is proven in the real app. Say what you checked and what you did not." },
     { "id": "workers", "text": "Use one worker by default and never more than three at once." },
     { "id": "review", "text": "Get one independent review for a release. It reports real blockers only." },
+    { "id": "titles", "text": "Start an item's title with its project's name in square brackets, such as [Name] Fix the login, using one spelling for each project. Upkeep and unrelated items get no tag." },
     { "id": "chats", "text": "Keep your Home Chat for questions, routing and status. Give each new piece of work its own short chat with one deliverable (send it to yourself with --chat new). Hand it a short summary of what it needs instead of carrying on in a long chat. Fixes to the same deliverable stay with it. Stay quiet when there is nothing to report." },
     { "id": "context", "text": "Context isn't a task. Do what was asked. If you're not sure something is part of it, leave it out and say so." },
     { "id": "role", "text": "Stick to your role. If part of a request belongs to another role, do your part and pass the rest back." },

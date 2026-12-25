@@ -5,7 +5,7 @@
 // Nothing is logged or polled. Reads come from an open panel or editor, or from Orca's own events
 // (agent status, workspace created or removed), at most once every 5 seconds, to keep the status bar
 // count and the "needs you" alerts current. Alerts and the Workers preview stay on this computer.
-import { pathKey } from './board/normalize.mjs'
+import { nameLookup, pathKey, readTitle } from './board/normalize.mjs'
 import { readBoard, readBotStats, readItem, readLedger, readStatusTimes, runCli } from './board/read.mjs'
 import { MAX_FINISHED, computeStats, liveWorkers, mergeFinished } from './board/ledger.mjs'
 import { closeSummary, controlsFor, keepResult, pickChat, releaseResult, stopResult, stopSummary } from './board/controls.mjs'
@@ -55,6 +55,9 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     let known = new Set() // ids from the last board read, in memory only; item.read answers only for these
     const scope = { bot: 'All bots', where: 'This computer' }
 
+    // The owner's project names. Without them the board still shows, with titles' own spellings.
+    const projectNames = () => own.projects?.() ?? {}
+
     // Bots come from Orca's own list; the one you chose to handle create requests is the only thing stored.
     const listBots = async () => normalizeBots(JSON.parse(await run(['bot', 'list', '--json']))).bots
     async function handlerState() {
@@ -94,7 +97,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       inflight = (async () => {
         let result
         try {
-          const board = await read()
+          const board = await read(undefined, projectNames())
           result = { ok: true, scope, fetchedAt: now(), ...board }
           if (Array.isArray(board.usage) && board.usage.length) result.usageTrend = await usageTrend(board.usage, result.fetchedAt)
           known = new Set([...board.items, ...board.finished].map((i) => i.id))
@@ -527,6 +530,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
         const paths = new Map()
         const asked = {}
         const item = await readOne(uid, undefined, paths, asked)
+        item.title = readTitle(item.title, nameLookup(projectNames())).title
         await resolveWorkspaces(uid, item, paths)
         if (asked.chat) askChats.set(uid, asked)
         else askChats.delete(uid)

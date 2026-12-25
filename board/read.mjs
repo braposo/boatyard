@@ -166,7 +166,7 @@ async function readProjects(run) {
 
 /** Reads every open and finished item of every bot, and provider usage. `run(args)` is injectable
  *  so tests never start the CLI. */
-export async function readBoard(run = runCli) {
+export async function readBoard(run = runCli, names = {}) {
   const { bots, skipped } = normalizeBots(await getJson(run, botListArgs()))
   const usageRead = getJson(run, accountListArgs()).then(normalizeUsage, () => null)
   const projectRead = readProjects(run)
@@ -191,8 +191,7 @@ export async function readBoard(run = runCli) {
   const usage = await usageRead
   const found = await projectRead
   const every = [...items, ...fin.finished]
-  const projects = found ? applyProjects(every, found.known, found.repoByDispatch) : []
-  if (!found) for (const it of every) delete it.refs
+  const projects = applyProjects(every, found?.known ?? null, found?.repoByDispatch, names)
   return { projects, projectsKnown: found !== null, items, hidden, bots: bots.length, botNames: bots.map((b) => b.name), skippedBots: skipped, pageCount, truncated, countsMatch, usage: usage ?? [], usageKnown: usage !== null, workersRead, workersTotal, ...fin }
 }
 

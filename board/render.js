@@ -4,18 +4,21 @@ import { createWorkersView } from './workersview.js'
 import { applicable, clearSelection, createSelection, matches } from './filter.mjs'
 import { filterBar } from './filterbar.js'
 import { friendlyModel } from './names.js'
-// Finished items stay in the Done lane for this many days after Orca's completion time (`closedAt`);
+// Finished items stay in the Done list for this many days after Orca's completion time (`closedAt`);
 // older ones move to the Archive list. The one place to change it.
 export const DONE_DAYS = 3
 const DAY_MS = 86400000
 const ARCHIVE_PAGE = 50
+// Rows of the Done list before "Show 10 more": fewer in the narrow sidebar, matching board.css.
+const DONE_ROWS = 10
+const DONE_ROWS_NARROW = 5
+const NARROW_PX = 760
 
 const LANES = [
   { id: 'planned', label: 'Planned', empty: 'Nothing planned.' },
   { id: 'in_progress', label: 'In progress', short: 'Active', empty: 'Nothing in progress.' },
   { id: 'waiting', label: 'Waiting', empty: 'Nothing waiting.' },
-  { id: 'needs_you', label: 'Needs you', empty: 'Nothing needs you.' },
-  { id: 'done', label: 'Done', empty: `Nothing finished in the last ${DONE_DAYS} days.` }
+  { id: 'needs_you', label: 'Needs you', empty: 'Nothing needs you.' }
 ]
 
 const el = (tag, cls, text) => {
@@ -112,15 +115,6 @@ function card(item, onOpen) {
 
 /** A done item no worker reported completing. Cancelled items are never marked. */
 const noProofMark = (item) => (item.proof === false ? el('span', 'noproof', 'No proof') : null)
-
-/** Finished work is quieter: no status (the lane says it), only a cancelled mark. */
-function doneCard(item, onOpen) {
-  const c = el('article', 'card card-done')
-  c.setAttribute('aria-label', `Item ${item.number}, ${item.outcome}`)
-  const cancelled = item.outcome.toLowerCase() === 'cancelled'
-  c.append(cardHead(item, onOpen), metaLine([botTag(item.bot), cancelled ? text('badge', item.outcome) : null, noProofMark(item), text('origin', finishedAt(item.closedAt))]))
-  return c
-}
 
 /** One small meter: label and percent, a bar, then when it resets. */
 function meter(label, name, w) {
@@ -245,6 +239,73 @@ function usageSection(usage, trend = [], state = {}) {
     list.append(li)
   }
   sec.append(list)
+  return sec
+}
+
+/** One finished item of the Done list. The project chip stands in for the title's own tag. */
+function doneRow(it, onOpen) {
+  const li = el('li', 'done-item')
+  const row = el('button', 'done-row')
+  row.type = 'button'
+  row.dataset.uid = it.id
+  const cancelled = it.outcome.toLowerCase() === 'cancelled'
+  const said = [it.title, it.bot, cancelled ? it.outcome : null, it.proof === false ? 'No proof' : null, `finished ${finishedAt(it.closedAt)}`]
+  row.setAttribute('aria-label', `Open item ${it.number}: ${said.filter(Boolean).join(', ')}`)
+  row.addEventListener('click', () => onOpen(it, row))
+  const project = el('span', 'done-project')
+  if (it.project) project.append(el('span', 'badge', it.project))
+  const title = el('span', 'done-title', it.name ?? it.title)
+  title.title = it.title
+  const outcome = el('span', 'done-outcome')
+  const mark = cancelled ? el('span', 'badge badge-quiet', it.outcome) : noProofMark(it)
+  if (mark) outcome.append(mark)
+  row.append(project, title, botTag(it.bot), outcome, el('span', 'done-time', clock(it.closedAt)), el('span', 'id', `#${it.number}`))
+  li.append(row)
+  return li
+}
+
+/** Recently finished items under the lanes, grouped by day, newest first. `total` counts them before
+ *  the filter; `shown` keeps how many rows are open across redraws. */
+function doneView({ items, total, older, shown, page, now, onOpen }) {
+  const sec = el('section', 'done')
+  sec.setAttribute('aria-labelledby', 'done-head')
+  const head = el('div', 'done-head')
+  const h = el('h2', 'section-head')
+  h.id = 'done-head'
+  h.append(el('span', null, 'Done'), el('span', 'count', String(items.length)))
+  head.append(h, el('span', 'done-order', 'Newest first'))
+  sec.append(head)
+  const box = el('div', 'done-box')
+  if (!items.length) box.append(el('p', 'lane-empty', total ? 'No done items match these filters.' : 'Nothing finished yet.'))
+  const more = el('button', 'done-more', 'Show 10 more')
+  more.type = 'button'
+  more.id = 'done-more'
+  let drawn = 0
+  let lastKey = null
+  let list = null
+  const groups = el('div', 'done-groups')
+  const drawTo = (end) => {
+    for (const it of items.slice(drawn, end)) {
+      if (dayKey(it.closedAt) !== lastKey) {
+        lastKey = dayKey(it.closedAt)
+        const group = el('section', 'done-group')
+        list = el('ul', 'done-list')
+        group.append(el('h3', 'group-head', dayLabel(it.closedAt, now)), list)
+        groups.append(group)
+      }
+      list.append(doneRow(it, onOpen))
+    }
+    drawn = Math.min(items.length, end)
+    more.hidden = drawn >= items.length
+  }
+  more.addEventListener('click', () => {
+    shown.extra += DONE_ROWS
+    drawTo(page + shown.extra)
+  })
+  drawTo(page + shown.extra)
+  box.append(groups, more)
+  sec.append(box)
+  if (older) sec.append(el('p', 'done-older', 'Older work is in Archive'))
   return sec
 }
 
@@ -660,7 +721,7 @@ function focusMark(root) {
   return a.dataset && a.dataset.uid ? { uid: a.dataset.uid } : a.id ? { id: a.id } : null
 }
 function restoreFocus(root, mark) {
-  const n = mark.uid ? [...root.querySelectorAll('.title-btn')].find((b) => b.dataset.uid === mark.uid) : root.querySelector(`#${CSS.escape(mark.id)}`)
+  const n = mark.uid ? [...root.querySelectorAll('.title-btn, .done-row')].find((b) => b.dataset.uid === mark.uid) : root.querySelector(`#${CSS.escape(mark.id)}`)
   if (n && typeof n.focus === 'function') n.focus()
 }
 
@@ -684,6 +745,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   // Which bots and projects the board and Archive show. Memory only, so it survives live updates.
   const selection = createSelection()
   const filterState = { open: false }
+  const doneShown = { extra: 0 } // rows opened with "Show 10 more"
 
   const head = el('header', 'head')
   const info = el('div', 'head-info')
@@ -742,6 +804,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   tabs.setAttribute('aria-label', 'Lanes')
   const board = el('div', 'board')
   const message = el('div', 'message')
+  const done = el('div', 'done-wrap')
   const archive = el('div', 'archive-wrap')
   const botsBox = el('div', 'bots-wrap')
   const usage = el('div', 'usage-wrap')
@@ -752,7 +815,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   detailBox.hidden = true
   const workersView = createWorkersView({ request, openExternal, timeoutMs, onChange: () => { if (view === 'workers' && !detail && state.phase === 'ok' && workersView.summary()) fresh.textContent = workersView.summary() } })
   workersView.node.hidden = true
-  root.append(head, fullNote, back, message, usage, filterBox, tabs, board, archive, botsBox, workersView.node, detailBox)
+  root.append(head, fullNote, back, message, usage, filterBox, tabs, board, done, archive, botsBox, workersView.node, detailBox)
 
   function showMessage(text, tone, retry) {
     message.replaceChildren(el('p', tone, text))
@@ -817,7 +880,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   if (typeof document.addEventListener === 'function') document.addEventListener('keydown', (e) => e.key === 'Escape' && goBack())
 
   function drawDetail() {
-    tabs.hidden = board.hidden = archive.hidden = botsBox.hidden = usage.hidden = filterBox.hidden = views.hidden = workersView.node.hidden = true
+    tabs.hidden = board.hidden = done.hidden = archive.hidden = botsBox.hidden = usage.hidden = filterBox.hidden = views.hidden = workersView.node.hidden = true
     notice.hidden = true
     message.hidden = true
     back.hidden = false
@@ -859,11 +922,12 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     if (botPage && state.phase === 'ok' && !(state.data.botNames ?? []).includes(botPage.bot)) botPage = null
     tabs.replaceChildren()
     board.replaceChildren()
+    done.replaceChildren()
     archive.replaceChildren()
     botsBox.replaceChildren()
     usage.replaceChildren()
     filterBox.replaceChildren()
-    tabs.hidden = board.hidden = archive.hidden = botsBox.hidden = usage.hidden = filterBox.hidden = workersView.node.hidden = true
+    tabs.hidden = board.hidden = done.hidden = archive.hidden = botsBox.hidden = usage.hidden = filterBox.hidden = workersView.node.hidden = true
     views.hidden = state.phase !== 'ok'
     for (const id of Object.keys(viewButtons)) viewButtons[id].setAttribute('aria-pressed', String(view === id))
     notice.hidden = true
@@ -959,7 +1023,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     tabs.hidden = board.hidden = false
     tabs.style.setProperty('--lanes', String(lanes.length))
     for (const lane of lanes) {
-      const all = lane.id === 'done' ? recent : data.items.filter((i) => i.status === lane.id)
+      const all = data.items.filter((i) => i.status === lane.id)
       const items = shown(all)
       const hidden = all.length - items.length
       // A hidden Needs you item is marked on the lane itself, never only in the filter line.
@@ -997,7 +1061,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       sec.append(h)
       if (hidden) sec.append(el('p', `lane-hidden${lost ? ' lane-lost' : ''}`, `${hidden} hidden by the filter.`))
       else if (items.length === 0) sec.append(el('p', 'lane-empty', lane.empty))
-      for (const it of items) sec.append(lane.id === 'done' ? doneCard(it, openItem) : card(it, openItem))
+      for (const it of items) sec.append(card(it, openItem))
       sections[lane.id] = sec
       board.append(sec)
     }
@@ -1011,6 +1075,9 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       }
     }
     select(active)
+    const narrow = root.clientWidth > 0 && root.clientWidth < NARROW_PX
+    done.replaceChildren(doneView({ items: shown(recent), total: recent.length, older: older.length > 0, shown: doneShown, page: narrow ? DONE_ROWS_NARROW : DONE_ROWS, now: data.fetchedAt, onOpen: openItem }))
+    done.hidden = false
   }
 
   /** Draws again after a filter toggle and puts focus back on the control that was used. */

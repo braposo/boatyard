@@ -46,7 +46,7 @@ You need Orca 1.4.291 or newer.
    ```
 
    Nothing is installed yet. Orca lists the access Boatyard asks for and prints the same command with `--approve <fingerprint>` added. [Read what each permission is for](docs/privacy.md), then run that command.
-2. Open **Boatyard** in Orca's right sidebar. Press **Full view** to see all five lanes side by side.
+2. Open **Boatyard** in Orca's right sidebar. Press **Full view** to see all four lanes side by side.
 3. No bots yet? Press **Get Shipwright** on the board. Shipwright is a bot that designs your other bots. If you already have bots, you can set it up from the **Bots** tab.
 
 ## Which team should I start with?
@@ -98,7 +98,7 @@ The bots, the items and the messages all come from Orca. Boatyard adds the board
 
 ## What needs me?
 
-The **Board** shows every bot's items in five lanes, from Planned to Done. Items that wait for your decision move to **Needs you**, and the count shows in Orca's status bar. Open one to read the question and its choices. **Open chat** takes you to the chat that asked, and you answer there.
+The **Board** shows every bot's open items in four lanes, from Planned to Needs you, with finished work listed below. Items that wait for your decision move to **Needs you**, and the count shows in Orca's status bar. Open one to read the question and its choices. **Open chat** takes you to the chat that asked, and you answer there.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/question-phone-dark.png">

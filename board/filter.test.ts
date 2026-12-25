@@ -1,6 +1,8 @@
 import { assert, test } from 'orca/testing'
 import { NO_PROJECT, applicable, choices, createSelection, matches } from './filter.mjs'
 import { MAX_WORKER_PAGES, readBoard } from './read.mjs'
+import { effective, isSettings, renderRules } from '../bundled/pick.mjs'
+import { readFile } from 'node:fs/promises'
 
 // Synthetic only: a fake CLI keyed by the exact argv the plugin builds.
 const ok = (result) => JSON.stringify({ ok: true, result })
@@ -36,11 +38,11 @@ function cli(open, finished, { fail = '' } = {}) {
 test('each item gets the projects its workers ran in, and none when Orca ties it to none', async () => {
   const open = [item(1, ['ctx_site']), item(2, ['ctx_site', 'ctx_api']), item(3, []), item(4, ['ctx_folder']), item(5, ['ctx_removed']), item(6, ['ctx_unlisted']), item(7, ['ctx_folder', 'ctx_api'])]
   const out = await readBoard(cli(open, [done(8, ['ctx_api'])]).run)
-  assert.deepEqual(out.items.map((i) => i.projects), [['github:org/site'], ['github:org/site', 'repo:api'], [], [], [], [], ['repo:api']])
-  assert.deepEqual(out.finished.map((i) => [i.projects, 'refs' in i]), [[['repo:api'], false]])
+  assert.deepEqual(out.items.map((i) => i.projects), [['site'], ['site', 'api'], [], [], [], [], ['api']])
+  assert.deepEqual(out.finished.map((i) => [i.projects, 'refs' in i]), [[['api'], false]])
   assert.equal(out.projectsKnown, true)
   // Only projects with an item, by name, and no path anywhere.
-  assert.deepEqual(out.projects, [{ id: 'repo:api', name: 'Api' }, { id: 'github:org/site', name: 'Site' }])
+  assert.deepEqual(out.projects, [{ id: 'api', name: 'Api' }, { id: 'site', name: 'Site' }])
   assert.ok(!JSON.stringify(out).includes('/w/'))
 })
 
@@ -99,4 +101,34 @@ test('a selection that is gone is forgotten, and an unreadable project list is n
   assert.equal(sel.bots.size, 0)
   applicable(sel, data)
   assert.deepEqual([...sel.projects], ['p1'])
+})
+
+test('one name per project: tags, old Name: prefixes and Orca names all count as the owner\u2019s', async () => {
+  const titled = (n, title, refs = []) => ({ ...item(n, refs), title })
+  const open = [titled(1, '[web] Tagged'), titled(2, '[SITE] Shouted'), titled(3, 'Old-site: before tags'), titled(4, 'Untagged', ['ctx_site']), titled(5, 'Overnight: upkeep'), titled(6, '[Api] Tag wins over its worker', ['ctx_site'])]
+  const out = await readBoard(cli(open, []).run, { Web: ['site', 'old-site'] })
+  assert.deepEqual(out.items.map((i) => [i.title, i.project, i.name]), [
+    ['[Web] Tagged', 'Web', 'Tagged'],
+    ['[Web] Shouted', 'Web', 'Shouted'],
+    ['Web: before tags', 'Web', 'before tags'],
+    ['Untagged', null, 'Untagged'],
+    ['Overnight: upkeep', null, 'Overnight: upkeep'],
+    ['[Api] Tag wins over its worker', 'Api', 'Tag wins over its worker']
+  ])
+  assert.deepEqual(out.items.map((i) => i.projects), [['web'], ['web'], ['web'], ['web'], [], ['api']])
+  assert.deepEqual(out.projects, [{ id: 'api', name: 'Api' }, { id: 'web', name: 'Web' }])
+})
+
+test('with no names set, spellings that differ only in case are still one project', async () => {
+  const out = await readBoard(cli([{ ...item(1, []), title: '[acme] a' }, { ...item(2, []), title: '[Acme] b' }], []).run)
+  assert.deepEqual(out.projects, [{ id: 'acme', name: 'acme' }])
+  assert.deepEqual(out.items.map((i) => i.title), ['[acme] a', '[acme] b'])
+})
+
+test('the house rules list the owner\u2019s project names, and only from their settings', async () => {
+  const shipped = JSON.parse(await readFile(new URL('../bundled/defaults.json', import.meta.url), 'utf8'))
+  const rules = (s) => renderRules(effective(shipped, s), 'pick', null)
+  assert.ok(rules({}).includes('in square brackets') && !rules({}).includes('project names, spelled'))
+  assert.ok(rules({ projects: { Web: ['site'], Api: [] } }).includes('project names, spelled exactly so: Web (not site), Api.'))
+  assert.equal(isSettings({ projects: ['Web'] }), false)
 })

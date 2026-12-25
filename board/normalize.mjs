@@ -260,17 +260,63 @@ export function normalizeWorkerRepos(page) {
   return out
 }
 
-/** Gives every item the projects its workers ran in (none when Orca ties it to none). Returns the
- *  projects that have at least one item, by name. */
-export function applyProjects(items, { projects, byRepo }, repoByDispatch) {
-  const used = new Set()
+// ---- One name per project ----
+// The owner's names and other spellings come from their settings, never from this code.
+const TAG_RE = /^\s*\[([^[\]\n]{1,40})\]\s*/
+const PREFIX_RE = /^\s*([^:[\]\n]{1,40}):\s+/
+const nameKey = (name) => name.trim().toLowerCase()
+
+/** Every known spelling -> the one name shown. `configured` is { name: [other spellings] }; Orca's
+ *  own project names are known too, and give way to the owner's. */
+export function nameLookup(configured = {}, orcaNames = []) {
+  const out = new Map()
+  for (const name of orcaNames) out.set(nameKey(name), name)
+  for (const [name, others] of Object.entries(configured)) {
+    for (const spelling of [name, ...others]) out.set(nameKey(spelling), name)
+  }
+  // An Orca name that is another spelling of the owner's name follows it.
+  for (const [key, name] of out) out.set(key, out.get(nameKey(name)) ?? name)
+  return out
+}
+
+/** The project a title names: a leading [tag], or a leading "Name:" for a known name, which is how
+ *  items were titled before tags. `title` carries the one spelling; `name` is the title without it. */
+export function readTitle(title, lookup) {
+  const tag = TAG_RE.exec(title)
+  if (tag && tag[1].trim()) {
+    const project = lookup.get(nameKey(tag[1])) ?? tag[1].trim()
+    const name = title.slice(tag[0].length)
+    return { project, name: name || project, title: `[${project}] ${name}`.trimEnd() }
+  }
+  const prefix = PREFIX_RE.exec(title)
+  const project = prefix && lookup.get(nameKey(prefix[1]))
+  if (project) {
+    const name = title.slice(prefix[0].length)
+    return { project, name: name || project, title: `${project}: ${name}` }
+  }
+  return { project: null, name: title, title }
+}
+
+/** Gives every item its title's project (`project`, `name`) and the projects it is filtered by
+ *  (`projects`): the title's, else those its workers ran in. `known` is null when Orca's projects
+ *  could not be read. Returns the projects that have at least one item, by name. */
+export function applyProjects(items, known, repoByDispatch, configured = {}) {
+  const lookup = nameLookup(configured, known?.projects.map((p) => p.name))
+  const byId = new Map(known?.projects.map((p) => [p.id, lookup.get(nameKey(p.name))]))
+  const used = new Map() // key -> name shown
   for (const it of items) {
     const refs = it.refs ?? (it.workers ?? []).map((w) => w.ref)
     delete it.refs
-    it.projects = [...new Set(refs.map((ref) => byRepo.get(repoByDispatch.get(ref))).filter(Boolean))]
-    for (const id of it.projects) used.add(id)
+    const read = readTitle(it.title, lookup)
+    // A name nobody listed keeps the first spelling seen.
+    if (read.project && !lookup.has(nameKey(read.project))) lookup.set(nameKey(read.project), read.project)
+    Object.assign(it, read)
+    if (!known) continue
+    const names = read.project ? [read.project] : refs.map((ref) => byId.get(known.byRepo.get(repoByDispatch.get(ref)))).filter(Boolean)
+    it.projects = [...new Set(names.map(nameKey))]
+    for (const name of names) if (!used.has(nameKey(name))) used.set(nameKey(name), name)
   }
-  return projects.filter((p) => used.has(p.id)).sort((a, b) => a.name.localeCompare(b.name))
+  return [...used].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name))
 }
 
 const pct = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100 ? v : null)

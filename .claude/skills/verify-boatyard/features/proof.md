@@ -6,12 +6,12 @@ What the workers reported, in the item detail, and a **No proof** mark on done i
 
 - `section` the Proof block: who, when, subject, text, Show more.
 - `not-proof` failed, unfinished and silent workers, shown apart.
-- `mark` No proof in the Done lane and Archive. Cancelled items are never marked.
+- `mark` No proof in the Done list and Archive. Cancelled items are never marked.
 - `attached` names of images and files on the item.
 
 ## How to get to it (user POV)
 
-Click a card in the Done lane, or a row in Archive.
+Click a row in the Done list, or a row in Archive.
 
 ## Driving it with panel.py and plugin shot
 

@@ -15,14 +15,25 @@ const AGENT_RE = /^[a-z][a-z0-9-]{0,39}$/
 const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,100}$/
 const ROUTE_RE = /^([a-z][a-z0-9-]{0,39}):([A-Za-z0-9._/-]{1,100}|\*)(?:@([a-z]{1,12}))?$/
 
+const PROJECT_RE = /^[^[\]:\u0000-\u001f\u007f\u2028\u2029]{1,40}$/
+
 export const isRoute = (s) => typeof s === 'string' && ROUTE_RE.test(s)
 
 // ---- defaults and the owner's changes ----
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 /** settings.json as it was parsed: usable only as an object whose known entries have the right shape. */
 export const isSettings = (s) =>
-  isObject(s) && ['rules', 'routes', 'packs', 'charts'].every((k) => s[k] === undefined || isObject(s[k])) && ['avoid', 'privateBots', 'ownRules'].every((k) => s[k] === undefined || Array.isArray(s[k]))
+  isObject(s) && ['rules', 'routes', 'packs', 'charts', 'projects'].every((k) => s[k] === undefined || isObject(s[k])) && ['avoid', 'privateBots', 'ownRules'].every((k) => s[k] === undefined || Array.isArray(s[k]))
 export const SETTINGS_WARNING = 'your settings.json could not be read, so the defaults were used. Fix or remove that file'
+
+/** The owner's project names, each with its other spellings, from their settings. */
+export function projectNames(settings) {
+  const out = {}
+  for (const [name, others] of Object.entries(isObject(settings?.projects) ? settings.projects : {})) {
+    if (PROJECT_RE.test(name)) out[name] = (Array.isArray(others) ? others : []).filter((x) => typeof x === 'string' && PROJECT_RE.test(x))
+  }
+  return out
+}
 
 /** The shipped defaults with the owner's changes on top. `settings` holds only changes. */
 export function effective(defaults, settings) {
@@ -47,13 +58,15 @@ export function effective(defaults, settings) {
   })
   const number = (key) => (Number.isFinite(s[key]) && s[key] >= 0 ? s[key] : defaults[key])
   const list = (key, fallback) => (Array.isArray(s[key]) ? s[key].filter((x) => typeof x === 'string') : fallback)
-  return { rules, routes, packs, setups, waitMinutes: number('waitMinutes'), aheadPoints: number('aheadPoints'), limitPercent: number('limitPercent'), avoid: list('avoid', defaults.avoid), privateBots: list('privateBots', []), ownRules: list('ownRules', []) }
+  return { rules, routes, packs, setups, projects: projectNames(s), waitMinutes: number('waitMinutes'), aheadPoints: number('aheadPoints'), limitPercent: number('limitPercent'), avoid: list('avoid', defaults.avoid), privateBots: list('privateBots', []), ownRules: list('ownRules', []) }
 }
 
 /** The house rules as the text every bot reads. */
 export function renderRules(eff, pickerCommand, addCommand) {
   const on = eff.rules.filter((r) => r.text.trim() !== '')
   const lines = ['# House rules', '', 'Written by Boatyard from its defaults and your changes. Change them in Boatyard, Bots, Defaults: edits to this file are overwritten.', '', '## Every bot', '', ...on.filter((r) => !r.coding && !r.skill).map((r) => `- ${r.text}`)]
+  const names = Object.entries(eff.projects ?? {}).map(([name, others]) => (others.length ? `${name} (not ${others.join(' or ')})` : name))
+  if (names.length) lines.push(`- Your owner’s project names, spelled exactly so: ${names.join(', ')}.`)
   const skills = on.filter((r) => r.skill)
   if (skills.length) lines.push('', '## Core skills, if you have them', '', 'When a line applies, load that skill before going on. Knowing its name is not enough.', '', ...skills.map((r) => `- ${r.text}`))
   const coding = on.filter((r) => r.coding)
