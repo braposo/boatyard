@@ -1,10 +1,12 @@
 // Boatyard worker: read-only handlers, a pure form check (offer.build), and click-only actions: show a workspace,
 // an item or a bot's chat, keep a supervised worker open, and (each only after an explicit confirm) stop a worker, close a
 // finished terminal, copy or move a skill inside a bot's skills folders, save a template, or change a bot's
-// default agent, model or effort. The only thing stored is which bot you chose to handle create requests.
+// default agent, model or effort. The only things stored are the bot you chose to handle create requests, usage history
+// and the last version whose update check ran.
 // Nothing is logged or polled. Reads come from an open panel or editor, or from Orca's own events
 // (agent status, workspace created or removed), at most once every 5 seconds, to keep the status bar
 // count and the "needs you" alerts current. Alerts and the Workers preview stay on this computer.
+// After an update it also runs your "Boatyard update check" automation, if you made one.
 import { nameLookup, pathKey, readTitle } from './board/normalize.mjs'
 import { readBoard, readBotStats, readItem, readLedger, readStatusTimes, runCli } from './board/read.mjs'
 import { MAX_FINISHED, computeStats, liveWorkers, mergeFinished } from './board/ledger.mjs'
@@ -18,6 +20,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { buildOffer, buildCreate } from './board/offer.mjs'
 import { createDefaults } from './board/defaults.mjs'
+import { updateCheck } from './board/updatecheck.mjs'
 import { pick, readModels, readUsage } from './bundled/pick.mjs'
 import { BUILTIN_TEMPLATES } from './board/templates.mjs'
 import { HISTORY_KEY, addSnapshot, analyzeUsage, sanitize, toStored } from './board/history.mjs'
@@ -46,7 +49,8 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     // Only the real plugin is given `defaults`, so only it writes the live files when it starts.
     const own = defaults ?? createDefaults({ home })
     const publish = () => own.publish().catch((e) => orca.log(`defaults.publish failed: ${e && typeof e.code === 'string' ? e.code : 'error'}`))
-    if (defaults) void publish()
+    // Only after the live files are written, so the check an update starts reads the new ones.
+    if (defaults) void publish().then((live) => live && updateCheck(orca, run))
     let inflight = null
     let last = null // { at, result } held in memory only, to absorb repeated clicks
     const openable = new Map() // `${uid} ${ref}` -> workspace id, from the last item.read; memory only

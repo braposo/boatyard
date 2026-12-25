@@ -12,7 +12,7 @@ Orca's sandboxed panel views cannot run the `orca` CLI. Boatyard uses a `trusted
 | --- | --- |
 | `workspace:read` | Lists your workspaces and watches workspace create/remove events to match worker paths and terminals. |
 | `workspace:write` | Opens a workspace when you click **Workspace** / **Show workspace**, and focuses a terminal when you click **Go to terminal**. Orca bundles both host calls under this capability. |
-| `storage:own` | Stores two values in plugin storage: your chosen create-request bot id (`handlerBot`) and provider usage snapshots (`usageHistory`, kept for 14 days, max 1 snapshot per minute and 1,500 per provider). |
+| `storage:own` | Stores three values in plugin storage: your chosen create-request bot id (`handlerBot`), the version whose update check last ran (`updateCheckVersion`) and provider usage snapshots (`usageHistory`, kept for 14 days, max 1 snapshot per minute and 1,500 per provider). |
 | `agent:read` | Reads active agents (`agents.list`) and listens to `agent.status.changed` to update the Workers view, status bar count, and alerts. |
 | `terminal:read` | Reads the last 20 lines of a terminal (`terminal.read`) only when you click **Output**. Output stays in memory only and is never saved or logged. |
 | `notifications:show` | Shows desktop notifications when an item newly enters Needs you or an agent becomes blocked or waiting. |
@@ -20,6 +20,10 @@ Orca's sandboxed panel views cannot run the `orca` CLI. Boatyard uses a `trusted
 Boatyard does **not** request `terminal:send` and never sends keystrokes or text to any terminal.
 
 When you click **Open in Orca**, the worker also runs your system's link opener (`rundll32`, `open` or `xdg-open`, no shell) with one `orca://` item link.
+
+## The update check
+
+If you make an Orca automation named exactly `Boatyard update check` and leave it on, Boatyard runs it (`orca automations run`) the first time it starts on a new version, so a bot can act on an update straight away. A first install counts as a new version. Without that automation, or with it off, nothing runs and Boatyard looks again at each start. If the run fails, it tries again at the next start. Turn the automation off to stop it.
 
 ## Files read and written
 

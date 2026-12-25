@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- If you have an automation named `Boatyard update check` and it is on, Boatyard runs it the first time it starts on a new version, once its live files are written. No permission changes.
 - Finished work is now a list under the board's four lanes, grouped by day and newest first, with its bot and project, outcome, time and number. It shows 10 rows (5 in the sidebar), then **Show 10 more**.
 - One name for each project. Titles can start with `[Project]`, and you can list your names and their other spellings under `projects` in `settings.json`, for example `"projects": { "Acme": ["acme-web"] }`. The filter, pills and titles then use that one name, and the house rules ask bots to title new items that way.
 - Titles are shown without their tag, with the project as a pill beside the bot. The pill shows the same project the filter uses, so an untagged item gets one from where its workers ran. Board cards no longer show workers or the chat label: the item page has both.

@@ -152,6 +152,7 @@ If you'd rather look for yourself, each bot's page shows how much it finished an
 - It never types into a terminal, and it can't answer a question for you.
 - It shows you any change to a bot, its skills or your defaults first, and saves it only when you press **Confirm**.
 - When it starts, it writes its house rules, bundled skills and helper scripts to `~/.orca/boatyard/live/` for your bots to read.
+- After an update, it runs your `Boatyard update check` automation, only if you have made one and it is on. [How that works](docs/privacy.md#the-update-check).
 - It runs as a trusted worker, outside Orca's panel sandbox, because it needs the `orca` command. [Permissions and privacy](docs/privacy.md) lists each permission and every file it reads or writes.
 
 Parts of Boatyard, such as the model picker, have been tested only on Windows so far.
