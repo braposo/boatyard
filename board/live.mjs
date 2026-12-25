@@ -80,11 +80,13 @@ export function needsYouNotice(added) {
   return { title: `${added.length} items need you`, body: clip(added.map((a) => a.title || `#${a.number}`).join(' · '), 140) }
 }
 
+const BOAT_MARK = '\u26F5\uFE0E'
+
 export function statusBarState(count) {
   const n = Number.isFinite(count) && count > 0 ? Math.trunc(count) : 0
   return n > 0
-    ? { text: String(n), icon: 'bell', tone: 'warning', tooltip: `${n} ${n === 1 ? 'item needs' : 'items need'} you. Click to open Boatyard.` }
-    : { text: '0', icon: 'bell', tone: 'neutral', tooltip: 'Nothing needs you. Click to open Boatyard.' }
+    ? { text: `${BOAT_MARK} ${n}`, tone: 'warning', tooltip: `${n} ${n === 1 ? 'item needs' : 'items need'} you. Click to open Boatyard.` }
+    : { text: `${BOAT_MARK} 0`, tone: 'neutral', tooltip: 'Nothing needs you. Click to open Boatyard.' }
 }
 
 const NEEDS_PERSON = new Set(['blocked', 'waiting'])
