@@ -11,7 +11,7 @@ Boatyard is an open source plugin for Orca. It puts the work of all your bots on
   <img src="docs/images/board-light.gif" alt="Animation: the board has five lanes, Planned, In progress, Waiting, Needs you and Done. The item Cache the ferry timetable moves from In progress to Needs you, and the count goes from 1 to 2.">
 </picture>
 
-<sub>All the pictures on this page show the real Boatyard screens, cropped, with made-up data.</sub>
+<sub>The screens on this page are the real Boatyard screens, cropped, with made-up data.</sub>
 
 ## Quick start
 
@@ -26,6 +26,46 @@ You need Orca 1.4.291 or newer.
    Nothing is installed yet. Orca lists the access Boatyard asks for and prints the same command with `--approve <fingerprint>` added. [Read what each permission is for](docs/privacy.md), then run that command.
 2. Open **Boatyard** in Orca's right sidebar. Press **Full view** to see all five lanes side by side.
 3. No bots yet? Press **Get Shipwright** on the board. Shipwright is a bot that designs your other bots. If you already have bots, you can set it up from the **Bots** tab.
+
+## Why we built it
+
+We used to work in workspaces directly. You open one for a change, start an agent, read its terminal and decide what comes next. With several changes at once, you spend your time looking for the chat that has stopped.
+
+Now we develop through bots. You tell a bot what you want. It runs the workers and comes back when it needs a decision or has a result. The workspaces are still there, and you can open one at any time.
+
+Your part is to say what you want, answer questions and judge the result. Boatyard is the screen for that part. Its house rules tell bots to ask you before they merge, deploy or spend money, and to settle small things themselves.
+
+## How bots and you stay in step
+
+Bots track their work as **items**, and we use items as the main channel between bots and you. A chat belongs to one bot, and the answer you need can be far up in it. An item says where the work stands now, and your other bots can read it.
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/items-phone-dark.png">
+  <source media="(max-width: 600px)" srcset="docs/images/items-phone-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/items-dark.png">
+  <img src="docs/images/items-light.png" alt="Diagram. An item called Cache the ferry timetable holds a status, links, results and a question. One bot puts progress and results on it. The question goes to you, and your answer goes back to the bot through the item. Another bot reads the item to follow along. Handoffs and questions between the two bots are direct messages and are not on the item.">
+</picture>
+
+- **On the item.** Status, links to workers and pull requests, results, and any decision that waits for you.
+- **Not on the item.** Bots hand work to each other and ask each other questions by direct message. The conversation about the work stays in the bot's chat.
+
+Orca provides the bots, the items and the messages. Boatyard adds the board across all your bots, the alerts, and the house rules that tell bots what to put on an item.
+
+## Which team should I start with?
+
+Shipwright offers two setups. You accept each bot on its own card, so nothing is created without your yes.
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/setups-phone-dark.png">
+  <source media="(max-width: 600px)" srcset="docs/images/setups-phone-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/setups-dark.png">
+  <img src="docs/images/setups-light.png" alt="Two org charts. Just Shipwright: you ask Shipwright, which designs your own bots. Software factory: you talk to Coordinator, which passes requests to Engineering Lead. Below it are Verifier, in the starter set, and Bug Fixer and Gardener, to add when you need them. Janitor and Shipwright sit beside the team.">
+</picture>
+
+- **Just Shipwright** is for when you don't need a team yet. You add one bot at a time, and Shipwright first checks whether a skill or a bot you already have is enough.
+- **Software factory** is for writing code. You talk to one bot, one bot answers for each change, and a different bot checks the work in the real app. It starts with four bots, and you can add two more later.
+
+You can change the chart to fit how you work. [Why Boatyard works this way](docs/how-we-work.md) explains each role and follows a request from start to finish.
 
 ## What needs me?
 
@@ -101,6 +141,7 @@ Parts of Boatyard, such as the model picker, have been tested only on Windows so
 
 ## More
 
+- [Why Boatyard works this way](docs/how-we-work.md), with the setups and what goes on an item
 - [Guide](docs/guide.md) to every screen, upgrading from `watchbuoy`, and the checks to run before you change the code
 - [Janitor](docs/janitor.md) and its report and cleanup scripts
 - [Permissions and privacy](docs/privacy.md)
