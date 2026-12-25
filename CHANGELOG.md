@@ -6,6 +6,11 @@ No new permissions.
 
 - New icon, cover and screenshots for the plugin listing, with made-up data.
 - The README has an **Install to Orca** button and the `orca://` link to the listing.
+- The model orders use Gemini Neon before Antigravity’s Claude models: medium effort for normal and complex work, high for hard decisions and reviews.
+- Claude Fable is now in the review order, after Codex and before Claude Opus. It has no separate order for plan or copy reviews, so it takes code reviews too.
+- `gemini-pro-orchestrator-neon` is no longer held back. It is in the normal order behind Gemini Neon, which shares its quota, so it is picked only when Neon is not listed or is on your never-use list.
+- A Fable weekly limit, where Orca reports one, now counts when the picker saves a model for later.
+- If you changed an order in Defaults, yours stays as it is.
 
 ## 0.18.0
 

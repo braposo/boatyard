@@ -112,6 +112,43 @@ test('carbon and orchestrator models are never picked by default', () => {
   for (const type of ['small', 'normal', 'complex', 'hard', 'review']) assert.equal((ask(type, { models }) as any).ok, false, type)
 })
 
+const GEMINI = ['gemini-4-neon', 'gemini-4-hydrogen', 'gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator', 'claude-opus-5-5', 'claude-sonnet-5-5']
+const WITH_FABLE = row('claude', ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-fable-5-1', 'claude-fable-5-2', 'fable'])
+const short = (r: any) => `${r.agent}:${r.model}@${r.effort}`
+
+test('Gemini Neon comes before Antigravity’s Claude models', () => {
+  const models = readModels([row('antigravity', GEMINI)])
+  assert.deepEqual(['normal', 'complex', 'hard', 'review'].map((t) => short(ask(t, { models }))), ['antigravity:gemini-4-neon@medium', 'antigravity:gemini-4-neon@medium', 'antigravity:gemini-4-neon@high', 'antigravity:gemini-4-neon@high'])
+  // The Gemini quota spent: Antigravity's Claude bucket takes over.
+  const usage = usageOf({ antigravity: limits('antigravity', { buckets: [{ ...weekly(100, DAY), group: 'Gemini Models' }, { ...weekly(10, DAY), group: 'Claude and GPT models' }] }) })
+  assert.deepEqual(['normal', 'complex', 'hard', 'review'].map((t) => (ask(t, { models, usage }) as any).model), ['claude-sonnet-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-opus-5-5'])
+})
+
+test('Orchestrator Neon is open to routine work, the other orchestrator is not', () => {
+  const models = readModels([row('antigravity', GEMINI)])
+  assert.equal((ask('normal', { models, eff: { ...eff, avoid: ['antigravity:neon'] } }) as any).model, 'gemini-pro-orchestrator-neon')
+  // As the agent's own default too.
+  assert.equal(resolveRoute('antigravity:*', readModels([row('antigravity', ['gemini-pro-orchestrator-neon'])]))?.model, 'gemini-pro-orchestrator-neon')
+  assert.equal(resolveRoute('antigravity:*', readModels([row('antigravity', ['gemini-pro-orchestrator'])])), null)
+})
+
+test('Fable reviews other makers’ work, and its own weekly window can hold it back', () => {
+  const models = readModels([WITH_FABLE, CODEX])
+  const review = (claude: any, author: string = 'codex') => ask('review', { models, author: { agent: author }, usage: usageOf({ claude: limits('claude', claude) }) }) as any
+  assert.equal(review({ weekly: weekly(10, DAY) }).model, 'claude-fable-5-2')
+  assert.equal(review({ weekly: weekly(10, DAY) }, 'claude').agent, 'codex')
+  assert.equal(review({ weekly: weekly(10, DAY), fableWeekly: weekly(100, DAY) }).model, 'claude-opus-5-6')
+  // Ahead of the clock on Fable's window alone: saved for later.
+  assert.equal(review({ weekly: weekly(10, 4 * DAY), fableWeekly: weekly(90, 4 * DAY) }).model, 'claude-opus-5-6')
+  const tight = review({ weekly: weekly(10, DAY), fableWeekly: weekly(100, DAY) })
+  assert.doesNotMatch(tight.reason, /skipped claude/)
+  // Fable's window says nothing about other Claude models.
+  assert.equal((ask('hard', { models, usage: usageOf({ claude: limits('claude', { fableWeekly: weekly(100, DAY) }) }) }) as any).model, 'claude-opus-5-6')
+  // The reason names the Fable window when it is the tighter one.
+  const only = ask('review', { models: readModels([row('claude', ['claude-fable-5-2'])]), usage: usageOf({ claude: limits('claude', { weekly: weekly(10, DAY), fableWeekly: weekly(90, DAY) }) }) }) as any
+  assert.match(only.reason, /claude Fable weekly 90% used/)
+})
+
 test('a task that already changed provider stays or stops', () => {
   const usage = usageOf({ claude: limits('claude', { session: session(100, 3 * H) }) })
   assert.equal((ask('normal', { usage, current: 'claude' }) as any).agent, 'codex')

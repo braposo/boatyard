@@ -43,10 +43,10 @@
   ],
   "routes": {
     "small": ["antigravity:hydrogen", "codex:luna", "claude:haiku", "codex:sol", "claude:sonnet", "cursor:*", "grok:*"],
-    "normal": ["codex:sol", "claude:sonnet", "antigravity:sonnet", "antigravity:hydrogen", "codex:astra", "claude:opus", "cursor:*", "grok:*"],
-    "complex": ["claude:sonnet", "codex:sol@high", "antigravity:sonnet", "claude:opus@medium", "codex:astra", "antigravity:neon", "cursor:*", "grok:*"],
-    "hard": ["claude:opus@medium", "codex:astra", "antigravity:opus", "claude:sonnet@high", "codex:sol@high", "antigravity:neon", "cursor:*", "grok:*"],
-    "review": ["codex:astra", "claude:opus@medium", "antigravity:opus", "codex:sol@high", "claude:sonnet", "antigravity:neon", "cursor:*", "grok:*"]
+    "normal": ["codex:sol", "claude:sonnet", "antigravity:neon@medium", "antigravity:gemini-pro-orchestrator-neon", "antigravity:sonnet", "antigravity:hydrogen", "codex:astra", "claude:opus", "cursor:*", "grok:*"],
+    "complex": ["claude:sonnet", "codex:sol@high", "antigravity:neon@medium", "antigravity:sonnet", "claude:opus@medium", "codex:astra", "cursor:*", "grok:*"],
+    "hard": ["claude:opus@medium", "codex:astra", "antigravity:neon@high", "antigravity:opus", "claude:sonnet@high", "codex:sol@high", "cursor:*", "grok:*"],
+    "review": ["codex:astra", "claude:fable", "claude:opus@medium", "antigravity:neon@high", "antigravity:opus", "codex:sol@high", "claude:sonnet", "cursor:*", "grok:*"]
   },
   "waitMinutes": 45,
   "aheadPoints": 10,

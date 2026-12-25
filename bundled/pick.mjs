@@ -10,6 +10,9 @@ export const TYPES = ['small', 'normal', 'complex', 'hard', 'review']
 export const TYPE_NAMES = { small: 'small work', normal: 'normal work', complex: 'complex work', hard: 'a hard decision', review: 'a review' }
 /** Never chosen unless the route names them. */
 const RESERVED = ['carbon', 'orchestrator']
+/** The one model of a reserved family that routine work may use. */
+const ROUTINE = ['gemini-pro-orchestrator-neon']
+const reserved = (model, family) => RESERVED.includes(family) && !ROUTINE.includes(model)
 const STALE_MS = 30 * 60 * 1000
 const AGENT_RE = /^[a-z][a-z0-9-]{0,39}$/
 const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,100}$/
@@ -128,7 +131,7 @@ export function resolveRoute(entry, models) {
   const list = models[agent]
   if (!list) return null
   let hit = null
-  const open = (x) => !RESERVED.includes(parseModel(x.id).family)
+  const open = (x) => !reserved(x.id, parseModel(x.id).family)
   // An agent may list models with none marked as its default: then the first one it lists.
   if (want === '*') hit = list.find((x) => x.isDefault && open(x)) ?? list.find(open) ?? null
   else
@@ -188,12 +191,15 @@ export function standing(candidate, usage, eff, now) {
     const until = full.every((w) => w.resetsAt !== null) ? Math.max(...full.map((w) => w.resetsAt)) : null
     return { known: true, saved: false, waitMs: until === null ? Infinity : until - now, until, note: until === null ? 'at its limit, reset time unknown' : `at its limit for ${inHours(until - now)}` }
   }
-  const long = windows.find((w) => w.kind !== 'session')
+  // How far a window's use is ahead of the share of it already gone.
+  const lead = (w) => (w.resetsAt !== null && w.minutes ? w.used - 100 * (1 - (w.resetsAt - now) / (w.minutes * 60_000)) : -Infinity)
+  // Fable has a weekly window of its own beside Claude's, and either one can be the tighter.
+  const longs = windows.filter((w) => w.kind !== 'session')
+  const long = longs.find((w) => w.group === 'fable' && lead(w) > lead(longs[0])) ?? longs[0]
   if (!long) return { known: true, saved: false, waitMs: 0, note: `session ${Math.round(windows[0].used)}% used` }
   // Saved for later: used more than `aheadPoints` ahead of the share of the window already gone.
-  const elapsed = long.resetsAt !== null && long.minutes ? 100 * (1 - (long.resetsAt - now) / (long.minutes * 60_000)) : null
-  const saved = elapsed !== null && long.used - elapsed > eff.aheadPoints
-  return { known: true, saved, waitMs: 0, note: `${long.kind} ${Math.round(long.used)}% used${long.resetsAt === null ? '' : `, resets in ${inHours(long.resetsAt - now)}`}` }
+  const saved = lead(long) > eff.aheadPoints
+  return { known: true, saved, waitMs: 0, note: `${long.group === 'fable' ? 'Fable ' : ''}${long.kind} ${Math.round(long.used)}% used${long.resetsAt === null ? '' : `, resets in ${inHours(long.resetsAt - now)}`}` }
 }
 
 const resolveId = (agent, x) => ({ agent, model: x.id, effort: null, ...parseModel(x.id), untested: agent === 'cursor' || agent === 'grok' })
@@ -236,7 +242,7 @@ export function pick({ type, models, usage, eff, now, author = null, current = n
             .sort((x, y) => Number(parseModel(y.id).family !== null) - Number(parseModel(x.id).family !== null) || Number(y.isDefault) - Number(x.isDefault))
             .map((x) => resolveId(a, x))
         )
-        .filter((c) => !RESERVED.includes(c.family) && !avoided(c, eff.avoid))
+        .filter((c) => !reserved(c.model, c.family) && !avoided(c, eff.avoid))
       const routedSame = rated.filter((c) => !sameModel(c))
       const extra = listed.filter((c) => !sameModel(c) && !rated.some((r) => r.agent === c.agent && r.model === c.model)).map((c, i) => ({ ...c, order: rated.length + i, s: standing(c, usage, eff, now) }))
       const others = [...routedSame, ...extra]
@@ -252,12 +258,13 @@ export function pick({ type, models, usage, eff, now, author = null, current = n
     else if (switched) pool = []
   }
   // Ready first, then saved for later, then a short wait; the route order decides within each.
-  const tier = (c) => (c.s.waitMs > 0 ? 2 : c.s.saved ? 1 : 0)
+  const tier = (c) => (c.s.waitMs > limitMs ? 3 : c.s.waitMs > 0 ? 2 : c.s.saved ? 1 : 0)
   const best = [...pool].sort((a, b) => tier(a) - tier(b) || a.order - b.order)[0]
 
   const skipped = []
   for (const agent of [...new Set(rated.map((c) => c.agent))]) {
-    const c = rated.find((x) => x.agent === agent)
+    // The agent's best entry: one model's own limit does not make the whole agent skipped.
+    const c = rated.filter((x) => x.agent === agent).sort((a, b) => tier(a) - tier(b))[0]
     if (best && agent === best.agent) continue
     if (c.s.waitMs > limitMs) skipped.push(`${agent}: ${c.s.note}`)
     else if (c.s.saved) skipped.push(`${agent}: ${c.s.note}, saved for later`)
