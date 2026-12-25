@@ -3,7 +3,7 @@
   "execution": "trusted-worker",
   "id": "boatyard",
   "name": "Boatyard",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "license": "MIT",
   "icon": "icon.png",
   "cover": {
