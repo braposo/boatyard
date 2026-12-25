@@ -134,7 +134,7 @@ Each provider has a meter for its session and its week. Boatyard compares your r
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/usage-phone-dark.png">
   <source media="(max-width: 600px)" srcset="docs/images/usage-phone-light.png">
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/usage-dark.png">
-  <img src="docs/images/usage-light.png" alt="Usage for Claude and Codex. The Codex weekly meter is at 81% and the text says it runs out on Sunday, before it resets on Monday.">
+  <img src="docs/images/usage-light.png" alt="Usage cards for Claude and Codex, showing how much of each session and week is left and when it resets. Codex has 19% of its week left and a warning that it runs out in 1 day 17 hours, before the reset.">
 </picture>
 
 ## Is it really done?
