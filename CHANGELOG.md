@@ -5,6 +5,9 @@
 - Finished work is now a list under the board's four lanes, grouped by day and newest first, with its bot and project, outcome, time and number. It shows 10 rows (5 in the sidebar), then **Show 10 more**.
 - One name for each project. Titles can start with `[Project]`, and you can list your names and their other spellings under `projects` in `settings.json`, for example `"projects": { "Acme": ["acme-web"] }`. The filter, pills and titles then use that one name, and the house rules ask bots to title new items that way.
 - Titles are shown without their tag, with the project as a pill beside the bot. Board cards no longer show workers or the chat label: the item page has both.
+- The Janitor's cleanup card now offers every bot chat whose items are all closed, even one used today, with links to those items. A chat that never had an item still waits until it has been quiet since yesterday. Chats that are working or still owed an answer are left off, and each row shows the chat's title (Orca has no link to a chat).
+- The cleanup card, its list and its result link to the pull requests, branches, repositories, commits and items they name, where there is something on GitHub or in Orca to open. A branch that is only on this computer has no link, and the result does not link branches it may have deleted.
+- A cleanup row that fails now says why. Orca leaves some chats open, such as one still waiting for another bot to answer, and the result used to drop its reason.
 - The Janitor's daily report is now a short message in its chat: a health verdict, the decisions waiting for you and a table of bots with their tokens. The full record is kept on a closed item that the message links to, so the report no longer goes to Needs you. Decisions still do.
 
 ## 0.17.0

@@ -3,9 +3,10 @@
 // for nothing. It acts only on rows of the card on that item, looks at each again just before, and
 // skips any that changed. Nothing is forced.
 import { homedir } from 'node:os'
-import { NO_DAYS, readReplies, resultText } from './cleanup.mjs'
+import { NO_DAYS, commitUrl, linked, readReplies, resultText, tidy } from './cleanup.mjs'
 import { main } from './cleanfind.mjs'
 import { exec as realExec, findAgain, openContext } from './cleanread.mjs'
+import { mentions } from './digest.mjs'
 import { openState, readCardItem } from './cleanstate.mjs'
 import { DAY_MS, stop } from './collect.mjs'
 import { orcaDataDir } from './collectread.mjs'
@@ -25,7 +26,30 @@ const ACTS = {
   automation: (t) => ['orca', ['automations', 'edit', t.id, '--disabled', '--json']],
   pr: (t) => ['gh', ['pr', 'close', String(t.number), '--repo', `github.com/${t.github}`]]
 }
-const undo = (row) => (['branch', 'remote'].includes(row.kind) ? `was at commit ${row.target.oid}` : '')
+/** What brings a deleted branch back: its commit, and the pull request that merged it. */
+function undo(row) {
+  if (!['branch', 'remote'].includes(row.kind)) return ''
+  const { oid } = row.target
+  const repo = row.repoUrl?.replace('https://github.com/', '')
+  const pr = row.why.startsWith('merged in pull request') ? `, ${linked(row.why, row.links?.why)}` : ''
+  return `was at commit ${repo ? `[${oid}](${commitUrl(repo, oid)})` : oid}${pr}`
+}
+
+const json = (text) => {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return null
+  }
+}
+
+/** Why a command did not do it, in the program's own words, or '' when it gave none. Orca leaves some
+ *  chats open and says why for each; it then exits with 1, so the answer is on the failure too. */
+function reason(ctx, out, err) {
+  const answer = json(out)
+  const said = answer?.result?.chats?.find((c) => c.status === 'refused')?.reason ?? answer?.error?.message ?? String(err ?? '').split('\n').map((l) => l.trim()).filter(Boolean).at(-1)
+  return typeof said === 'string' && !mentions(said, ctx.privateWords) ? tidy(said).replace(/[.\s]+$/, '') : ''
+}
 
 async function applyRow(ctx, row) {
   let now
@@ -38,14 +62,22 @@ async function applyRow(ctx, row) {
   if (now.safe !== row.safe || JSON.stringify(now.print) !== JSON.stringify(row.print)) return { state: 'skipped', note: 'it changed since the card' }
   if (row.kind === 'item') return { state: 'ask', note: `ask ${row.target.bot} to close it` }
   const [program, args] = ACTS[row.kind](now.target)
-  const worked = await ctx.exec(program, args, { timeout: 180000 }).then(() => true, () => false)
+  let worked = true
+  let why = ''
+  try {
+    why = reason(ctx, await ctx.exec(program, args, { timeout: 180000 }))
+  } catch (e) {
+    worked = false
+    why = reason(ctx, e?.out, e?.err)
+  }
+  const because = why ? `: ${why}` : ''
   // What counts is how it is afterwards, not what the command said.
   try {
     if (!(await findAgain(ctx, row))) return { state: 'done', note: undo(row) }
   } catch {
-    return { state: 'failed', note: worked ? 'the command ran, but the result could not be checked' : 'the command failed' }
+    return { state: 'failed', note: worked ? 'the command ran, but the result could not be checked' : `the command failed${because}` }
   }
-  return { state: 'failed', note: worked ? 'it was left as it is' : 'the command refused or failed' }
+  return { state: 'failed', note: why ? `it was left as it is${because}` : worked ? 'it was left as it is' : 'the command refused or failed, and gave no reason' }
 }
 
 export async function cleanApply(argv, { clock = Date.now, home = homedir(), dataDir = orcaDataDir(), exec = realExec } = {}) {
