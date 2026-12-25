@@ -672,7 +672,7 @@ const withTimeout = (p, ms) =>
 
 /** `request()` resolves with the worker's `board.read` answer; nothing else supplies data. */
 export function mount(root, request, { timeoutMs = 30000, openExternal, subscribe, fullView = false } = {}) {
-  root.classList.add('wb')
+  root.classList.add('by')
   let active = 'planned'
   let view = 'board' // board | archive | bots | workers
   let busy = false
