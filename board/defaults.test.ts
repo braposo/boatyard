@@ -24,8 +24,10 @@ test('publishing writes the live files; nothing is stored until you change somet
   const rules = readText(join(live, 'rules.md'))
   assert.match(rules, /Ask the owner before merging/)
   const everyBot = rules.split('## Every bot')[1].split('\n## ')[0]
+  const chatsRule = 'Give each new piece of work its own short chat with one deliverable (send it to yourself with --chat new). Hand it a short summary of what it needs instead of carrying on in a long chat. Fixes to the same deliverable stay with it.'
   const contextRule = "Context isn't a task. Do what was asked. If you're not sure something is part of it, leave it out and say so."
   const roleRule = 'Stick to your role. If part of a request belongs to another role, do your part and pass the rest back.'
+  assert.ok(everyBot.includes(`\n- ${chatsRule}\n`), 'chats rule in Every bot')
   assert.ok(everyBot.includes(`\n- ${contextRule}\n`), 'context rule in Every bot')
   assert.ok(everyBot.includes(`\n- ${roleRule}\n`), 'role rule in Every bot')
   assert.doesNotMatch(everyBot, /\*\*/)
@@ -33,6 +35,7 @@ test('publishing writes the live files; nothing is stored until you change somet
   assert.ok(!existsSync(d.paths.settingsFile))
   const view: any = await d.view()
   assert.ok(view.rules.every((r: any) => !r.changed))
+  assert.equal(view.rules.find((r: any) => r.id === 'chats')?.text, chatsRule)
   assert.equal(view.rules.find((r: any) => r.id === 'context')?.text, contextRule)
   assert.equal(view.rules.find((r: any) => r.id === 'role')?.text, roleRule)
   rmSync(home, { recursive: true, force: true })
