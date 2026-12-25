@@ -68,7 +68,9 @@ test('the real worker answer renders four lanes, the Done list and usage, with n
   await settle()
   const text = root.textContent
   assert.ok(!text.includes('Reading the open items'))
-  for (const t of ['Planned', 'In progress', 'Waiting', 'Needs you', 'Done', 'Synthetic title 1', 'Synthetic title 2', 'Synthetic title 3', 'Synthetic title 4', 'Alpha', 'Beta', 'model-a', 'ws-one', 'Question', '4 open · 2 bots']) assert.ok(text.includes(t), t)
+  for (const t of ['Planned', 'In progress', 'Waiting', 'Needs you', 'Done', 'Synthetic title 1', 'Synthetic title 2', 'Synthetic title 3', 'Synthetic title 4', 'Alpha', 'Beta', 'Question', '4 open · 2 bots']) assert.ok(text.includes(t), t)
+  // Workers and the chat are on the item page, not the card.
+  for (const t of ['model-a', 'ws-one', 'Home chat', 'Working']) assert.ok(!text.includes(t), t)
   // Done list: recent items for every bot, cancelled marked; older ones are not on the board.
   const lane = root.find((n) => n.className === 'done')!.textContent
   assert.ok(lane.includes('Older work is in Archive') && lane.includes('Yesterday'))
@@ -125,7 +127,7 @@ test('a rejected request and an answer that breaks rendering both end in an erro
   await settle()
   assert.ok(a.textContent.includes('could not reach'))
   const b = new Node_('div')
-  const broken = { ok: true, items: [{ id: 'x', number: 1, status: 'planned', statusLabel: 'Planned', title: 't', workers: null }], bots: 1, usage: [], finished: [], hidden: 0, fetchedAt: 1 }
+  const broken = { ok: true, items: [{ id: 'x', number: 1, status: 'planned', statusLabel: 'Planned', title: 't', workers: [] }], bots: 1, usage: [], finished: null, hidden: 0, fetchedAt: 1 }
   mount(b as any, async () => broken)
   await settle()
   assert.ok(b.textContent.includes('could not be shown'))
@@ -146,7 +148,7 @@ test('clicking a card reads that item on demand and shows its real fields, then 
   await settle()
   assert.deepEqual(asked, ['u1'])
   const text = root.textContent
-  for (const t of ['#1', 'Synthetic title 1', 'Alpha', 'In progress', 'Synthetic done means', 'Synthetic description', 'Claude model-a', 'Working', 'Synthetic worker task', 'ws-one', 'Synthetic comment', 'Planned', 'In progress', 'Synthetic note', 'Back to Board', 'You', 'owner']) assert.ok(text.includes(t), t)
+  for (const t of ['#1', 'Synthetic title 1', 'Alpha', 'In progress', 'Synthetic done means', 'Synthetic description', 'Home chat', 'Claude model-a', 'Working', 'Synthetic worker task', 'ws-one', 'Synthetic comment', 'Planned', 'In progress', 'Synthetic note', 'Back to Board', 'You', 'owner']) assert.ok(text.includes(t), t)
   assert.ok(text.indexOf('Synthetic note') < text.indexOf('Synthetic comment')) // newest first
   // Only the github.com pull request link is offered; it opens through the host on a click.
   assert.ok(!text.includes('evil.example'))
@@ -523,8 +525,8 @@ for (const [width, first] of [[1000, 10], [400, 5]]) {
     await settle()
     const rows = () => all(root, (n) => n.className === 'done-row')
     assert.equal(rows().length, first)
-    assert.equal(rows()[0].children[0].textContent, 'Web')
-    assert.equal(rows()[0].children[1].textContent, 'Row 1') // the tag is not repeated in the title
+    assert.equal(rows()[0].children[0].textContent, 'Row 1') // the tag is not repeated in the title
+    assert.deepEqual(rows()[0].children[1].children.map((c) => c.className), ['bot', 'project-pill'])
     assert.equal(root.find((n) => n.id === 'done-head')!.textContent, 'Done 23')
     root.find((n) => n.id === 'done-more')!.click()
     assert.equal(rows().length, first + 10)
@@ -540,4 +542,28 @@ test('an empty Done list says so', async () => {
   await settle()
   const list = root.find((n) => n.className === 'done')!.textContent
   assert.ok(list.includes('Nothing finished yet.') && !list.includes('Archive'))
+})
+
+test('a tagged title is shown without the tag, with a project pill beside the bot, on cards, Archive and the item', async () => {
+  const tagged = { id: 'o', number: 1, bot: 'Alpha', title: '[Web] Fix it', project: 'Web', name: 'Fix it', status: 'planned', statusLabel: 'Planned', workers: [] }
+  const plain = { ...tagged, id: 'p', number: 2, title: 'Tidy', project: null, name: 'Tidy' }
+  const old = { ...finishedRows(1)[0], closedAt: Date.now() - (DONE_DAYS + 1) * DAY }
+  const board = await doneBoard([old], { items: [tagged, plain] })()
+  const root = new Node_('div')
+  mount(root as any, async (name: string) => (name === 'board.read' ? board : { ok: true, item: { id: 'o', number: 1, bot: 'Alpha', title: '[Web] Fix it', origin: 'Chat', statusLabel: 'Planned', workers: [], reports: [], prs: [], urls: [], events: [], attached: [], eventsTotal: 0 } }))
+  await settle()
+  const pills = (n: Node_) => all(n, (x) => x.className === 'project-pill').map((x) => x.textContent)
+  const cards = all(root, (n) => n.tag === 'article')
+  assert.deepEqual(cards.map(pills), [['Web'], []])
+  assert.ok(cards[0].textContent.includes('Fix it') && !cards[0].textContent.includes('[Web]'))
+  switchOf(root, 'Archive').click()
+  const archive = root.find((n) => n.className === 'archive')!
+  assert.deepEqual(pills(archive), ['Web'])
+  assert.ok(!archive.textContent.includes('[Web]'))
+  switchOf(root, 'Board').click()
+  buttonWith(root, 'Fix it').click()
+  await settle()
+  const detail = root.find((n) => n.className === 'detail')!
+  assert.deepEqual(pills(detail), ['Web'])
+  assert.ok(detail.textContent.includes('Fix it') && detail.textContent.includes('Chat') && !detail.textContent.includes('[Web]'))
 })

@@ -15,3 +15,13 @@ export function friendlyModel(agent, model) {
   if (m) return `Gemini ${m[1]} ${cap(m[2])}`
   return [from, model].filter(Boolean).join(' ')
 }
+
+/** The project's pill, shown beside the bot's. Null for an item with no project. */
+export function projectPill(name) {
+  if (!name) return null
+  const pill = document.createElement('span')
+  pill.className = 'project-pill'
+  pill.textContent = name
+  pill.title = `Project: ${name}`
+  return pill
+}

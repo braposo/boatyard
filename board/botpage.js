@@ -1,7 +1,7 @@
 // One bot's page, opened from its name on the Bots tab: Work, Stats and Setup. Every number here
 // was reported by Orca; one that was not says so.
 import { botSkills, confirmFlow } from './skillsui.js'
-import { friendlyModel } from './names.js'
+import { friendlyModel, projectPill } from './names.js'
 
 const PAGE = 50
 const STATUS_GROUPS = [
@@ -63,13 +63,15 @@ function ask(page, key, request, name, input) {
 function openCard(item, now, onOpen) {
   const li = el('li', `card${item.status === 'needs_you' ? ' card-action' : ''}`)
   const title = el('h4', 'title')
-  const b = button(item.title, 'title-btn', () => onOpen(item, b))
+  const b = button(item.name ?? item.title, 'title-btn', () => onOpen(item, b))
   b.dataset.uid = item.id
   b.setAttribute('aria-label', `Open item ${item.number}: ${item.title}`)
   title.append(b)
   const head = el('div', 'card-head')
   head.append(title, el('span', 'id', `#${item.number}`))
   const meta = el('p', 'meta-line')
+  const pill = projectPill(item.project)
+  if (pill) meta.append(pill)
   if (item.kind === 'action') meta.append(el('span', 'badge badge-action', 'Question'))
   if (item.createdAt) meta.append(el('span', 'origin', `made ${ago(item.createdAt, now)}`))
   li.append(head, meta)
@@ -88,10 +90,12 @@ function finishedList(items, onOpen) {
       row.dataset.uid = it.id
       row.setAttribute('aria-label', `Open item ${it.number}: ${it.title}`)
       const marks = el('span', 'bp-marks')
+      const pill = projectPill(it.project)
+      if (pill) marks.append(pill)
       if (it.outcome === 'Cancelled') marks.append(el('span', 'badge', it.outcome))
       if (it.proof === false) marks.append(el('span', 'noproof', 'No proof'))
       marks.append(el('span', 'bp-date', day(it.closedAt)))
-      row.append(el('span', 'id', `#${it.number}`), el('span', 'bp-row-title', it.title), marks)
+      row.append(el('span', 'id', `#${it.number}`), el('span', 'bp-row-title', it.name ?? it.title), marks)
       li.append(row)
       ul.append(li)
     }

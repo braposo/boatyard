@@ -509,6 +509,7 @@ export function normalizeDetail(page, uid) {
     number,
     bot: str(raw.owner && raw.owner.name, BOT_NAME_RE),
     title: raw.title,
+    origin: Object.hasOwn(ORIGIN, raw.chat?.kind) ? ORIGIN[raw.chat.kind] : null,
     statusLabel: label(raw.status),
     doneMeans: long(raw.doneMeans, 1200),
     description: long(raw.description, 2000),

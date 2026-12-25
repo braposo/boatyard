@@ -83,6 +83,18 @@ async function readBotItems(run, bot, closed = false) {
   return normalizePages(pages, bot, { truncated, kind: closed ? 'finished' : 'open' })
 }
 
+/** Fallback for a workspace worker-show gave only as an internal id: the bot's own work list. */
+async function nameWorkspaces(run, bot, workers, infoByRef) {
+  const lacking = workers.filter((w) => w.workspace === null && infoByRef.has(w.ref))
+  if (lacking.length === 0) return
+  try {
+    const names = normalizeWorkList(await getJson(run, workListArgs(bot)))
+    for (const w of lacking) if (names.has(w.ref)) w.workspace = names.get(w.ref)
+  } catch {
+    // stays unknown
+  }
+}
+
 /** Model and workspace per worker. A failure here only leaves those values out; it never fails
  *  the board. Small fixed concurrency, no retries. */
 async function enrich(run, items, bots) {
@@ -102,18 +114,7 @@ async function enrich(run, items, bots) {
   }
   await Promise.all([lane(), lane(), lane(), lane()])
   applyWorkerInfo(items, infoByRef)
-  // Fallback for a workspace worker-show gave only as an internal id: the bot's own work list.
-  for (const bot of bots) {
-    const lacking = items.filter((i) => i.bot === bot.name && i.workers.some((w) => w.workspace === null && infoByRef.has(w.ref)))
-    if (lacking.length === 0) continue
-    let names
-    try {
-      names = normalizeWorkList(await getJson(run, workListArgs(bot.name)))
-    } catch {
-      continue
-    }
-    for (const it of lacking) for (const w of it.workers) if (w.workspace === null && names.has(w.ref)) w.workspace = names.get(w.ref)
-  }
+  for (const bot of bots) await nameWorkspaces(run, bot.name, items.filter((i) => i.bot === bot.name).flatMap((i) => i.workers), infoByRef)
   return { workersRead: infoByRef.size, workersTotal: refs.length }
 }
 
@@ -218,7 +219,7 @@ async function readShow(run, uid) {
 }
 
 /** One item's detail, read on demand when its card is opened: `bot item show <uid>` (every page
- *  of it) plus `worker-show` for each linked worker (at most 10). A worker that cannot be read only
+ *  of it) plus `worker-show` for each linked worker (the 20 the page lists). A worker that cannot be read only
  *  loses its model and workspace. `uid` must match a strict pattern; the answer must be for that
  *  item. */
 export async function readItem(uid, run = runCli, paths = new Map(), asked = {}) {
@@ -227,7 +228,7 @@ export async function readItem(uid, run = runCli, paths = new Map(), asked = {})
   const detail = normalizeDetail(page, uid)
   // For the worker only, like the paths: the chat ids never reach a panel.
   if (detail.question) Object.assign(asked, askedFrom(page))
-  const refs = [...new Set(detail.workers.map((w) => w.ref).filter(isDispatchRef))].slice(0, 10)
+  const refs = [...new Set(detail.workers.map((w) => w.ref).filter(isDispatchRef))]
   const infoByRef = new Map()
   await Promise.all(
     refs.map(async (ref) => {
@@ -242,6 +243,7 @@ export async function readItem(uid, run = runCli, paths = new Map(), asked = {})
     })
   )
   applyWorkerInfo([detail], infoByRef)
+  if (detail.bot) await nameWorkspaces(run, detail.bot, detail.workers, infoByRef)
   return detail
 }
 

@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-- Finished work is now a list under the board's four lanes, grouped by day and newest first, with a project chip, bot, outcome, time and number. It shows 10 rows (5 in the sidebar), then **Show 10 more**.
-- One name for each project. Titles can start with `[Project]`, and you can list your names and their other spellings under `projects` in `settings.json`, for example `"projects": { "Acme": ["acme-web"] }`. The filter, chips and titles then use that one name, and the house rules ask bots to title new items that way.
+- Finished work is now a list under the board's four lanes, grouped by day and newest first, with its bot and project, outcome, time and number. It shows 10 rows (5 in the sidebar), then **Show 10 more**.
+- One name for each project. Titles can start with `[Project]`, and you can list your names and their other spellings under `projects` in `settings.json`, for example `"projects": { "Acme": ["acme-web"] }`. The filter, pills and titles then use that one name, and the house rules ask bots to title new items that way.
+- Titles are shown without their tag, with the project as a pill beside the bot. Board cards no longer show workers or the chat label: the item page has both.
 - The Janitor's daily report is now a short message in its chat: a health verdict, the decisions waiting for you and a table of bots with their tokens. The full record is kept on a closed item that the message links to, so the report no longer goes to Needs you. Decisions still do.
 
 ## 0.17.0

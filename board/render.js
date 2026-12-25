@@ -3,7 +3,7 @@ import { botPageView } from './botpage.js'
 import { createWorkersView } from './workersview.js'
 import { applicable, clearSelection, createSelection, matches } from './filter.mjs'
 import { filterBar } from './filterbar.js'
-import { friendlyModel } from './names.js'
+import { friendlyModel, projectPill } from './names.js'
 // Finished items stay in the Done list for this many days after Orca's completion time (`closedAt`);
 // older ones move to the Archive list. The one place to change it.
 export const DONE_DAYS = 3
@@ -77,10 +77,19 @@ function workerLine(w, tag = 'div') {
   return line
 }
 
+/** The bot's pill and the project's, side by side. */
+function itemTags(item) {
+  const tags = el('span', 'tags')
+  tags.append(botTag(item.bot))
+  const pill = projectPill(item.project)
+  if (pill) tags.append(pill)
+  return tags
+}
+
 /** The title is the card's one control: a real button whose hit area covers the whole card. */
 function openTitle(item, onOpen) {
   const h = el('h3', 'title')
-  const b = el('button', 'title-btn', item.title)
+  const b = el('button', 'title-btn', item.name ?? item.title)
   b.type = 'button'
   b.title = item.title
   b.dataset.uid = item.id
@@ -97,19 +106,15 @@ function cardHead(item, onOpen) {
   return head
 }
 
-/** Open work: title first, one meta line (bot, origin, number), then workers. Status is the lane's job. */
+/** Open work: title first, then one meta line (bot, project). Status is the lane's job; the chat and
+ *  the workers are on the item's own page. */
 function card(item, onOpen) {
   const asks = item.kind === 'action'
   const c = el('article', `card${asks ? ' card-action' : ''}`)
   c.setAttribute('aria-label', `Item ${item.number}, ${item.statusLabel}`)
   const badge = asks ? text('badge badge-action', 'Question') : null
   if (badge) badge.title = 'Orca holds a question for you on this item'
-  c.append(cardHead(item, onOpen), metaLine([botTag(item.bot), text('origin', item.origin), badge]))
-  if (item.workers.length) {
-    const workers = el('div', 'workers')
-    for (const w of item.workers) workers.append(workerLine(w))
-    c.append(workers)
-  }
+  c.append(cardHead(item, onOpen), metaLine([itemTags(item), badge]))
   return c
 }
 
@@ -242,7 +247,7 @@ function usageSection(usage, trend = [], state = {}) {
   return sec
 }
 
-/** One finished item of the Done list. The project chip stands in for the title's own tag. */
+/** One finished item of the Done list. */
 function doneRow(it, onOpen) {
   const li = el('li', 'done-item')
   const row = el('button', 'done-row')
@@ -252,14 +257,12 @@ function doneRow(it, onOpen) {
   const said = [it.title, it.bot, cancelled ? it.outcome : null, it.proof === false ? 'No proof' : null, `finished ${finishedAt(it.closedAt)}`]
   row.setAttribute('aria-label', `Open item ${it.number}: ${said.filter(Boolean).join(', ')}`)
   row.addEventListener('click', () => onOpen(it, row))
-  const project = el('span', 'done-project')
-  if (it.project) project.append(el('span', 'badge', it.project))
   const title = el('span', 'done-title', it.name ?? it.title)
   title.title = it.title
   const outcome = el('span', 'done-outcome')
   const mark = cancelled ? el('span', 'badge badge-quiet', it.outcome) : noProofMark(it)
   if (mark) outcome.append(mark)
-  row.append(project, title, botTag(it.bot), outcome, el('span', 'done-time', clock(it.closedAt)), el('span', 'id', `#${it.number}`))
+  row.append(title, itemTags(it), outcome, el('span', 'done-time', clock(it.closedAt)), el('span', 'id', `#${it.number}`))
   li.append(row)
   return li
 }
@@ -347,7 +350,7 @@ function archiveView(items, onOpen, now, hidden = 0) {
       row.dataset.uid = it.id
       row.setAttribute('aria-label', `Open item ${it.number}: ${it.title}`)
       row.addEventListener('click', () => onOpen(it, row))
-      const title = el('span', 'archive-title', it.title)
+      const title = el('span', 'archive-title', it.name ?? it.title)
       title.title = it.title
       const sub = el('span', 'archive-sub')
       const cancelled = it.outcome.toLowerCase() === 'cancelled'
@@ -355,7 +358,7 @@ function archiveView(items, onOpen, now, hidden = 0) {
       const mark = noProofMark(it)
       outcome.append(el('span', cancelled ? 'badge' : 'outcome-quiet', it.outcome))
       if (mark) outcome.append(mark)
-      sub.append(botTag(it.bot), outcome)
+      sub.append(itemTags(it), outcome)
       row.append(el('span', 'id', `#${it.number}`), title, sub, el('span', 'archive-date', clock(it.closedAt)))
       li.append(row)
       list.append(li)
@@ -580,7 +583,7 @@ function decisionView(q, context) {
   return box
 }
 
-function detailView(d, { openExternal, onNote, onShow, onChat, onOpenInOrca, findItem, openItem }) {
+function detailView(d, { item = {}, openExternal, onNote, onShow, onChat, onOpenInOrca, findItem, openItem }) {
   const now = Date.now()
   const open = (url) =>
     Promise.resolve()
@@ -595,6 +598,9 @@ function detailView(d, { openExternal, onNote, onShow, onChat, onOpenInOrca, fin
   top.append(el('span', 'id', `#${d.number}`))
   if (d.statusLabel) top.append(el('span', `badge${d.statusLabel === 'Done' || d.statusLabel === 'Cancelled' ? ' badge-quiet' : ''}`, d.statusLabel))
   if (d.bot) top.append(botTag(d.bot))
+  const pill = projectPill(item.project)
+  if (pill) top.append(pill)
+  if (d.origin) top.append(el('span', 'origin', d.origin))
   const last = d.lastActivityAt || (d.events[0] && d.events[0].at) || null
   const times = el('p', 'meta-line')
   if (d.createdAt) times.append(text('origin', `Created ${finishedAt(d.createdAt)}`))
@@ -604,7 +610,7 @@ function detailView(d, { openExternal, onNote, onShow, onChat, onOpenInOrca, fin
     t.title = finishedAt(last)
     times.append(t)
   }
-  head.append(top, el('h2', 'detail-title', d.title), times)
+  head.append(top, el('h2', 'detail-title', item.project ? item.name : d.title), times)
   if (d.canOpenInOrca && onOpenInOrca) {
     const b = el('button', 'btn btn-primary detail-open', 'Open in Orca')
     b.type = 'button'
@@ -906,7 +912,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       note.hidden = !t
       detail.note = t
     }
-    detailBox.replaceChildren(note, detailView(detail.data, { openExternal, onShow: (ref) => Promise.resolve().then(() => request('workspace.open', { uid: detail.item.id, ref })).then((a) => setNote(a && a.ok === true ? '' : (a && a.message) || 'The workspace could not be shown.'), () => setNote('The workspace could not be shown.')), onChat: () => Promise.resolve().then(() => request('item.chat', { uid: detail.item.id })).then((a) => setNote(a && a.ok === true ? '' : (a && a.message) || 'Orca could not open that chat.'), () => setNote('Orca could not open that chat.')), onOpenInOrca: () => Promise.resolve().then(() => request('item.open', { uid: detail.item.id })).then((a) => setNote(a && a.ok === true ? `Asked Orca to open #${detail.item.number}.` : (a && a.message) || 'Orca could not open that item.'), () => setNote('Orca could not open that item.')), onNote: setNote, findItem: (n) => [...state.data.items, ...state.data.finished].find((i) => i.number === n) || null, openItem: (it) => openItem(it, detail.trigger, detail) }))
+    detailBox.replaceChildren(note, detailView(detail.data, { item: detail.item, openExternal, onShow: (ref) => Promise.resolve().then(() => request('workspace.open', { uid: detail.item.id, ref })).then((a) => setNote(a && a.ok === true ? '' : (a && a.message) || 'The workspace could not be shown.'), () => setNote('The workspace could not be shown.')), onChat: () => Promise.resolve().then(() => request('item.chat', { uid: detail.item.id })).then((a) => setNote(a && a.ok === true ? '' : (a && a.message) || 'Orca could not open that chat.'), () => setNote('Orca could not open that chat.')), onOpenInOrca: () => Promise.resolve().then(() => request('item.open', { uid: detail.item.id })).then((a) => setNote(a && a.ok === true ? `Asked Orca to open #${detail.item.number}.` : (a && a.message) || 'Orca could not open that item.'), () => setNote('Orca could not open that item.')), onNote: setNote, findItem: (n) => [...state.data.items, ...state.data.finished].find((i) => i.number === n) || null, openItem: (it) => openItem(it, detail.trigger, detail) }))
     if (typeof back.focus === 'function') back.focus()
   }
 
@@ -959,7 +965,6 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     if (data.projectsKnown === false) warnings.push('Projects could not be read, so the board cannot be filtered by project.')
     if (data.hidden > 0) warnings.push(`${data.hidden} open item(s) with an unrecognised status are not shown.`)
     if (data.finishedHidden > 0) warnings.push(`${data.finishedHidden} finished item(s) without a completion time are not shown.`)
-    if (data.workersRead < data.workersTotal) warnings.push('Some workers could not be read, so their model and workspace are not shown.')
     if (data.countsMatch === false || data.finishedMatch === false) warnings.push('An item count does not match the command line summary.')
     if (warnings.length) {
       notice.textContent = warnings.join(' ')

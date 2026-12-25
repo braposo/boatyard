@@ -530,7 +530,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
         const paths = new Map()
         const asked = {}
         const item = await readOne(uid, undefined, paths, asked)
-        item.title = readTitle(item.title, nameLookup(projectNames())).title
+        item.title = readTitle(item.title, nameLookup(projectNames(), last?.result.projects?.map((x) => x.name))).title
         await resolveWorkspaces(uid, item, paths)
         if (asked.chat) askChats.set(uid, asked)
         else askChats.delete(uid)
