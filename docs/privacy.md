@@ -1,0 +1,33 @@
+# Permissions and privacy
+
+Boatyard runs locally on your computer and makes no network requests of its own.
+
+## Why it uses `trusted-worker`
+
+Orca's sandboxed panel views cannot run the `orca` CLI. Boatyard uses a `trusted-worker` Node process on your machine so it can read bot, project, automation, usage, and worker state via fixed `execFile` calls to the `orca` CLI (no shell, scrubbed environment, 20-second timeout). Dynamic inputs such as bot names, pagination cursors, and dispatch ids are checked against strict patterns before being passed.
+
+## Capabilities requested
+
+| Capability | What Boatyard uses it for |
+| --- | --- |
+| `workspace:read` | Lists your workspaces and watches workspace create/remove events to match worker paths and terminals. |
+| `workspace:write` | Opens a workspace when you click **Workspace** / **Show workspace**, and focuses a terminal when you click **Go to terminal**. Orca bundles both host calls under this capability. |
+| `storage:own` | Stores two values in plugin storage: your chosen create-request bot id (`handlerBot`) and provider usage snapshots (`usageHistory`, kept for 14 days, max 1 snapshot per minute and 1,500 per provider). |
+| `agent:read` | Reads active agents (`agents.list`) and listens to `agent.status.changed` to update the Workers view, status bar count, and alerts. |
+| `terminal:read` | Reads the last 20 lines of a terminal (`terminal.read`) only when you click **Output**. Output stays in memory only and is never saved or logged. |
+| `notifications:show` | Shows desktop notifications when an item newly enters Needs you or an agent becomes blocked or waiting. |
+
+Boatyard does **not** request `terminal:send` and never sends keystrokes or text to any terminal.
+
+When you click **Open in Orca**, the worker also runs your system's link opener (`rundll32`, `open` or `xdg-open`, no shell) with one `orca://` item link.
+
+## Files read and written
+
+- **Read:** `<home>/.orca/bots/*/bot.json`, `SOUL.md`, `skills/`, `skills-disabled/`, `~/.claude/skills`, `~/.agents/skills`, and user templates under `~/.orca/boatyard/templates/` (plus legacy `~/.orca/watchbuoy/templates/`). Boatyard never edits `SOUL.md`, `AGENTS.md`, `CLAUDE.md`, or `bot.json`.
+- **Read only by the collector script, when you or the Janitor run it:** Orca's item, chat, worker and bot-work databases, opened read-only, for ids, folders, statuses and times; the size of each bot's `MEMORY.md`; and Claude's session logs, from which only token counts, skill names, ids, times and the working folder are kept. To know what to leave out, it reads the ids, folders and start links of private bots' chats too, and nothing else of them. Orca's bot, automation and clean-up lists cover every bot at once; private bots' rows are dropped as they arrive.
+- **Read and written only by the message digest script, when you or the Janitor run it:** the same databases, and the text of the messages you typed in active item chats, written to one temporary file.
+- **Read and written only by the cleanup scripts, when the Janitor or you run them:** Orca's lists and the same databases, your repositories through read-only `git` and `gh` commands, and your replies on cleanup cards. The keep list and cards are saved in `<home>/.orca/boatyard/janitor/`; cards go after 60 days. The apply script changes only the rows you said yes to.
+- **Written automatically on start:** helper scripts (the Janitor's collector and digest among them), house rules, setup charts, and bundled skills under `<home>/.orca/boatyard/live/`, plus `<home>/.orca/boatyard/projects/index.md` once if missing (never overwritten).
+- **Written on first Full view click:** `<home>/.orca/boatyard/Boatyard/Board.boatyard.json` (never overwritten).
+- **Written only after you click Confirm:** changes and your own rules in `<home>/.orca/boatyard/settings.json`, user templates, copying or moving skills inside a bot's `skills/` or `skills-disabled/` folder, and updating a bot's default agent, model, or effort via `orca bot set`. Confirmation tokens work once and expire after 5 minutes. (A newly created bot whose own `SOUL.md` includes Boatyard's `add-skills` line can also run `live/add-skills` once into its own `skills/` folder.)
+- **Never stored or logged by the plugin:** account emails, user ids, plans, spend, chat messages, or terminal output. Error logs record only fixed codes or system error codes.

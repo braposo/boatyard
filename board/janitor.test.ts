@@ -19,7 +19,7 @@ const start = async (home: string, works = true) => {
   return d
 }
 
-test('the Janitor card is within Orca’s limits, has the core skills and matches the README', () => {
+test('the Janitor card is within Orca’s limits, has the core skills and matches docs/janitor.md', () => {
   const card: any = janitorCard(DEFAULTS.packs, SHIPPED)
   assert.ok(card.ok && card.skillsOnCard)
   assert.equal(card.files.length, 0)
@@ -27,7 +27,7 @@ test('the Janitor card is within Orca’s limits, has the core skills and matche
   for (const f of ['purpose', 'watches', 'does', 'reports'] as const) assert.ok(arg(`--${f}`).length <= CARD_LIMITS[f], f)
   assert.deepEqual([arg('--agent'), arg('--model'), arg('--effort')], ['claude', 'claude-sonnet-5-6', 'medium'])
   assert.ok(arg('--does').endsWith(`add-skills ${DEFAULTS.packs.core.join(' ')}`))
-  assert.ok(read(join(BUNDLED, '..', 'README.md')).includes(`\n${card.command}\n`))
+  assert.ok(read(join(BUNDLED, '..', 'docs', 'janitor.md')).includes(`\n${card.command}\n`))
 })
 
 test('the Janitor’s instructions and scripts are published, and the published scripts load', async () => {
