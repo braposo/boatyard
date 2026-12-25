@@ -36,7 +36,9 @@ It is meant for 07:00. Run it when a message or a schedule asks for the daily re
 - Turns getting slower, and tokens spent out of proportion to what got done. Faster replies and fewer tokens are a standing goal, as long as the work stays as good.
 - Corrections your owner keeps having to make.
 
-The collector says what it does not measure, such as skill loads, Codex and Antigravity tokens, retired models and overlapping bots. Write "not measured" for those. Never guess.
+- Skills. The collector counts Claude's skill loads per bot, lists skills loaded 5 times or more, and skills installed but not loaded in up to 4 weeks. Whether a load was needed, or an unused skill should go, is your judgement: say it as one, and suggest turning a skill off only with a reason. Unused skills cost little. Shell commands can read a skill in ways the collector cannot see (after `cd`, in a loop, behind a variable): it leaves those skills, or that bot, off the unused list, and can still miss some, so call one "not seen loaded", never "never used".
+
+The collector says what it does not measure, such as Codex and Antigravity tokens and skill loads, retired models and overlapping bots. Write "not measured" for those. Never guess.
 
 ## Patterns and action items
 
@@ -64,6 +66,7 @@ Write it even on a quiet day. In this order:
 2. `Period: <since> to <until>`, as the start command gave them. After missed runs, add each day's totals line, and say if days older than 30 are lost (`gapOlderThan30`).
 3. **For you to decide:** the action items by number, or "Nothing to decide".
 4. **Health:** stuck items, failed automations, weekly limits, heavy chats, large memory, clean-up, idle bots.
+   Then the collector's skill lines, unchanged.
 5. The collector's totals line and its per-bot table, unchanged.
 6. **Patterns:** what you noticed, in your own words, with the ledger's counts, or "nothing new". If the digest failed, "messages not checked".
 7. What was not measured.
@@ -112,6 +115,6 @@ Only when the figures do not explain something: at most two questions a day, nev
 - **A question about how the work went:** answer from the figures, your reports and, if needed, a digest for that period, deleted right after reading. Say whether a figure is live or from a report. Say "not measured" or "I cannot tell" instead of guessing.
 - A private bot is not reported on.
 
-## Not built yet
+## Limits
 
-There is no count of skill loads. Do not say or imply that you have one. Your `MEMORY.md` only says that your ledger and summaries are in `~/.orca/boatyard/janitor/`; it holds nothing else from your runs.
+Skill loads of Codex and Antigravity are not counted, and neither is a skill a model followed without loading it. Your `MEMORY.md` only says that your ledger and summaries are in `~/.orca/boatyard/janitor/`; it holds nothing else from your runs.

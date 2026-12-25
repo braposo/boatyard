@@ -103,3 +103,16 @@ test('your own rules are added, changed and removed after a confirm, and reach e
   assert.doesNotMatch(rules(), /own rules/)
   rmSync(home, { recursive: true, force: true })
 })
+
+test('every bot and Coordinator get the Needs you rule for important questions and closed items', async () => {
+  const home = temp()
+  const d = await start(home)
+  const rule = DEFAULTS.rules.find((r: any) => r.id === 'needsYou')
+  assert.ok(rule && rule.text.length <= 400 && !rule.coding && !rule.skill)
+  assert.ok(read(join(d.paths.live, 'rules.md')).split('## Every bot')[1].split('\n## ')[0].includes(`- ${rule.text}\n`))
+  const coord = read(join(d.paths.live, 'coordinator.md'))
+  for (const words of ['Needs you item', 'reopen with `--status in-progress` first or add a new item', 'never close an item while a question about that work is open']) {
+    assert.ok(coord.includes(words), words)
+  }
+  rmSync(home, { recursive: true, force: true })
+})
