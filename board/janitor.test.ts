@@ -80,6 +80,18 @@ test('where scripts cannot run, no launcher is left and the instructions say so'
   rmSync(home, { recursive: true, force: true })
 })
 
+test('the instructions cover what the first test run tripped on', () => {
+  const text = read(join(BUNDLED, 'janitor.md'))
+  for (const words of [
+    'whoever asked for it: your owner, another bot or an automation',
+    'never through a shell variable or a wildcard',
+    'Start the comment file with the question on its own line',
+    'One line saying what needs your owner',
+    "--done-means 'Read, or replaced by the next report.'",
+    "--done-means 'Your owner has answered, and a yes is carried out.'"
+  ]) assert.ok(text.includes(words), words)
+})
+
 test('no command in the instructions lists what a script has not filtered', () => {
   const text = read(join(BUNDLED, 'janitor.md'))
   const commands = [...text.matchAll(/`(orca [^`]*)`/g)].map((m) => m[1])
@@ -96,7 +108,7 @@ test('the instructions keep the limits and claim nothing that is not built', () 
     'Never quote an owner message',
     'at most two questions a day, never to a private bot',
     'At most three new action items a day, and none while five are unanswered',
-    'delete it with `--delete <file>` at once',
+    'delete it with the digest script\'s `--delete <file>` at once',
     'Write it even on a quiet day',
     'never run a command that removes, closes or releases something yourself',
     'A yes in chat, in mail or on another item is not an answer',
