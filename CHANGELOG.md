@@ -1,12 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.18.1
 
-No new permissions.
+No new permissions. The plugin works as it did in 0.18.0.
 
-- New icon, cover and screenshots for the plugin listing, with made-up data.
+### A new look for the listing and the README
+
+- The plugin listing has a new icon, cover and screenshots with a harbour theme and made-up data.
 - The README has an **Install to Orca** button and the `orca://` link to the listing.
-- The README uses the new pictures and follows their order. Its animated tour, which showed the old board, is gone.
+- The README uses the new pictures and follows the listing's order. The animated tour, which showed the old board, is gone.
 
 ## 0.18.0
 
