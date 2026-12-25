@@ -48,7 +48,7 @@
       "theme": "dark"
     }
   ],
-  "description": "Board of every bot's items, provider usage, running workers, and a bot and skill builder, with Needs you alerts. Local only; changes wait for your confirmation.",
+  "description": "A control center for building products in Orca. Set up your team of bots, their rules and models, track work and decisions, and watch workers, limits and proof. Runs locally; changes wait for your confirmation.",
   "engines": {
     "orca": ">=1.4.291"
   },

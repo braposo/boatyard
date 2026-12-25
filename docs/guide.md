@@ -1,6 +1,6 @@
 # Boatyard guide
 
-Everything each screen does. New here? Start with the [README](../README.md).
+Boatyard is a control center for building products in Orca. This guide covers everything each screen does. New here? Start with the [README](../README.md).
 
 To open the wide board without **Full view**, open any `*.boatyard.json` or `*.watchbuoy.json` file in Orca, such as `samples/demo.boatyard.json`. To run Boatyard from a local checkout, use `orca plugin dev load .` in its folder. Orca asks for approval there too.
 

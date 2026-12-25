@@ -8,7 +8,7 @@ I'm an engineer, and I'm reinventing the way I work with AI.
 
 I used to work on workspaces directly. Now I handle development through bots. I tell a bot what I want, it runs the workers, and it comes back when it needs a decision or has a result. The code is still written in workspaces, and I can open one from the board at any time.
 
-AI development can be really confusing and frustrating if it doesn't have a good structure. Even for engineers it can be really challenging, and most people are still trying to figure out how to work with it. Boatyard puts that structure in place. This is my way of making building more accessible to anyone.
+AI development can be really confusing and frustrating if it doesn't have a good structure. Even for engineers it can be really challenging, and most people are still trying to figure out how to work with it. Boatyard puts that structure in place. It's much more than a board that shows what each bot is doing. It's a whole management system, a control center for building products in Orca. This is my way of making building more accessible to anyone.
 
 ## Why Orca
 
