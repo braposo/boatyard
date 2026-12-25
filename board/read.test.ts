@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { readBoard } from './read.mjs'
+import { readBoard, readItem } from './read.mjs'
 
 // Synthetic only: a fake CLI keyed by the exact argv the plugin builds.
 const bots = { ok: true, result: { bots: [{ id: 'b1', name: 'Alpha' }, { id: 'b2', name: 'Beta' }], unreachable: [] } }
@@ -157,4 +157,27 @@ test('finished items page through nextCursor and stop at the page cap', async ()
   assert.equal(n, 10)
   assert.equal(out.finishedTruncated, true)
   assert.equal(out.finished.length, 10)
+})
+
+// Orca gives `bot item show` 50 events at a time, oldest first, with a cursor to the rest.
+const longEvents = Array.from({ length: 113 }, (_, i) => ({ id: `e${i + 1}`, kind: 'commented', at: 1000 + i, actor: { kind: 'user' }, data: { text: `note ${i + 1}` } }))
+longEvents[9].data = { text: 'old ask', ask: true }
+longEvents[9].actor = { kind: 'bot', botId: 'b1', chatId: '00000000-0000-0000-0000-000000000001' } as any
+longEvents[111].data = { text: 'new ask', ask: true, images: [{ name: 'late.png' }] } as any
+longEvents[111].actor = { kind: 'bot', botId: 'b1', chatId: '00000000-0000-0000-0000-000000000002' } as any
+const longItem = { uid: 'u1', number: 1, title: 'Long', status: 'needs_you', chat: { id: 'chat-home' }, question: { text: 'Synthetic?' }, links: [] }
+const longPage = (from: number) => ({ ok: true, result: { item: longItem, events: longEvents.slice(from, from + 50), ...(from + 50 < longEvents.length ? { nextCursor: `e${from + 50}` } : {}) } })
+const longPages = { 'bot item show u1 --json': longPage(0), 'bot item show u1 --json --after e50': longPage(50), 'bot item show u1 --json --after e100': longPage(100) }
+
+test('a long item shows its newest events, read to the end of the history', async () => {
+  const asked: any = {}
+  const detail = await readItem('u1', fake(longPages).run, new Map(), asked)
+  assert.equal(detail.events[0].text, 'note 113')
+  assert.equal(detail.eventsTotal, 113)
+  assert.deepEqual(detail.attached, ['late.png'])
+  assert.equal(asked.chat, '00000000-0000-0000-0000-000000000002')
+})
+
+test('a history that cannot be read to its end fails rather than showing an older one', async () => {
+  await assert.rejects(() => readItem('u1', fake({ ...longPages, 'bot item show u1 --json --after e100': new Error('boom') }).run))
 })

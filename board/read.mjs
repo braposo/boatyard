@@ -46,12 +46,11 @@ const workListArgs = (bot) => ['bot', 'work', 'list', '--bot', bot, '--json']
 const workerListArgs = () => ['orchestration', 'worker-list', '--json']
 const projectListArgs = () => ['project', 'list', '--json']
 const workerPageArgs = (cursor) => [...workerListArgs(), '--limit', '100', ...(cursor === undefined ? [] : ['--cursor', cursor])]
-const itemShowArgs = (uid) => ['bot', 'item', 'show', uid, '--json']
 const accountListArgs = () => ['account', 'list', '--json']
 const chatListArgs = (bot) => ['bot', 'chats', '--bot', bot, '--all', '--json']
 const automationListArgs = () => ['automations', 'list', '--json']
 const runListArgs = (id) => ['automations', 'runs', '--id', id, '--json']
-const itemEventsArgs = (uid, after) => ['bot', 'item', 'show', uid, '--json', ...(after === undefined ? [] : ['--after', after])]
+const itemShowArgs = (uid, after) => ['bot', 'item', 'show', uid, '--json', ...(after === undefined ? [] : ['--after', after])]
 
 const badOutput = () => Object.assign(new Error('bad_output'), { code: 'bad_output' })
 
@@ -197,12 +196,35 @@ export async function readBoard(run = runCli) {
   return { projects, projectsKnown: found !== null, items, hidden, bots: bots.length, botNames: bots.map((b) => b.name), skippedBots: skipped, pageCount, truncated, countsMatch, usage: usage ?? [], usageKnown: usage !== null, workersRead, workersTotal, ...fin }
 }
 
-/** One item's detail, read on demand when its card is opened: `bot item show <uid>` plus
- *  `worker-show` for each linked worker (at most 10). A worker that cannot be read only loses its
- *  model and workspace. `uid` must match a strict pattern; the answer must be for that item. */
+const MAX_EVENT_PAGES = 40
+
+/** `bot item show` with the item's whole history: Orca gives the events in pages, oldest first, so
+ *  one page alone hides the newest. Follows the cursor to the end. A history that cannot be read to
+ *  its end is a failure, not a shorter history. */
+async function readShow(run, uid) {
+  const events = []
+  let after
+  for (let i = 0; i < MAX_EVENT_PAGES; i += 1) {
+    const page = await getJson(run, itemShowArgs(uid, after))
+    if (page?.ok !== true || !page.result?.item) throw badOutput()
+    if (page.result.item.uid !== uid) throw Object.assign(new Error('wrong_item'), { code: 'wrong_item' })
+    if (!Array.isArray(page.result.events)) throw badOutput()
+    events.push(...page.result.events)
+    const next = page.result.nextCursor
+    if (next === undefined || next === null) return { ...page, result: { ...page.result, events } }
+    if (!isItemRef(next) || next === after) throw badOutput()
+    after = next
+  }
+  throw badOutput()
+}
+
+/** One item's detail, read on demand when its card is opened: `bot item show <uid>` (every page
+ *  of it) plus `worker-show` for each linked worker (at most 10). A worker that cannot be read only
+ *  loses its model and workspace. `uid` must match a strict pattern; the answer must be for that
+ *  item. */
 export async function readItem(uid, run = runCli, paths = new Map(), asked = {}) {
   if (!isItemRef(uid)) throw badOutput()
-  const page = await getJson(run, itemShowArgs(uid))
+  const page = await readShow(run, uid)
   const detail = normalizeDetail(page, uid)
   // For the worker only, like the paths: the chat ids never reach a panel.
   if (detail.question) Object.assign(asked, askedFrom(page))
@@ -283,24 +305,6 @@ export async function readBotStats(bot, run = runCli) {
 }
 
 export const MAX_TIMED = 150
-const MAX_EVENT_PAGES = 40
-
-/** One item's whole history, following Orca's cursor. A history that cannot be read to its end is a
- *  failure, not a shorter history. */
-async function readEvents(run, uid) {
-  const events = []
-  let after
-  for (let i = 0; i < MAX_EVENT_PAGES; i += 1) {
-    const page = await getJson(run, itemEventsArgs(uid, after))
-    if (page?.ok !== true || page.result?.item?.uid !== uid || !Array.isArray(page.result.events)) throw badOutput()
-    events.push(...page.result.events)
-    const next = page.result.nextCursor
-    if (next === undefined || next === null) return events
-    if (!isItemRef(next) || next === after) throw badOutput()
-    after = next
-  }
-  throw badOutput()
-}
 
 /** The median time one bot's items sat in each timed status, over at most MAX_TIMED of them. */
 export async function readStatusTimes(items, run = runCli, now = Date.now()) {
@@ -312,7 +316,7 @@ export async function readStatusTimes(items, run = runCli, now = Date.now()) {
       const it = chosen[at]
       at += 1
       try {
-        all.push({ item: it, times: statusTimes(it, await readEvents(run, it.id), now) })
+        all.push({ item: it, times: statusTimes(it, (await readShow(run, it.id)).result.events, now) })
       } catch {
         // counted as unread below
       }
