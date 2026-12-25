@@ -2,6 +2,10 @@
 
 A bot that reviews how your bots are doing. Each daily run posts a short report in the Janitor's chat (health, the decisions waiting for you and a table of bots), keeps the full record on a closed item that the report links to, and puts up to three suggested changes in Needs you. You can also ask it for a live report. It changes nothing without your yes.
 
+Every daily run asks three questions: how can your bots work faster, how can they use fewer tokens, and how can they do both while doing better work? Each gets a line in the short report: a link to a suggested change, `nothing to decide yet`, or `no good answer today`. The full record says why. The questions share the limit of three suggestions a day.
+
+Speed comes from turn times. Tokens are measured for Claude only. Nothing measures the quality of the work, so a claim about it is the Janitor's judgement, resting on the corrections and repeated asks it can see in your messages and on failed workers and automation runs.
+
 Its instructions are `bundled/janitor.md`, published with this computer's commands to `~/.orca/boatyard/live/janitor.md`. To create it, ask a bot to run this and accept the card:
 
 ```sh

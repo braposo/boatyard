@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Each daily Janitor run now asks how your bots can work faster, use fewer tokens, and do both while doing better work. The short report answers each with a suggested change, `nothing to decide yet` or `no good answer today`. Suggestions keep their limits and still need your yes. Quality of the work is not measured, and the Janitor's figures now say so.
 - The Janitor's daily report is now a short message in its chat: a health verdict, the decisions waiting for you and a table of bots with their tokens. The full record is kept on a closed item that the message links to, so the report no longer goes to Needs you. Decisions still do.
 
 ## 0.17.0

@@ -132,10 +132,27 @@ test('the daily report is a short message in the chat, with the full record on a
     }
   }
   const short = text.slice(text.indexOf('## The short report'), text.indexOf('## The full record'))
-  inOrder(short, ['**Verdict:**', '**Health:**', '**Decisions:**', '**Bots:**', 'the columns Bot, Done, Waiting on you, Tokens', '[Full record](item:N)'])
+  inOrder(short, ['**Verdict:**', '**Health:**', '**Decisions:**', '**Three questions:**', '**Bots:**', 'the columns Bot, Done, Waiting on you, Tokens', '[Full record](item:N)'])
   const record = text.slice(text.indexOf('## The full record'), text.indexOf('## Summaries'))
   assert.ok(record.includes("orca bot item done <id> --note 'Record of the day'"))
   assert.ok(record.includes('Never move it to Needs you.'))
   assert.ok(!record.includes('--status needs-you'))
-  inOrder(record, ['First line (bold):', '**Decisions:**', '## What changed', '**Quiet / not run:**', '## Patterns (my judgement from your messages)', '## Details', '<details><summary>Heavy chats (<N>)</summary>', '<details><summary>Figures by bot</summary>', '<details><summary>Period and what was not measured</summary>', 'Period: <since> to <until>'])
+  inOrder(record, ['First line (bold):', '**Decisions:**', '## What changed', '**Quiet / not run:**', '## Patterns (my judgement from your messages)', '## Three questions', '## Details', '<details><summary>Heavy chats (<N>)</summary>', '<details><summary>Figures by bot</summary>', '<details><summary>Period and what was not measured</summary>', 'Period: <since> to <until>'])
+})
+
+test('every daily run asks the three questions, within the same limits and without claiming to measure quality', () => {
+  const text = read(join(BUNDLED, 'janitor.md'))
+  for (const words of [
+    'Every daily run asks all three and looks for an answer to each',
+    'how can this system work faster?',
+    'how can it use fewer tokens?',
+    'how can it do both while improving the quality of the output?',
+    'the questions add no items, and nothing changes without a yes',
+    'Never invent one to fill the line',
+    'The third has to do more than hold quality',
+    '**Quality:** nothing measures it',
+    'always all three',
+    'nothing to decide yet',
+    'no good answer today'
+  ]) assert.ok(text.includes(words), words)
 })
