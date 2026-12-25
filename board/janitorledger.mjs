@@ -11,7 +11,7 @@ import { runCli } from './read.mjs'
 import { mentions } from './digest.mjs'
 import { refuseUnsafe } from './savecheck.mjs'
 
-const USAGE = 'Use: show | seen (--id <p> | --file <text> --bot <name|All> --source <messages|instruction|figures>) [--on <date>] | propose --id <p> --file <item text> | record --id <p> --item <number> | answer --id <p> --is <yes|no|later>, each with --self <your bot name>.'
+const USAGE = 'Use: show | seen (--id <p> | --file <text> --bot <name|All> --source <messages|instruction|figures>) [--on <date>] | propose --id <p> --title <title> --ask <question> --file <item text> | record --id <p> --item <number> | answer --id <p> --is <yes|no|later>, each with --self <your bot name>.'
 const SOURCES = ['messages', 'instruction', 'figures']
 
 const damaged = () => stop('The pattern ledger is damaged. Nothing was changed. Your owner has to look at ~/.orca/boatyard/janitor.')
@@ -34,7 +34,7 @@ const textIn = (file) => {
 }
 
 export async function janitorLedger(argv, { now = Date.now(), run = runCli, home = homedir(), dataDir = orcaDataDir() } = {}) {
-  const a = flags(argv, ['show', 'seen', 'propose', 'record', 'answer'], ['self', 'id', 'file', 'bot', 'source', 'on', 'item', 'is'], USAGE)
+  const a = flags(argv, ['show', 'seen', 'propose', 'record', 'answer'], ['self', 'id', 'file', 'bot', 'source', 'on', 'item', 'is', 'title', 'ask'], USAGE)
   const j = await openJanitor(a.self, { now, run, home, dataDir })
   const today = dayOf(now)
   return j.alone(async () => {
@@ -90,12 +90,13 @@ export async function janitorLedger(argv, { now = Date.now(), run = runCli, home
 
     const e = find()
     if (a.command === 'propose') {
-      if (!a.file) throw stop(USAGE)
+      if (!a.file || !a.title || !a.ask) throw stop(USAGE)
       const at = standing(e, items, today)
       if (!at.may) throw stop(`Do not suggest it: ${at.why}.`)
       const space = room(items, today)
       if (!space.left) throw stop(`No new action item: ${space.madeToday} made today and ${space.unanswered} unanswered.`)
-      refuseUnsafe(textIn(a.file), await j.guard())
+      const guard = await j.guard()
+      for (const text of [a.title, a.ask, textIn(a.file)]) refuseUnsafe(text, guard)
       return { ok: true, id: e.id, left: space.left }
     }
     if (a.command === 'record') {

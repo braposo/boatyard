@@ -13,9 +13,15 @@ const SECRET = [
   /\b(sk|pk|rk)[-_](live|test|ant|proj)?[-_]?[A-Za-z0-9]{16,}/,
   /\bxox[abprs]-[A-Za-z0-9-]{10,}/,
   /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\./,
-  /\b(pass(word|wd|phrase)?|secret|token|api[ _-]?key|credential)s?\b\s*(is\s+|[:=]\s*)["']?(?=[^\s"']*\d)[^\s"']{6,}/i,
+  /\bAIza[0-9A-Za-z_-]{35}/,
+  // A name such as password, also inside DATABASE_PASSWORD or SECRET_ACCESS_KEY, and a value with a
+  // digit. "tokens: 200,000" is a count, not a secret.
+  /(?<![A-Za-z0-9])(?:(?:pass(?:word|wd|phrase)?|secret|token|api[ _-]?key|credential)(?:[_-][A-Za-z0-9]+)*|(?:passwords|secrets|api[ _-]?keys|credentials)|tokens(?!\s*(?:is\s+|[:=]\s*)[\d.,]+[kKMG%]?(?![A-Za-z0-9])))\s*(?:is\s+|[:=]\s*)["']?(?=[^\s"']*\d)[^\s"']{6,}/i,
+  // An environment variable of that kind holds a secret whatever its value looks like.
+  /(?<![A-Za-z0-9])[A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|CREDENTIALS?)(?:_[A-Z0-9]+)*=["']?[^\s"']{6,}/,
   /[a-z]+:\/\/[^\s/:@]+:[^\s/@]+@/i,
   // A long run of mixed letters and digits, which plain writing does not have.
+  /(?<![A-Za-z0-9])(?=[A-Za-z0-9]*[A-Za-z])(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{24,}(?![A-Za-z0-9])/,
   /\b(?=[A-Za-z0-9+/=_]*[A-Za-z])(?=[A-Za-z0-9+/=_]*\d)[A-Za-z0-9+/=_]{32,}/
 ]
 

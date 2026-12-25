@@ -58,6 +58,8 @@ test('a text with a private name, a secret or a copy of the owner’s words is r
   const why = (t: string) => rejection(t, guard)
   assert.match(why('quill does this too')!, /private/)
   for (const s of [`token: abc123def456`, `ghp_${'a1'.repeat(12)}`, 'postgres://u:pw12345@host/db', 'a1B2'.repeat(10)]) assert.match(why(s)!, /secret/, s)
+  for (const s of ['DATABASE_PASSWORD=Sup3rS3cret!', 'GITHUB_TOKEN=abc123def456', 'my-api-key: zz9plural', 'SECRET_ACCESS_KEY=onlyletters', `AIza${'b-'.repeat(17)}c`, 'q7Rk2mZp9xLc4vNt8bHd3sWf']) assert.match(why(s)!, /secret/, s)
+  for (const s of ['Claude tokens: 200,000 a day', 'tokens: 436M this week', 'A secret is kept in settings', 'chat 1fea9a37-ee02-499b']) assert.equal(why(s), null, s)
   assert.match(why('They said: stop asking me the same question, again')!, /copies/)
   assert.match(why('Said to use the short title here')!, /copies/)
   assert.equal(why('Questions were repeated after an answer was given'), null)
@@ -99,24 +101,30 @@ function computer() {
 
 test('a whole round: seen on three days, suggested once, rejected for good, and nothing unsafe stored', async () => {
   const c = computer()
+  const propose = ['propose', '--id', 'p1', '--title', 'Ask once', '--ask', 'Change this?']
   try {
     const unsafe = ['please stop asking me the same question twice', 'Quill asks twice', 'password = hunter2000']
     for (const t of unsafe) await assert.rejects(c.go('seen', '--file', c.text(t), '--bot', 'Mason', '--source', 'messages'), { code: 'stop' })
     await assert.rejects(c.go('seen', '--file', c.text('Fine'), '--bot', 'Quill', '--source', 'messages'), /no bot with that name/)
     const first = await c.go('seen', '--file', c.text('Questions get repeated'), '--bot', 'mason', '--source', 'messages', '--on', ago(2))
     assert.deepEqual([first.id, first.bot, first.maySuggest], ['p1', 'Mason', false])
-    await assert.rejects(c.go('propose', '--id', 'p1', '--file', c.text('Change')), /Do not suggest it/)
+    await assert.rejects(c.go(...propose, '--file', c.text('Change')), /Do not suggest it/)
     await c.go('seen', '--id', 'p1', '--on', ago(1))
     assert.equal((await c.go('seen', '--id', 'p1')).maySuggest, true)
     assert.equal((await c.go('seen', '--id', 'p1')).days, 3) // the same day counts once
     for (const bad of [ago(31), daysBefore(TODAY, -1), '2027-02-30']) await assert.rejects(c.go('seen', '--id', 'p1', '--on', bad), { code: 'stop' })
-    await assert.rejects(c.go('propose', '--id', 'p1', '--file', c.text('stop asking me the same question twice')), /copies/)
-    assert.equal((await c.go('propose', '--id', 'p1', '--file', c.text('Ask once and note the answer'))).ok, true)
+    await assert.rejects(c.go(...propose, '--file', c.text('stop asking me the same question twice')), /copies/)
+    assert.equal((await c.go(...propose, '--file', c.text('Ask once and note the answer'))).ok, true)
+    for (const [flag, value] of [['--title', 'Quill again'], ['--ask', 'Set DB_PASSWORD=abc123def456?']]) {
+      const unsafe = [...propose]
+      unsafe[unsafe.indexOf(flag) + 1] = value
+      await assert.rejects(c.go(...unsafe, '--file', c.text('Fine')), { code: 'stop' })
+    }
     c.add(7)
     await c.go('record', '--id', 'p1', '--item', '7')
     await assert.rejects(c.go('record', '--id', 'p1', '--item', '1'), /not an open action item/)
     await assert.rejects(c.go('answer', '--id', 'p1', '--is', 'yes'), /has not answered/)
-    await assert.rejects(c.go('propose', '--id', 'p1', '--file', c.text('Again')), /item 7 is open/)
+    await assert.rejects(c.go(...propose, '--file', c.text('Again')), /item 7 is open/)
     c.reply(7, 'No')
     const shown = await c.go('show')
     assert.deepEqual([shown.patterns[0].status, shown.patterns[0].maySuggest, shown.newActionItems.left], ['rejected', false, 2])
