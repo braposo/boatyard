@@ -2,7 +2,13 @@
 
 ## 0.18.1
 
-No new permissions. The plugin works as it did in 0.18.0.
+No new permissions.
+
+### A smaller status bar item
+
+- The status bar item is now a small sailboat and the number of items that need you, such as ⛵︎ 3, in place of the bell and the words **Needs you**.
+- It is grey at 0 and takes the warning colour above 0. Clicking it still opens Boatyard, and its tooltip still says what the number means.
+- It shows 0 until Boatyard has first read the board.
 
 ### A new look for the listing and the README
 

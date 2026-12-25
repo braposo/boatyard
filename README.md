@@ -52,7 +52,7 @@ You need Orca 1.4.291 or newer.
 
 ## Every bot's work on one board
 
-<img src="images/board.png" alt="The Boatyard board: usage meters for Claude and Codex, filters for bots and projects, and the lanes Planned, In progress, Waiting and Needs you, with three items in Needs you. The status bar item reads Needs you 3.">
+<img src="images/board.png" alt="The Boatyard board: usage meters for Claude and Codex, filters for bots and projects, and the lanes Planned, In progress, Waiting and Needs you, with three items in Needs you. The status bar item shows a sailboat and the number 3.">
 
 The **Board** shows every bot's open items in four lanes, from Planned to Needs you, with finished work listed below. You can filter it by bot or project. Start an item's title with `[Project]` and the card shows the project as a pill. The house rules ask bots to title new items that way.
 
@@ -73,7 +73,7 @@ The **Board** shows every bot's open items in four lanes, from Planned to Needs 
 
 <img src="images/item.png" alt="The item Cache the ferry timetable. Its question asks how fresh timetables must be, with three choices. The choice 5 minutes is marked Recommended. An Open chat button is below.">
 
-Items that wait for your decision move to **Needs you**, and the count shows in Orca's status bar. Open one to read the question and its choices. **Open chat** takes you to the chat that asked, and you answer there.
+Items that wait for your decision move to **Needs you**, and Orca's status bar shows how many there are beside a small sailboat. Open one to read the question and its choices. **Open chat** takes you to the chat that asked, and you answer there.
 
 ## How bots and you stay in step
 
