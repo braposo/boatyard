@@ -132,11 +132,25 @@ test('Orchestrator Neon is open to routine work, the other orchestrator is not',
   assert.equal(resolveRoute('antigravity:*', readModels([row('antigravity', ['gemini-pro-orchestrator'])])), null)
 })
 
+test('Fable is picked only while Orca reports a Fable window for the account', () => {
+  const models = readModels([WITH_FABLE])
+  const seven = weekly(10, DAY)
+  const stale = { ...limits('claude', { weekly: seven, fableWeekly: seven }), updatedAt: NOW - 3 * H }
+  for (const usage of [{}, usageOf({ claude: limits('claude', { weekly: seven }) }), usageOf({ claude: stale })]) {
+    const r: any = ask('review', { models, usage })
+    assert.equal(r.model, 'claude-opus-5-6')
+    assert.match(r.reason, /claude-fable-5-2: Orca reports no Fable window/)
+    // Not through the same-provider fallback either.
+    assert.equal((ask('review', { models, usage, author: { agent: 'claude', model: 'claude-opus-5-6' } }) as any).model, 'claude-sonnet-5-6')
+    assert.equal(ask('review', { models: readModels([row('claude', ['claude-fable-5-2'])]), usage }).ok, false)
+  }
+})
+
 test('Fable reviews other makers’ work, and its own weekly window can hold it back', () => {
   const models = readModels([WITH_FABLE, CODEX])
   const review = (claude: any, author: string = 'codex') => ask('review', { models, author: { agent: author }, usage: usageOf({ claude: limits('claude', claude) }) }) as any
-  assert.equal(review({ weekly: weekly(10, DAY) }).model, 'claude-fable-5-2')
-  assert.equal(review({ weekly: weekly(10, DAY) }, 'claude').agent, 'codex')
+  assert.equal(review({ weekly: weekly(10, DAY), fableWeekly: weekly(10, DAY) }).model, 'claude-fable-5-2')
+  assert.equal(review({ weekly: weekly(10, DAY), fableWeekly: weekly(10, DAY) }, 'claude').agent, 'codex')
   assert.equal(review({ weekly: weekly(10, DAY), fableWeekly: weekly(100, DAY) }).model, 'claude-opus-5-6')
   // Ahead of the clock on Fable's window alone: saved for later.
   assert.equal(review({ weekly: weekly(10, 4 * DAY), fableWeekly: weekly(90, 4 * DAY) }).model, 'claude-opus-5-6')

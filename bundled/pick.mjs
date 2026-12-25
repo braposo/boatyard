@@ -202,6 +202,11 @@ export function standing(candidate, usage, eff, now) {
   return { known: true, saved, waitMs: 0, note: `${long.group === 'fable' ? 'Fable ' : ''}${long.kind} ${Math.round(long.used)}% used${long.resetsAt === null ? '' : `, resets in ${inHours(long.resetsAt - now)}`}` }
 }
 
+/** Only some Claude plans include Fable; on the others each request bills usage credits. So it is
+ *  picked only while Orca reports a Fable window for this account. */
+export const unbacked = (c, usage, now) =>
+  c.agent === 'claude' && /(^|-)fable(-|$)/.test(c.model) && !(usage.claude && now - usage.claude.updatedAt <= STALE_MS && usage.claude.windows.some((w) => w.group === 'fable'))
+
 const resolveId = (agent, x) => ({ agent, model: x.id, effort: null, ...parseModel(x.id), untested: agent === 'cursor' || agent === 'grok' })
 
 const avoided = (c, avoid) => avoid.some((a) => a === c.agent || a === c.model || a === `${c.agent}:${c.family}`)
@@ -218,7 +223,7 @@ export function pick({ type, models, usage, eff, now, author = null, current = n
   // Nothing in the route is installed: any listed agent's own default, rather than nothing.
   if (!routed.some((c) => usable(c.agent))) routed = [...routed, ...Object.keys(models).map((a) => resolveRoute(`${a}:*`, models)).filter(Boolean).map((c) => ({ ...c, outside: true }))]
   const seen = new Set()
-  const all = routed.filter((c) => usable(c.agent) && !avoided(c, eff.avoid) && !seen.has(`${c.agent} ${c.model}`) && seen.add(`${c.agent} ${c.model}`))
+  const all = routed.filter((c) => usable(c.agent) && !avoided(c, eff.avoid) && !unbacked(c, usage, now) && !seen.has(`${c.agent} ${c.model}`) && seen.add(`${c.agent} ${c.model}`))
   const rated = all.map((c, order) => ({ ...c, order, s: standing(c, usage, eff, now) }))
   const limitMs = eff.waitMinutes * 60_000
   const open = rated.filter((c) => c.s.waitMs <= limitMs)
@@ -242,7 +247,7 @@ export function pick({ type, models, usage, eff, now, author = null, current = n
             .sort((x, y) => Number(parseModel(y.id).family !== null) - Number(parseModel(x.id).family !== null) || Number(y.isDefault) - Number(x.isDefault))
             .map((x) => resolveId(a, x))
         )
-        .filter((c) => !reserved(c.model, c.family) && !avoided(c, eff.avoid))
+        .filter((c) => !reserved(c.model, c.family) && !avoided(c, eff.avoid) && !unbacked(c, usage, now))
       const routedSame = rated.filter((c) => !sameModel(c))
       const extra = listed.filter((c) => !sameModel(c) && !rated.some((r) => r.agent === c.agent && r.model === c.model)).map((c, i) => ({ ...c, order: rated.length + i, s: standing(c, usage, eff, now) }))
       const others = [...routedSame, ...extra]
@@ -269,6 +274,8 @@ export function pick({ type, models, usage, eff, now, author = null, current = n
     if (c.s.waitMs > limitMs) skipped.push(`${agent}: ${c.s.note}`)
     else if (c.s.saved) skipped.push(`${agent}: ${c.s.note}, saved for later`)
   }
+  const held = routed.find((c) => usable(c.agent) && !avoided(c, eff.avoid) && unbacked(c, usage, now))
+  if (held) skipped.push(`${held.model}: Orca reports no Fable window for this account, so it could bill usage credits`)
   for (const agent of Object.keys(usage)) if (usage[agent].signedOut && models[agent]) skipped.push(`${agent}: signed out`)
 
   if (!best) {
