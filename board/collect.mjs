@@ -361,6 +361,13 @@ export function summarise({ window, now, bots, data, missing = [] }) {
   // Idle is a claim about every source, so it is made only when each one was read.
   const complete = items && turns && usage && workers && automations
   const idle = complete ? rows.filter(([id, r]) => bots.get(id).listed && !busy(r)).map(([, r]) => r.bot) : null
+  // The short report's table: every bot there is, the idle ones too, and a removed one only if it did something.
+  const overview = window.botId
+    ? null
+    : rows
+        .filter(([id, r]) => bots.get(id).listed || busy(r))
+        .map(([, r]) => ({ bot: r.bot, done: r.done, waiting: r.needsYouNow, tokens: r.claudeTokens, sharePercent: r.sharePercent }))
+        .sort((a, b) => (b.tokens ?? 0) - (a.tokens ?? 0) || a.bot.localeCompare(b.bot))
   if (!window.botId) active.push(row(OUTSIDE))
 
   const visible = (id) => !window.botId || id === window.botId
@@ -389,10 +396,12 @@ export function summarise({ window, now, bots, data, missing = [] }) {
             done: items ? doneItems.size : null,
             opened: items ? [...opened.values()].reduce((a, b) => a + b, 0) : null,
             claudeTokens: total,
+            automationsFailed: automations ? [...bots.keys()].reduce((n, id) => n + (automations.get(id)?.failed ?? 0), 0) : null,
             workingMinutes: turns ? minutes(union(all)) : null
           }
         }),
     bots: active,
+    ...(overview ? { overview } : {}),
     idle: window.botId ? null : idle,
     health: {
       limits: data.limits ? data.limits.filter((l) => l.weekly).map((l) => ({ provider: l.provider, weeklyPercent: l.weekly.usedPercent, resetsAt: l.weekly.resetsAt ? new Date(l.weekly.resetsAt).toISOString() : null })) : null,
@@ -442,7 +451,7 @@ const listed = (total, rows, show) => {
 export function toText(s) {
   const when = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
   const lines = [`${s.bot ? `${s.bot}, ` : ''}${when(s.since)} to ${when(s.until)}`]
-  if (s.totals) lines.push(`${val(s.totals.done)} items done, ${val(s.totals.opened)} opened, ${million(s.totals.claudeTokens)} Claude tokens, something running for ${span(s.totals.workingMinutes)}`)
+  if (s.totals) lines.push(`${val(s.totals.done)} items done, ${val(s.totals.opened)} opened, ${million(s.totals.claudeTokens)} Claude tokens, something running for ${span(s.totals.workingMinutes)}, ${s.totals.automationsFailed === null ? `failed automation runs ${NM}` : count(s.totals.automationsFailed, 'failed automation run')}`)
   lines.push('', '| Bot | Done | Needed you (now) | Working | Turn: typical / slowest | Claude tokens | Notes |', '| --- | --- | --- | --- | --- | --- | --- |')
   for (const b of s.bots) {
     const notes = [
@@ -459,7 +468,7 @@ export function toText(s) {
   const h = s.health
   lines.push('')
   if (s.idle?.length) lines.push(`Idle: ${s.idle.join(', ')}`)
-  lines.push(`Weekly limits: ${h.limits === null ? NM : h.limits.map((l) => `${l.provider} ${Math.round(l.weeklyPercent)}%${l.weeklyPercent >= LIMIT_PERCENT ? ' (high)' : ''}`).join(', ') || 'none reported'}`)
+  lines.push(`Weekly limits: ${h.limits === null ? NM : h.limits.map((l) => `${l.provider} ${Math.round(l.weeklyPercent)}%${Math.round(l.weeklyPercent) >= 100 ? ' (full)' : l.weeklyPercent >= LIMIT_PERCENT ? ' (high)' : ''}`).join(', ') || 'none reported'}`)
   lines.push(`Stuck items: ${listed(h.stuckTotal, h.stuck, (i) => `${i.bot} #${i.number} (${i.status.replace('_', ' ')}, ${i.days}d)`)}`)
   lines.push(`Heavy chats: ${listed(h.heavyTotal, h.heavyChats, (c) => `${c.bot ?? 'no bot'} ${c.chat.slice(0, 8)} (${million(c.busiestDay)} in a day, ${Math.round(c.averageContext / 1000)}k average context)`)}`)
   if (h.largeMemory?.length) lines.push(`Large MEMORY.md: ${h.largeMemory.map((m) => `${m.bot} ${m.bytes} bytes`).join(', ')}`)
@@ -469,5 +478,11 @@ export function toText(s) {
   if (s.skills !== undefined) lines.push(...skillLines(s.skills))
   lines.push(`Not measured: ${s.notMeasured.join('; ')}`)
   if (s.shortened) lines.push('Some lists were shortened.')
+  if (s.overview) {
+    lines.push('', 'Overview for the short report:', '', '| Bot | Done | Waiting on you | Tokens |', '| --- | --- | --- | --- |')
+    // Claude's only for now: other models' tokens join this column once they can be measured.
+    const tokens = (o) => (o.tokens === null ? NM : `${o.tokens ? million(o.tokens) : 0}${o.sharePercent === null ? '' : `, ${o.sharePercent}%`}`)
+    for (const o of s.overview) lines.push(`| ${o.bot} | ${val(o.done)} | ${val(o.waiting)} | ${tokens(o)} |`)
+  }
   return lines.join('\n')
 }

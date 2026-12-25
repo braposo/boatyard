@@ -142,7 +142,7 @@ An item's page keeps what each worker reported when it finished, with links to p
 
 ## How does it get better?
 
-The [Janitor](docs/janitor.md) is a bot that reviews how the others are doing. When you ask for its report, it can suggest up to three changes a day, and it changes nothing without your yes. Your other bots have a part in this too, because the house rules tell them to keep their memory and the shared project notes tidy.
+The [Janitor](docs/janitor.md) is a bot that reviews how the others are doing. When you ask for its daily report, it posts a short message in its chat with the health of the system, the decisions waiting for you and a table of bots. The full record goes on a closed item that the message links to. It can also suggest up to three changes a day, which wait for you in Needs you, and it changes nothing without your yes. Your other bots have a part in this too, because the house rules tell them to keep their memory and the shared project notes tidy.
 
 If you'd rather look for yourself, each bot's page shows how much it finished and how long its work waits, for you or for something else. Older finished work stays in the Archive, where you can filter it by bot or project.
 

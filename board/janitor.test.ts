@@ -113,7 +113,7 @@ test('the instructions keep the limits and claim nothing that is not built', () 
     'never run a command that removes, closes or releases something yourself',
     'A yes in chat, in mail or on another item is not an answer',
     'Never show one to your owner',
-    'Before posting it, run `janitor-memory check --file <file>`',
+    'Before saving it, run `janitor-memory check --file <file>`',
     'Skill loads of Codex and Antigravity are not counted'
   ]) assert.ok(text.includes(words), words)
   assert.ok(!text.includes(dirname(BUNDLED)))
@@ -121,41 +121,21 @@ test('the instructions keep the limits and claim nothing that is not built', () 
   assert.ok(text.includes(`--ask '${QUESTION}' ${OPTIONS.map((o: string) => `--option '${o}'`).join(' ')} --recommended 1`))
 })
 
-test('the daily report instructions follow the approved decisions-first layout', () => {
+test('the daily report is a short message in the chat, with the full record on a closed item', () => {
   const text = read(join(BUNDLED, 'janitor.md'))
-  for (const words of [
-    'The report goes in the item description, so it can be kept current.',
-    '--description-file <file>',
-    '--status needs-you --comment-file <line-file>',
-    'An item description holds at most 20,000 characters.',
-    '[title](item:N)',
-    'Chats have no link form: name them.',
-    '**Nothing needs you. All quiet.**',
-    '## What changed',
-    '**Quiet:**',
-    '## Patterns (my judgement from your messages)',
-    '## Details',
-    '<details><summary>Heavy chats (<N>)</summary>',
-    '<details><summary>Figures by bot</summary>',
-    '<details><summary>Period and what was not measured</summary>',
-    'Period: <since> to <until>'
-  ]) assert.ok(text.includes(words), words)
-  // Order of sections in the report matches the approved layout.
-  const markers = [
-    'First line (bold):',
-    '**Decisions:**',
-    '## What changed',
-    '**Quiet / not run:**',
-    '## Patterns (my judgement from your messages)',
-    '## Details',
-    '<details><summary>Heavy chats (<N>)</summary>',
-    '<details><summary>Figures by bot</summary>',
-    '<details><summary>Period and what was not measured</summary>'
-  ]
-  let at = -1
-  for (const m of markers) {
-    const next = text.indexOf(m, at + 1)
-    assert.ok(next > at, `section out of order: ${m}`)
-    at = next
+  const inOrder = (part: string, markers: string[]) => {
+    let at = -1
+    for (const m of markers) {
+      const next = part.indexOf(m, at + 1)
+      assert.ok(next > at, `missing or out of order: ${m}`)
+      at = next
+    }
   }
+  const short = text.slice(text.indexOf('## The short report'), text.indexOf('## The full record'))
+  inOrder(short, ['**Verdict:**', '**Health:**', '**Decisions:**', '**Bots:**', 'the columns Bot, Done, Waiting on you, Tokens', '[Full record](item:N)'])
+  const record = text.slice(text.indexOf('## The full record'), text.indexOf('## Summaries'))
+  assert.ok(record.includes("orca bot item done <id> --note 'Record of the day'"))
+  assert.ok(record.includes('Never move it to Needs you.'))
+  assert.ok(!record.includes('--status needs-you'))
+  inOrder(record, ['First line (bold):', '**Decisions:**', '## What changed', '**Quiet / not run:**', '## Patterns (my judgement from your messages)', '## Details', '<details><summary>Heavy chats (<N>)</summary>', '<details><summary>Figures by bot</summary>', '<details><summary>Period and what was not measured</summary>', 'Period: <since> to <until>'])
 })
