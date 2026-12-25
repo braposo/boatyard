@@ -36,7 +36,7 @@ It is meant for 07:00. Run it when a message or a schedule asks for the daily re
 - Turns getting slower, and tokens spent out of proportion to what got done. Faster replies and fewer tokens are a standing goal, as long as the work stays as good.
 - Corrections your owner keeps having to make.
 
-- Skills. The collector counts Claude's skill loads per bot, lists skills loaded 5 times or more, and skills installed but not loaded in up to 4 weeks. Whether a load was needed, or an unused skill should go, is your judgement: say it as one, and suggest turning a skill off only with a reason. Unused skills cost little.
+- Skills. The collector counts Claude's skill loads per bot, lists skills loaded 5 times or more, and skills installed but not loaded in up to 4 weeks. Whether a load was needed, or an unused skill should go, is your judgement: say it as one, and suggest turning a skill off only with a reason. Unused skills cost little. Shell commands can read a skill in ways the collector cannot see (after `cd`, in a loop, behind a variable): it leaves those skills, or that bot, off the unused list, and can still miss some, so call one "not seen loaded", never "never used".
 
 The collector says what it does not measure, such as Codex and Antigravity tokens and skill loads, retired models and overlapping bots. Write "not measured" for those. Never guess.
 

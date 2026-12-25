@@ -258,6 +258,7 @@ async function readSkills({ roots, places, handles, agents, bySlug, botsRoot, fo
   if (!files.length) throw new Error('missing')
   const { open } = chooseLogs({ files, handles, places, bySlug, botsRoot })
   const loads = new Map()
+  const doubts = new Map()
   const active = new Set()
   for (const f of open.filter((x) => x.inWindow)) {
     active.add(f.owner)
@@ -265,6 +266,13 @@ async function readSkills({ roots, places, handles, agents, bySlug, botsRoot, fo
       for (const l of loadsIn(line)) {
         // A chat can move into another folder part way through; a resumed log repeats its lines.
         if (l.at < from || l.at >= until || bySlug.get(slugOfPath(l.cwd, botsRoot)) === PRIVATE || loads.has(l.id)) continue
+        if (l.maybe) {
+          ;(doubts.get(f.owner) ?? doubts.set(f.owner, new Set()).get(f.owner)).add(l.maybe)
+          continue
+        }
+        // A skill file in a private bot's folder, or in one that cannot be told apart, is never named.
+        const folder = l.bot === null ? null : bySlug.get(l.bot)
+        if (folder === undefined || folder === PRIVATE || folder === UNKNOWN) continue
         loads.set(l.id, { owner: f.owner, chat: handles.get(f.chat)?.at(-1) ?? f.chat, at: l.at, skill: l.skill })
       }
     }
@@ -272,7 +280,7 @@ async function readSkills({ roots, places, handles, agents, bySlug, botsRoot, fo
   const unmeasured = new Set(agents.filter((c) => c.provider !== 'claude' && !(Date.parse(c.updated) < from || c.updated < from)).map((c) => places.get(c.id)).filter((p) => p !== PRIVATE && p !== UNKNOWN))
   // How far the logs reach: the oldest one still there, since Claude deletes older ones.
   const oldest = logFiles(roots, 0)[0].at
-  return { loads: [...loads.values()], installed: installedSkills(botsRoot, folders, kept), active, unmeasured, oldest }
+  return { loads: [...loads.values()], doubts, installed: installedSkills(botsRoot, folders, kept), active, unmeasured, oldest }
 }
 
 // ---- Orca's commands ----

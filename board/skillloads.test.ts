@@ -7,7 +7,7 @@ const NOW = Date.parse('2027-01-20T07:00:00Z')
 const HOME = 'C:\\Users\\sam'
 const line = (content: any, over: object = {}) => JSON.stringify({ type: 'assistant', timestamp: '2027-01-19T10:00:00Z', cwd: `${HOME}\\.orca\\bots\\mason`, message: { content }, ...over })
 const tool = (name: string, input: object, id = 't1') => line([{ type: 'tool_use', id, name, input }])
-const names = (l: string) => loadsIn(l).map((x: any) => x.skill)
+const names = (l: string) => loadsIn(l).flatMap((x: any) => (x.skill ? [x.skill] : []))
 
 test('the Skill tool, a read of an installed SKILL.md and a slash command each count once', () => {
   assert.deepEqual(names(tool('Skill', { skill: 'how', args: 'SECRET' })), ['how'])
@@ -54,4 +54,32 @@ test('counts per bot, often loaded ones, and unused ones only where that can be 
   const short: any = summariseSkills({ ...data, oldest: NOW - 5 * DAY }, { since: NOW - DAY, until: NOW, botId: null }, nameOf)
   assert.equal(short.unused, null)
   assert.match(skillLines(short).join('\n'), /not measured \(logs reach back 5 days/)
+})
+
+test('a read that cannot be followed is not counted, and what it may have read is not called unused', () => {
+  const seen = (command: string) => {
+    const all: any[] = loadsIn(tool('Bash', { command }))
+    return [all.filter((l) => l.skill).map((l) => l.skill), all.filter((l) => l.maybe).map((l) => l.maybe)]
+  }
+  assert.deepEqual(seen('cd ~/code/app && cat skills/how/SKILL.md'), [[], ['how']])
+  assert.deepEqual(seen('cd ~/.claude/skills/how && cat SKILL.md'), [[], ['*', 'how']])
+  assert.deepEqual(seen('for s in how why; do cat ~/.claude/skills/$s/SKILL.md; done'), [[], ['*']])
+  assert.deepEqual(seen('D=~/.claude/skills/how; cat "$D/SKILL.md"'), [[], ['how', '*']])
+  assert.deepEqual(seen('cat ~/.claude/skills/*/SKILL.md'), [[], ['*']])
+  assert.deepEqual(seen('cd /tmp && cat $HOME/.claude/skills/how/SKILL.md'), [['how'], []])
+  assert.deepEqual(seen('git diff -- skills/how/SKILL.md'), [[], []])
+
+  const data = (doubt: string) => ({
+    loads: [],
+    installed: new Map([['m', [{ name: 'how', since: 0 }, { name: 'why', since: 0 }]]]),
+    doubts: new Map([['m', new Set([doubt])]]),
+    active: new Set(['m']),
+    unmeasured: new Set<string>(),
+    oldest: 0
+  })
+  const sum = (doubt: string): any => summariseSkills(data(doubt), { since: NOW - DAY, until: NOW, botId: null }, () => 'Mason')
+  assert.deepEqual(sum('how').unused, [{ bot: 'Mason', count: 1, skills: ['why'] }])
+  assert.deepEqual([sum('*').unused, sum('*').unusedUnseen], [[], ['Mason']])
+  assert.match(skillLines(sum('how')).join('\n'), /shell reads can be missed/)
+  assert.match(skillLines(sum('*')).join('\n'), /may have read any of them unseen: Mason/)
 })

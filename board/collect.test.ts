@@ -315,3 +315,26 @@ test('skill loads are counted per bot, and a private bot’s logs add nothing', 
     c.clean()
   }
 })
+
+test('a kept bot reading a skill file in a private bot’s folder adds no name', async () => {
+  const c = computer()
+  try {
+    const bots = join(c.homeDir, '.orca', 'bots')
+    const theirs = join(bots, 'quill', 'skills', 'hidden-craft', 'SKILL.md')
+    const uses = [
+      ['Read', { file_path: theirs }],
+      ['Bash', { command: `cat "${theirs}"` }],
+      ['Bash', { command: 'cat ../quill/skills/hidden-craft/SKILL.md' }],
+      ['Bash', { command: 'cd ../quill && cat skills/hidden-craft/SKILL.md' }],
+      ['Bash', { command: 'cat ~/.orca/bots/mason/skills/how/SKILL.md' }]
+    ].map(([name, input], i) => JSON.stringify({ type: 'assistant', timestamp: new Date(ago(HOUR)).toISOString(), cwd: join(bots, 'mason'), message: { content: [{ type: 'tool_use', id: `p${i}`, name, input }] } }))
+    const path = join(c.homeDir, '.claude', 'projects', join(bots, 'mason').replace(/[^A-Za-z0-9]/g, '-'), 'cl-m1.jsonl')
+    writeFileSync(path, readFileSync(path, 'utf8') + uses.join('\n') + '\n')
+    utimesSync(path, NOW / 1000, NOW / 1000)
+    const { summary } = await c.go()
+    assert.deepEqual(summary.skills.bots.map((b: any) => [b.bot, b.top]), [['Mason', ['how 1']]])
+    assert.doesNotMatch(toJson(summary) + toText(JSON.parse(toJson(summary))), /hidden-craft/)
+  } finally {
+    c.clean()
+  }
+})
