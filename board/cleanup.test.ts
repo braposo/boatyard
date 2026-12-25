@@ -7,7 +7,7 @@ import { assert, test } from 'orca/testing'
 import { cleanApply } from './cleanapply.mjs'
 import { cleanFind } from './cleanfind.mjs'
 import { exec as realExec, githubRepo, isSelfContained } from './cleanread.mjs'
-import { MAX_CARD, OPTIONS, QUESTION, cardText, parseReply, pickRows, readReplies, tidy } from './cleanup.mjs'
+import { MAX_CARD, OPTIONS, QUESTION, branchUrl, cardText, linked, parseReply, pickRows, readReplies, tidy } from './cleanup.mjs'
 
 // Made-up bots, items and throwaway repositories. "Quill" is the made-up private bot. SECRET marks what
 // must never be shown. `orca` and `gh` are stand-ins; `git` is the real one.
@@ -190,7 +190,7 @@ function computer() {
   const answer = (number: number, text: string) => say(number, { kind: 'owner', device: 'd' }, { text })
   const apply = (number: number, at = NOW) => cleanApply(['--self', 'Janitor', '--item', String(number)], { ...opts, clock: () => at }) as any
   const list = (card: any) => readFileSync(card.list, 'utf8')
-  const num = (card: any, part: string) => Number(new RegExp(`^(\\d+)\\. [^\\n]*${part.replace(/[/.]/g, '\\$&')}`, 'm').exec(list(card))![1])
+  const num = (card: any, part: string) => Number(new RegExp(`^(\\d+)\\. [^\\n]*${part.replace(/[/.]/g, '\\$&')}`, 'm').exec(bare(list(card)))![1])
   chat('jc', 'janitor')
   return { home, dataDir, settings, code, world, repo, branch, tree, pr, chat, item, say, sql, ask, me, posted, find, post, answer, apply, list, num, log, acts, opts, on: (f: typeof before) => (before = f), clean: () => rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) }
 }
@@ -266,7 +266,9 @@ function full() {
   c.world.runs = { 'a-fail': [1, 2, 3].map((n) => ({ createdAt: n, status: 'failed' })), 'a-fine': [{ createdAt: 1, status: 'completed' }] }
   return { ...c, demo }
 }
-const whats = (text: string) => [...text.matchAll(/^\d+\. (.*?): /gm)].map((m) => m[1].replaceAll('`', '')).sort()
+/** The text without its links, as it reads. */
+const bare = (text: string) => text.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+const whats = (text: string) => [...bare(text).matchAll(/^\d+\. (.*?): /gm)].map((m) => m[1].replaceAll('`', '')).sort()
 
 test('the finder lists only proven leftovers and nothing private; a yes acts on those rows, skips what changed and forces nothing', async () => {
   const c = full()
@@ -277,7 +279,7 @@ test('the finder lists only proven leftovers and nothing private; a yes acts on 
     assert.ok(!existsSync(join(c.home, '.orca', 'boatyard', 'janitor'))) // a preview saves nothing
     const card = await c.find()
     const text = c.list(card)
-    const [safe, eye] = text.split('## Needs your eye')
+    const [safe, eye] = bare(text).split('## Needs your eye')
     assert.deepEqual(whats(safe), ['Chat m-old of Mason "Plan the demo"', 'Record of gone in demo', 'Worker w-done of Mason', 'Workspace built in demo', 'Workspace done in demo', 'far on GitHub in demo', 'fresh in demo', 'squashed in demo'].sort())
     assert.deepEqual(whats(eye), ['Automation a-fail of Mason', 'Item 1 of Mason', 'Pull request 7 in demo', 'Workspace env in demo', 'Workspace live in demo'])
     assert.match(eye, /Workspace env in demo: .*Can be lost: 1 ignored file \(\.env\)/)
@@ -315,7 +317,7 @@ test('the finder lists only proven leftovers and nothing private; a yes acts on 
     assert.ok(!git(c.demo, 'worktree', 'list').includes('gone'))
     assert.deepEqual([c.world.chats.Mason.length, c.world.automations[0].enabled, c.world.automations[1].enabled, c.world.prs['o/demo'][6].state], [4, false, true, 'CLOSED'])
     const result = readFileSync(out.result, 'utf8')
-    assert.ok(result.includes(`was at commit ${squashed}`))
+    assert.ok(bare(result).includes(`was at commit ${squashed}, merged in pull request 1`))
     git(c.demo, 'branch', 'squashed', squashed) // it can be brought back
     for (const l of c.log) assert.ok(!l.some((a) => /^(-f|-D|--force.*|--delete-branch|reset|clean|--hard|prune|drop|fetch|\+.*)$/.test(a)), l.join(' '))
     // A second run does nothing more.
@@ -357,7 +359,7 @@ test('nothing happens without the owner’s own reply on the current card as it 
     // The next day's card replaces it, says how long each row waited, and no answer carries over.
     const second = await c.find(NOW + DAY)
     assert.equal(second.replaces, 51)
-    assert.match(c.list(second), /Replaces item 51.*[\s\S]*Listed for 1 day\./)
+    assert.match(bare(c.list(second)), /Replaces item 51.*[\s\S]*Listed for 1 day\./)
     c.answer(51, 'Yes, everything listed')
     c.post(52, second)
     await assert.rejects(c.apply(51, NOW + DAY), (e: any) => e.code === 'stop' && /current one is item 52/.test(e.message))
@@ -800,10 +802,69 @@ test('a row that fails says why, in the words Orca or Git gave', async () => {
     }
     const out = await c.apply(50)
     assert.equal(out.failed, 3)
-    const result = readFileSync(out.result, 'utf8')
+    const result = bare(readFileSync(out.result, 'utf8'))
     assert.match(result, /Chat c1 of Mason: it was left as it is: It has running workers, unread mail or an unanswered request\n/)
     assert.match(result, /Chat c2 of Mason: it was left as it is: Orca cannot close chats on this computer right now\n/)
     assert.match(result, /a1` in demo: it was left as it is: fatal: cannot lock ref 'refs\/heads\/a1'$/)
+  } finally {
+    c.clean()
+  }
+})
+
+test('a branch name keeps its slashes in a link and the rest of it is encoded', () => {
+  assert.equal(branchUrl('o/r', 'claude/fix#1+2@x'), 'https://github.com/o/r/tree/claude/fix%231%2B2%40x')
+  assert.equal(linked('`demo` in demo', [['`demo`', 'u1', true], ['demo', 'u2']]), '[`demo`](u1) in [demo](u2)')
+  assert.equal(linked('`demo` in demo', [['`demo`', 'u1', true], ['demo', 'u2']], true), '`demo` in [demo](u2)')
+})
+
+test('the card links what is on GitHub and nothing else, and the result drops links to what it deleted', async () => {
+  const c = computer()
+  try {
+    const demo = c.repo('demo')
+    c.branch(demo, 'local-only', false)
+    const pushed = c.branch(demo, 'team/pushed')
+    git(demo, 'push', '-q', 'origin', 'team/pushed')
+    c.pr('demo', 5, 'MERGED', 'team/pushed', pushed)
+    c.pr('demo', 7, 'OPEN', 'waiting', c.branch(demo, 'waiting'), { updatedAt: new Date(ago(9)).toISOString() })
+    c.item(12, 'jc', 'b-m', 'planned', 30)
+
+    const card = await c.find()
+    const url = 'https://github.com/o/demo'
+    for (const text of [c.list(card), readFileSync(card.text, 'utf8')]) {
+      assert.ok(text.includes(`[\`team/pushed\`](${url}/tree/team/pushed) in [demo](${url}): merged in [pull request 5](${url}/pull/5).`), text)
+      assert.ok(text.includes(`[\`team/pushed\`](${url}/tree/team/pushed) on GitHub in [demo](${url})`))
+      assert.ok(text.includes(`\`local-only\` in [demo](${url}): in [main](${url}/tree/main).`))
+      assert.ok(text.includes(`[Pull request 7](${url}/pull/7) in [demo](${url})`))
+      assert.ok(text.includes('[Item 12](item:12) of Mason'))
+    }
+
+    c.post(50, card)
+    c.answer(50, `yes, keep ${c.num(card, '`local-only` in demo')} always`)
+    const out = await c.apply(50)
+    assert.deepEqual([out.done, out.failed], [2, 0])
+    const result = readFileSync(out.result, 'utf8')
+    assert.ok(!result.includes('/tree/team/pushed'))
+    assert.ok(result.includes(`\`team/pushed\` in [demo](${url}): was at commit [${pushed}](${url}/commit/${pushed}), merged in [pull request 5](${url}/pull/5)`), result)
+    assert.deepEqual((await cleanFind(['--keep-list'], c.opts as any) as any).keep, ['1. `local-only` in demo'])
+  } finally {
+    c.clean()
+  }
+})
+
+test('a card made long by its links folds more groups before it leaves rows for later', async () => {
+  const c = computer()
+  try {
+    const demo = c.repo('demo')
+    for (let i = 0; i < 60; i += 1) {
+      const name = `team/a-rather-long-branch-name-${i}`
+      c.pr('demo', i + 1, 'MERGED', name, c.branch(demo, name))
+    }
+    for (let i = 0; i < 7; i += 1) c.pr('demo', 100 + i, 'OPEN', `open-${i}`, c.branch(demo, `open-${i}`), { updatedAt: new Date(ago(9)).toISOString() })
+    const card = await c.find()
+    const text = readFileSync(card.text, 'utf8')
+    assert.deepEqual([card.rows, card.later], [67, 0])
+    assert.ok(text.length <= MAX_CARD)
+    assert.match(text, /- 1 to 60: 60 in \[demo\]\(https:\/\/github\.com\/o\/demo\)\./)
   } finally {
     c.clean()
   }

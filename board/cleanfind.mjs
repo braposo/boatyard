@@ -4,7 +4,7 @@ import { realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import { MAX_CARD, MAX_ROWS, OPTIONS, QUESTION, cardText, pickRows } from './cleanup.mjs'
+import { FOLDS, MAX_CARD, MAX_ROWS, OPTIONS, QUESTION, cardText, pickRows } from './cleanup.mjs'
 import { day, exec as realExec, findAll, openContext } from './cleanread.mjs'
 import { openState, readCardItem } from './cleanstate.mjs'
 import { stop } from './collect.mjs'
@@ -40,7 +40,8 @@ export async function cleanFind(argv, { now = Date.now(), home = homedir(), data
     let text
     for (let max = MAX_ROWS; ; max = Math.floor(max * 0.7)) {
       picked = pickRows(found, s, now, max)
-      text = cardText({ code, date: day(now), notes, replaces: item?.closed === false ? item.number : null, ...picked })
+      const card = { code, date: day(now), notes, replaces: item?.closed === false ? item.number : null, ...picked }
+      for (const long of FOLDS) if ((text = cardText(card, false, long)).length <= MAX_CARD) break
       if (text.length <= MAX_CARD || max < 5) break
     }
     return { s, old, item, found, notes, code, text, ...picked }

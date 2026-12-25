@@ -3,7 +3,7 @@
 // for nothing. It acts only on rows of the card on that item, looks at each again just before, and
 // skips any that changed. Nothing is forced.
 import { homedir } from 'node:os'
-import { NO_DAYS, readReplies, resultText, tidy } from './cleanup.mjs'
+import { NO_DAYS, commitUrl, linked, readReplies, resultText, tidy } from './cleanup.mjs'
 import { main } from './cleanfind.mjs'
 import { exec as realExec, findAgain, openContext } from './cleanread.mjs'
 import { mentions } from './digest.mjs'
@@ -26,7 +26,14 @@ const ACTS = {
   automation: (t) => ['orca', ['automations', 'edit', t.id, '--disabled', '--json']],
   pr: (t) => ['gh', ['pr', 'close', String(t.number), '--repo', `github.com/${t.github}`]]
 }
-const undo = (row) => (['branch', 'remote'].includes(row.kind) ? `was at commit ${row.target.oid}` : '')
+/** What brings a deleted branch back: its commit, and the pull request that merged it. */
+function undo(row) {
+  if (!['branch', 'remote'].includes(row.kind)) return ''
+  const { oid } = row.target
+  const repo = row.repoUrl?.replace('https://github.com/', '')
+  const pr = row.why.startsWith('merged in pull request') ? `, ${linked(row.why, row.links?.why)}` : ''
+  return `was at commit ${repo ? `[${oid}](${commitUrl(repo, oid)})` : oid}${pr}`
+}
 
 const json = (text) => {
   try {

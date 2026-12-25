@@ -5,10 +5,13 @@ import { DAY_MS } from './collect.mjs'
 
 export const MAX_ROWS = 100
 const MAX_EYE = 40
-/** Longest card text, well under what Orca takes for a comment. */
-export const MAX_CARD = 6000
+/** Longest card text. Orca takes 8,000 characters for a comment, with the question and the attached
+ *  list's path under the text. */
+export const MAX_CARD = 7500
 /** More rows of one kind and place than this are named as a range; the attached list has each one. */
 const LONG = 8
+/** How far long groups are folded, gentlest first, before rows are left for a later card. */
+export const FOLDS = [LONG, 4, 1]
 export const NO_DAYS = 14
 export const QUESTION = 'Clean these up?'
 /** What the item says counts as done. Anything else there could tell the owner a yes means less. */
@@ -43,10 +46,24 @@ export function pickRows(found, { keep, hidden, seen }, now, max = MAX_ROWS) {
   return { rows, later: wanted.length - rows.length }
 }
 
-const waited = (r) => (r.days ? ` Listed for ${r.days} day${r.days === 1 ? '' : 's'}.` : '')
-export const rowLine = (r) => `${r.n}. ${r.what}: ${r.why}.${r.lose ? ` Can be lost: ${r.lose}.` : ''}${waited(r)}`
+const github = (repo) => `https://github.com/${repo}`
+/** Addresses on GitHub. A branch name keeps its slashes; anything else in it is encoded. */
+export const repoUrl = (repo) => github(repo)
+export const branchUrl = (repo, name) => `${github(repo)}/tree/${name.split('/').map(encodeURIComponent).join('/')}`
+export const pullUrl = (repo, number) => `${github(repo)}/pull/${number}`
+export const commitUrl = (repo, oid) => `${github(repo)}/commit/${oid}`
 
-function section(rows, whole) {
+/** `text` with each [phrase, url, mayGo] made a link, at the phrase's last place in it. `keep` leaves
+ *  out links to what a yes may have deleted. */
+export function linked(text, links = [], keep = false) {
+  const found = links.filter(([, url, mayGo]) => url && !(keep && mayGo)).map(([phrase, url]) => ({ at: text.lastIndexOf(phrase), phrase, url }))
+  return found.filter((f) => f.at >= 0).sort((a, b) => b.at - a.at).reduce((s, f) => `${s.slice(0, f.at)}[${f.phrase}](${f.url})${s.slice(f.at + f.phrase.length)}`, text)
+}
+
+const waited = (r) => (r.days ? ` Listed for ${r.days} day${r.days === 1 ? '' : 's'}.` : '')
+export const rowLine = (r) => `${r.n}. ${linked(r.what, r.links?.what)}: ${linked(r.why, r.links?.why)}.${r.lose ? ` Can be lost: ${r.lose}.` : ''}${waited(r)}`
+
+function section(rows, whole, long) {
   const out = []
   for (const kind of ORDER) {
     const mine = rows.filter((r) => r.kind === kind)
@@ -56,20 +73,20 @@ function section(rows, whole) {
     for (const where of [...new Set(mine.map((r) => r.where))]) {
       const group = mine.filter((r) => r.where === where)
       // Each chat stays named on the card itself, so the owner can check it.
-      if (whole || kind === 'chat' || group.length <= LONG) out.push(...group.map(rowLine))
-      else out.push(`- ${group[0].n} to ${group.at(-1).n}: ${group.length} in ${where}. Each one is in the attached list.${waited({ days: Math.max(...group.map((r) => r.days)) })}`)
+      if (whole || kind === 'chat' || group.length <= long) out.push(...group.map(rowLine))
+      else out.push(`- ${group[0].n} to ${group.at(-1).n}: ${group.length} in ${linked(where, [[where, group[0].repoUrl]])}. Each one is in the attached list.${waited({ days: Math.max(...group.map((r) => r.days)) })}`)
     }
   }
   return out
 }
 
-export function cardText({ code, date, rows, later = 0, notes = [], replaces = null }, whole = false) {
+export function cardText({ code, date, rows, later = 0, notes = [], replaces = null }, whole = false, long = LONG) {
   const safe = rows.filter((r) => r.safe)
   const eye = rows.filter((r) => !r.safe)
   const out = [`Cleanup card ${code}, ${date}. ${rows.length} leftover${rows.length === 1 ? '' : 's'}. Nothing is removed without your yes, and each row is checked again just before.`]
-  if (replaces) out.push('', `Replaces item ${replaces}. An answer there no longer does anything.`)
-  if (safe.length) out.push('', `## Proven safe (${safe.length})`, ...section(safe, whole))
-  if (eye.length) out.push('', `## Needs your eye (${eye.length})`, ...section(eye, whole))
+  if (replaces) out.push('', `Replaces [item ${replaces}](item:${replaces}). An answer there no longer does anything.`)
+  if (safe.length) out.push('', `## Proven safe (${safe.length})`, ...section(safe, whole, long))
+  if (eye.length) out.push('', `## Needs your eye (${eye.length})`, ...section(eye, whole, long))
   if (later) out.push('', `${later} more will be on a later card.`)
   if (notes.length) out.push('', '## Left alone', '', ...notes.map((n) => `- ${n}`))
   out.push('', 'You can also reply `yes except 3, 7` (the proven safe ones without those), `everything except 3`, `only 2 and 5`, or add `keep 4 always`.')
@@ -151,7 +168,7 @@ export function readReplies(texts, rows) {
 export function resultText({ code, rows, results, pending = 0 }) {
   const of = (state) => rows.filter((r) => results[r.n]?.state === state)
   const out = [`Result of cleanup card ${code}: ${of('done').length} done, ${of('ask').length} to ask a bot for, ${of('skipped').length} skipped, ${of('failed').length} failed${pending ? `, ${pending} not reached` : ''}.`]
-  const part = (title, list) => list.length && out.push('', `**${title}**`, '', ...list.map((r) => `${r.n}. ${r.what}${results[r.n].note ? `: ${results[r.n].note}` : ''}`))
+  const part = (title, list) => list.length && out.push('', `**${title}**`, '', ...list.map((r) => `${r.n}. ${linked(r.what, r.links?.what, true)}${results[r.n].note ? `: ${results[r.n].note}` : ''}`))
   part('Done', of('done'))
   part('To ask the bot for', of('ask'))
   part('Skipped', of('skipped'))
