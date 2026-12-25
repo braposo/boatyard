@@ -325,6 +325,51 @@ test('skill loads are counted per bot, and a private bot’s logs add nothing', 
   }
 })
 
+/** Adds Antigravity chats with their tool calls, as Orca records them, to the made-up computer. */
+function antigravity(c: ReturnType<typeof computer>, chats: [string, string, object[]][]) {
+  const d = new DatabaseSync(join(c.dataDir, 'agent-session-domain.db'))
+  if (!d.prepare('pragma table_info(journal_items)').all().some((col: any) => col.name === 'item_id')) d.exec('alter table journal_items add column item_id')
+  for (const [id, bot, calls] of chats) {
+    const record = { provider: 'antigravity', updatedAt: ago(HOUR), location: { workspaceKind: 'folder', workspaceId: `h-${id}` }, launchDirectory: join(c.homeDir, '.orca', 'bots', bot), providerHandleChain: [{ handle: { nativeId: `n-${id}` } }] }
+    d.prepare('insert into agent_session_records values (?, ?)').run(id, JSON.stringify(record))
+    const add = d.prepare('insert into journal_items (session_id, kind, turn_completed_at, payload_json, item_id) values (?, ?, ?, ?, ?)')
+    add.run(id, 'turn', ago(HOUR), JSON.stringify({ body: { startedAt: ago(2 * HOUR), outcome: 'success' } }), 't')
+    calls.forEach((body, i) => add.run(id, 'tool-call', null, JSON.stringify({ observedAt: ago(HOUR), body }), `i${i}`))
+  }
+  d.close()
+}
+
+test('Antigravity chats add their skill loads, a private bot’s add nothing, and Claude’s counts stay', async () => {
+  const c = computer()
+  try {
+    antigravity(c, [])
+    const before = (await c.go()).summary.skills
+    assert.deepEqual(before.antigravity, [])
+    const read = (skill: string) => ({ name: 'read_file', state: 'completed', input: { Path: join(c.homeDir, '.agents', 'skills', skill, 'SKILL.md') }, output: 'SECRET' })
+    antigravity(c, [['g1', 'mason', [read('how'), read('why'), { name: 'execute', state: 'completed', input: { command: 'echo SECRET' } }]], ['g2', 'quill', [read('hidden-craft')]]])
+    const { summary } = await c.go()
+    assert.deepEqual(summary.skills.antigravity.map((b: any) => [b.bot, b.loads, b.top]), [['Mason', 2, ['how 1', 'why 1']]])
+    assert.deepEqual(summary.skills.bots, before.bots)
+    assert.ok(summary.notMeasured.includes('Codex skill loads') && !summary.notMeasured.includes('Antigravity skill loads'))
+    assert.doesNotMatch(toJson(summary) + toText(JSON.parse(toJson(summary))), /hidden-craft|secret/i)
+  } finally {
+    c.clean()
+  }
+})
+
+test('an Antigravity record with turns but no call that can be recognised is not measured', async () => {
+  const c = computer()
+  try {
+    antigravity(c, [['g1', 'mason', [{ name: 'renamed_reader', state: 'completed', input: {} }]]])
+    const { summary } = await c.go()
+    assert.equal(summary.skills.antigravity, null)
+    assert.ok(summary.notMeasured.includes('Antigravity skill loads'))
+    assert.match(toText(summary), /Antigravity skill loads: not measured/)
+  } finally {
+    c.clean()
+  }
+})
+
 test('a kept bot reading a skill file in a private bot’s folder adds no name', async () => {
   const c = computer()
   try {

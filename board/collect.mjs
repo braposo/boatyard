@@ -379,7 +379,7 @@ export function summarise({ window, now, bots, data, missing = [] }) {
         .sort((a, b) => b.busiestDay - a.busiestDay || b.averageContext - a.averageContext || a.chat.localeCompare(b.chat))
         .map((c) => ({ chat: c.chat, bot: nameOf(c.owner), tokens: c.tokens, busiestDay: c.busiestDay, requests: c.requests, averageContext: c.averageContext }))
     : null
-  const notMeasured = [...missing, 'Codex and Antigravity tokens', 'Codex and Antigravity skill loads', 'retired models', 'overlapping bots', 'quality of the work']
+  const notMeasured = [...missing, 'Codex and Antigravity tokens', 'Codex skill loads', 'retired models', 'overlapping bots', 'quality of the work']
   if (responses && responses.oldest > since - (until - since)) notMeasured.push('change in turn times (Orca has no turns from the start of the period before)')
   const noLog = (usage?.withoutLog ?? []).filter((owner) => !window.botId || owner === window.botId).length
   if (noLog) notMeasured.push(`tokens of ${count(noLog, 'Claude chat')} with no log`)
@@ -423,7 +423,7 @@ export function toJson(summary, max = MAX_JSON) {
   const s = structuredClone(summary)
   let text = JSON.stringify(s)
   while (Buffer.byteLength(text) > max) {
-    const longest = [s.health.stuck, s.health.heavyChats, s.idle, s.health.largeMemory, s.skills?.often, s.skills?.unused, s.skills?.bots, s.bots].filter((l) => l?.length).sort((a, b) => JSON.stringify(b).length - JSON.stringify(a).length)[0]
+    const longest = [s.health.stuck, s.health.heavyChats, s.idle, s.health.largeMemory, s.skills?.often, s.skills?.unused, s.skills?.bots, s.skills?.antigravity, s.bots].filter((l) => l?.length).sort((a, b) => JSON.stringify(b).length - JSON.stringify(a).length)[0]
     if (!longest) throw stop('The summary is too large to print.')
     longest.pop()
     s.shortened = true

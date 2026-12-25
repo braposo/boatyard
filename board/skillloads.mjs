@@ -1,8 +1,9 @@
-// The Janitor's skill counts, the pure half: which lines of a Claude log load a skill, and what a
-// period adds up to. A load is a call of the Skill tool, a read of an installed SKILL.md with Read or a
-// shell command, or a skill Claude Code put in the chat itself, as a slash command does. Only the
-// skill's name, its bot folder, an id and the time are taken from a line. A shell read that cannot be
-// seen for certain is not counted, and then nothing it may have read is called unused.
+// The Janitor's skill counts, the pure half: which lines of a Claude log or calls of an Antigravity
+// chat load a skill, and what a period adds up to. A load is a call of the Skill tool, a read of an
+// installed SKILL.md with a read tool or a shell command, or a skill Claude Code put in the chat
+// itself, as a slash command does. Antigravity has no Skill tool: it reads the file, also after a slash
+// command. Only the skill's name, its bot folder, an id and the time are kept. A shell read that cannot
+// be seen for certain is not counted, and then nothing it may have read is called unused.
 import { DAY_MS } from './collect.mjs'
 
 export const LOOKBACK_DAYS = 28
@@ -16,6 +17,8 @@ const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(:[A-Za-z0-9][A-Za-z0-9._-]{0,63})
 /** An installed skill: in a bot's, the user's, a project's or a plugin's skills folder. A repository's
  *  own copy of a skill's source is none of these. */
 const INSTALLED = /(?:\/\.orca\/bots\/[^/]+|\/\.claude(?:\/plugins\/.+)?|\/\.agents|\/\.codex|\/\.orca\/boatyard\/live|\/claude-profiles\/[^/]+\/home(?:\/plugins\/.+)?)\/skills\/([^/]+)\/skill\.md$/i
+/** Where only Antigravity keeps skills, and the ones Orca gives it. */
+const ANTIGRAVITY = /(?:\/\.gemini\/config(?:\/plugins\/.+)?|\/\.gemini\/antigravity-cli(?:\/builtin|\/plugins\/.+)|\/agy-sessions\/[^/]+(?:\/builtin)?|\/resources\/native-chat-visuals)\/skills\/([^/]+)\/skill\.md$/i
 const SKILL_PATH = /[^\s"'`|;&<>()=]*skills[\\/]+[A-Za-z0-9._-]+[\\/]+SKILL\.md/gi
 const READS = /^\s*(?:cat|bat|head|tail|less|more|nl|type|gc|get-content|sed(?!\s+-i))\b/i
 /** Anything that can put a file's text in front of the model, wherever it sits in a command. */
@@ -28,7 +31,7 @@ const botOfPath = (path) => /\/\.orca\/bots\/([^/]+)\//i.exec(path)?.[1].toLower
 
 /** A path as written, made absolute enough to judge: from the working folder unless it says where.
  *  null when it cannot be told: a variable or a wildcard, or a relative path after a change of folder. */
-function installed(path, cwd, moved) {
+function installed(path, cwd, moved, also = null) {
   let p = path.replace(/\\/g, '/').replace(HOME, '~')
   if (/[$*?%{}]/.test(p)) return null
   if (!/^([a-z]:|\/|~)/i.test(p)) {
@@ -41,13 +44,13 @@ function installed(path, cwd, moved) {
     else if (part !== '.' && (part || !parts.length)) parts.push(part)
   }
   const full = parts.join('/')
-  const skill = INSTALLED.exec(full)?.[1]
+  const skill = (INSTALLED.exec(full) ?? also?.exec(full))?.[1]
   return skill ? { skill, bot: botOfPath(full) } : null
 }
 
 /** What a shell command loads, and what it may have loaded without it showing: a skill's name, or '*'
  *  when not even the name can be told. */
-function fromShell(command, cwd) {
+function fromShell(command, cwd, also = null) {
   const found = []
   const maybe = new Set()
   const canRead = CAN_READ.test(command)
@@ -61,7 +64,7 @@ function fromShell(command, cwd) {
     const seen = new Set()
     if (READS.test(part)) {
       for (const path of paths) {
-        const hit = installed(path, cwd, moved)
+        const hit = installed(path, cwd, moved, also)
         if (hit) (found.push(hit), seen.add(path))
       }
     }
@@ -113,32 +116,58 @@ export function loadsIn(line) {
   return out
 }
 
+/** One tool call of an Antigravity chat, as Orca records it, in the shape `loadsIn` answers with.
+ *  `call`: { id, at, name, state, path, command, cwd }. A call that failed loaded nothing for certain. */
+export function loadsOfCall({ id, at, name, state, path, command, cwd }) {
+  const dir = typeof cwd === 'string' ? cwd : ''
+  const out = []
+  const add = (key, { skill, bot }) => NAME.test(skill) && out.push({ id: key, at, cwd: dir, skill, bot })
+  if (name === 'read_file' && typeof path === 'string') {
+    const hit = state !== 'failed' && installed(path, dir, false, ANTIGRAVITY)
+    if (hit) add(id, hit)
+  } else if ((name === 'execute' || name === 'shell') && typeof command === 'string') {
+    const { found, maybe } = fromShell(command, dir, ANTIGRAVITY)
+    if (state === 'failed') for (const hit of found) maybe.add(hit.skill)
+    else found.forEach((hit, i) => add(`${id} ${i}`, hit))
+    for (const skill of maybe) out.push({ id: `${id} ?${skill}`, at, cwd: dir, maybe: skill })
+  }
+  return out
+}
+
 const byCount = (a, b) => b.loads - a.loads || a.skill.localeCompare(b.skill)
 
-/** loads: [{ owner, chat, at, skill }] over the lookback. installed: owner -> [{ name, since }], only
+/** loads: [{ owner, chat, at, skill, agent }] over the lookback, `agent` being 'antigravity' for those
+ *  and unset for Claude's; `antigravity` false when its calls could not be read. installed: owner -> [{ name, since }], only
  *  skills the bot is offered. doubts: owner -> names it may have read unseen, '*' for any. unmeasured: owners that also worked with an agent whose loads are not
  *  recorded here. `nameOf` gives null for an owner not to be shown. */
-export function summariseSkills({ loads, installed, doubts = new Map(), active, unmeasured, oldest }, { since, until, botId }, nameOf) {
+export function summariseSkills({ loads, installed, doubts = new Map(), active, unmeasured, oldest, antigravity = false }, { since, until, botId }, nameOf) {
   const days = Math.min(LOOKBACK_DAYS, Math.floor((until - oldest) / DAY_MS))
   const shown = (owner) => (!botId || owner === botId) && nameOf(owner) !== null
-  const counts = new Map()
-  for (const l of loads) {
-    if (l.at < since || l.at >= until || !shown(l.owner)) continue
-    const mine = counts.get(l.owner) ?? counts.set(l.owner, new Map()).get(l.owner)
-    const had = mine.get(l.skill) ?? mine.set(l.skill, { loads: 0, chats: new Set() }).get(l.skill)
-    had.loads += 1
-    had.chats.add(l.chat)
+  const inPeriod = loads.filter((l) => l.at >= since && l.at < until && shown(l.owner))
+  const tally = (list) => {
+    const counts = new Map()
+    for (const l of list) {
+      const mine = counts.get(l.owner) ?? counts.set(l.owner, new Map()).get(l.owner)
+      const had = mine.get(l.skill) ?? mine.set(l.skill, { loads: 0, chats: new Set() }).get(l.skill)
+      had.loads += 1
+      had.chats.add(l.chat)
+    }
+    return [...counts].map(([owner, mine]) => {
+      const skills = [...mine].map(([skill, v]) => ({ skill, loads: v.loads, chats: v.chats.size })).sort(byCount)
+      return { owner, skills }
+    })
   }
-  const rows = [...counts].map(([owner, mine]) => {
-    const skills = [...mine].map(([skill, v]) => ({ skill, loads: v.loads, chats: v.chats.size })).sort(byCount)
-    return { owner, skills }
-  })
-  const often = rows.flatMap((r) => r.skills.filter((s) => s.loads >= OFTEN).map((s) => ({ bot: nameOf(r.owner), ...s }))).sort(byCount)
+  const perBot = (list) =>
+    tally(list)
+      .map((r) => ({ bot: nameOf(r.owner), loads: r.skills.reduce((n, s) => n + s.loads, 0), top: r.skills.slice(0, MAX_TOP).map((s) => `${s.skill} ${s.loads}`) }))
+      .sort((a, b) => b.loads - a.loads || a.bot.localeCompare(b.bot))
+  // Often loaded is judged on a bot's loads with either agent together.
+  const often = tally(inPeriod).flatMap((r) => r.skills.filter((s) => s.loads >= OFTEN).map((s) => ({ bot: nameOf(r.owner), ...s }))).sort(byCount)
   const unused = []
   const unseen = []
   if (days >= MIN_DAYS) {
     for (const [owner, skills] of installed) {
-      // A bot with no Claude work in that time, or with work elsewhere too, would look as if it used nothing.
+      // A bot with no counted work in that time, or with work elsewhere too, would look as if it used nothing.
       if (!shown(owner) || !active.has(owner) || unmeasured.has(owner)) continue
       const doubt = new Set([...(doubts.get(owner) ?? [])].map((n) => n.toLowerCase()))
       if (doubt.has('*')) {
@@ -151,7 +180,8 @@ export function summariseSkills({ loads, installed, doubts = new Map(), active, 
     }
   }
   return {
-    bots: rows.map((r) => ({ bot: nameOf(r.owner), loads: r.skills.reduce((n, s) => n + s.loads, 0), top: r.skills.slice(0, MAX_TOP).map((s) => `${s.skill} ${s.loads}`) })).sort((a, b) => b.loads - a.loads || a.bot.localeCompare(b.bot)),
+    bots: perBot(inPeriod.filter((l) => l.agent !== 'antigravity')),
+    antigravity: antigravity ? perBot(inPeriod.filter((l) => l.agent === 'antigravity')) : null,
     often,
     unused: days >= MIN_DAYS ? unused.sort((a, b) => a.bot.localeCompare(b.bot)) : null,
     lookbackDays: days,
@@ -163,7 +193,8 @@ export function summariseSkills({ loads, installed, doubts = new Map(), active, 
 /** The lines of the collector's readable summary. */
 export function skillLines(k) {
   if (!k) return ['Skill loads: not measured']
-  const lines = [`Claude skill loads: ${k.bots.length ? k.bots.map((b) => `${b.bot} ${b.loads} (${b.top.join(', ')})`).join('; ') : 'none'}`]
+  const counted = (bots) => (bots.length ? bots.map((b) => `${b.bot} ${b.loads} (${b.top.join(', ')})`).join('; ') : 'none')
+  const lines = [`Claude skill loads: ${counted(k.bots)}`, `Antigravity skill loads: ${k.antigravity ? counted(k.antigravity) : 'not measured'}`]
   if (k.often.length) lines.push(`Loaded ${OFTEN} times or more, whether each was needed is your judgement: ${k.often.map((o) => `${o.bot} ${o.skill} ${o.loads} in ${o.chats} chat${o.chats === 1 ? '' : 's'}`).join('; ')}`)
   if (k.unused === null) lines.push(`Installed and not loaded: not measured (logs reach back ${k.lookbackDays} days, ${MIN_DAYS} are needed)`)
   else {
@@ -171,6 +202,6 @@ export function skillLines(k) {
     lines.push(`Installed and not seen loaded in ${k.lookbackDays} days (shell reads can be missed, so skills in doubt are left off): ${listed || 'none to name'}`)
   }
   if (k.unusedUnseen.length) lines.push(`Unused skills not judged, a command may have read any of them unseen: ${k.unusedUnseen.join(', ')}`)
-  if (k.unusedNotMeasured.length) lines.push(`Unused skills not judged, they also worked outside Claude: ${k.unusedNotMeasured.join(', ')}`)
+  if (k.unusedNotMeasured.length) lines.push(`Unused skills not judged, they also worked outside ${k.antigravity ? 'Claude and Antigravity' : 'Claude'}: ${k.unusedNotMeasured.join(', ')}`)
   return lines
 }
