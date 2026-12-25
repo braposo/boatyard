@@ -13,7 +13,7 @@
   "screenshots": [
     {
       "path": "images/board.png",
-      "alt": "Boatyard board with usage meters, bot and project filters, four lanes of items and a Needs you count in the status bar, over a harbour illustration",
+      "alt": "Boatyard board with usage meters, bot and project filters, four lanes of items and a status bar item showing a sailboat and 3, over a harbour illustration",
       "caption": "Every bot’s work on one board"
     },
     {
@@ -38,7 +38,7 @@
     },
     {
       "path": "images/janitor.png",
-      "alt": "The Janitor’s report in its chat: health, one decision and a table of bots, beside a Needs you status bar item",
+      "alt": "The Janitor’s report in its chat: health, one decision and a table of bots, beside a status bar item showing a sailboat and 3",
       "caption": "The Janitor’s short daily report"
     }
   ],
