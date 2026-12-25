@@ -5,13 +5,13 @@
 Boatyard is an open source plugin for Orca. It puts the work of all your bots on one board, so you don't have to open each chat to find the one that is stuck. You get a desktop alert when an item starts to need you.
 
 <picture>
-  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/board-phone-dark.png">
-  <source media="(max-width: 600px)" srcset="docs/images/board-phone-light.png">
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/board-dark.png">
-  <img src="docs/images/board-light.png" alt="The Boatyard board. Usage meters for three providers sit above five lanes: Planned, In progress, Waiting, Needs you and Done. Two items are in Needs you.">
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/board-phone-dark.gif">
+  <source media="(max-width: 600px)" srcset="docs/images/board-phone-light.gif">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/board-dark.gif">
+  <img src="docs/images/board-light.gif" alt="Animation: the board has five lanes, Planned, In progress, Waiting, Needs you and Done. The item Cache the ferry timetable moves from In progress to Needs you, and the count goes from 1 to 2.">
 </picture>
 
-<sub>All the pictures on this page show the real Boatyard screens with made-up data.</sub>
+<sub>All the pictures on this page show the real Boatyard screens, cropped, with made-up data.</sub>
 
 ## Quick start
 
@@ -24,7 +24,7 @@ You need Orca 1.4.291 or newer.
    ```
 
    Nothing is installed yet. Orca lists the access Boatyard asks for and prints the same command with `--approve <fingerprint>` added. [Read what each permission is for](docs/privacy.md), then run that command.
-2. Open **Boatyard** in Orca's right sidebar. Press **Full view** for the wide board shown above.
+2. Open **Boatyard** in Orca's right sidebar. Press **Full view** to see all five lanes side by side.
 3. No bots yet? Press **Get Shipwright** on the board. Shipwright is a bot that designs your other bots. If you already have bots, you can set it up from the **Bots** tab.
 
 ## What needs me?
@@ -32,10 +32,10 @@ You need Orca 1.4.291 or newer.
 Items that wait for your decision move to **Needs you**, and the count shows in Orca's status bar. Open one to read the question and its choices. **Open chat** takes you to the chat that asked, and you answer there.
 
 <picture>
-  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/needs-you-phone-dark.gif">
-  <source media="(max-width: 600px)" srcset="docs/images/needs-you-phone-light.gif">
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/needs-you-dark.gif">
-  <img src="docs/images/needs-you-light.gif" alt="Animation: the item Cache the ferry timetable moves to the Needs you lane. Opening it shows the question, three choices with one recommended, and an Open chat button.">
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/question-phone-dark.png">
+  <source media="(max-width: 600px)" srcset="docs/images/question-phone-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/question-dark.png">
+  <img src="docs/images/question-light.png" alt="The item Cache the ferry timetable. Its question asks how fresh timetables must be, with three choices. The choice 5 minutes is marked Recommended. An Open chat button is below.">
 </picture>
 
 ## What is running right now?
@@ -46,7 +46,7 @@ Items that wait for your decision move to **Needs you**, and the count shows in 
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/workers-phone-dark.gif">
   <source media="(max-width: 600px)" srcset="docs/images/workers-phone-light.gif">
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/workers-dark.gif">
-  <img src="docs/images/workers-light.gif" alt="Animation: the Workers tab lists running workers. Pressing Output shows the last lines of one terminal. Pressing Stop asks for confirmation, and the worker then moves to Finished.">
+  <img src="docs/images/workers-light.gif" alt="Animation: a list of running workers. Pressing Output shows the last lines of one terminal. Pressing Stop asks for confirmation, and the worker is then stopped.">
 </picture>
 
 ## Will my limits last?
@@ -57,7 +57,7 @@ Each provider has a meter for its session and its week. Boatyard compares your r
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/usage-phone-dark.png">
   <source media="(max-width: 600px)" srcset="docs/images/usage-phone-light.png">
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/usage-dark.png">
-  <img src="docs/images/usage-light.png" alt="Usage for Claude, Codex and Antigravity. The Codex weekly meter is at 81% and the text says it runs out on Sunday, before it resets on Monday.">
+  <img src="docs/images/usage-light.png" alt="Usage for Claude and Codex. The Codex weekly meter is at 81% and the text says it runs out on Sunday, before it resets on Monday.">
 </picture>
 
 ## Is it really done?
@@ -73,13 +73,13 @@ An item's page keeps what each worker reported when it finished, with links to p
 
 ## Which bot should I add?
 
-Start from a template such as Engineering Lead, Bug Fixer or Verifier, or write your own. Boatyard prepares the request and you give it to Shipwright. Orca creates the bot only after you accept its card.
+Start from a template such as Bug Fixer, Coordinator or Docs keeper, or write your own. Boatyard writes the request and you paste it into Shipwright's chat. Orca creates the bot only after you accept its card.
 
 <picture>
-  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/create-phone-dark.png">
-  <source media="(max-width: 600px)" srcset="docs/images/create-phone-light.png">
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/create-dark.png">
-  <img src="docs/images/create-light.png" alt="The Create bot form filled in from the Verifier template, beside the exact request text to give to Shipwright.">
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/templates-phone-dark.png">
+  <source media="(max-width: 600px)" srcset="docs/images/templates-phone-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/templates-dark.png">
+  <img src="docs/images/templates-light.png" alt="Bot templates, including Bug Fixer, Coordinator and Docs keeper. Each says what the bot does and has a Use in Create bot button.">
 </picture>
 
 You can also:
