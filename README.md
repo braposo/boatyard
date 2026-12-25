@@ -126,7 +126,7 @@ Start from a template such as Bug Fixer, Coordinator or Docs keeper, or write yo
 
 You'll find both under **Bots**, then **Defaults**. The house rules are what your bots read before they start work, and you can edit any of them or add your own. They are instructions, so Boatyard can't force a bot to follow them, but they are where you say things like "ask me before you deploy".
 
-For models, each type of work has its own order to try, and the model picker takes the first one that is installed and has room left. You can also choose which skills new bots start with, and turn skills on and off on each bot's own page without ever deleting them. Boatyard saves only what you change, so an update keeps your version.
+For models, each type of work has its own order to try, and the model picker takes the first one that is installed and has room left. Audio, video and PDF files are the exception: a house rule sends them to an Antigravity Neon worker, and if Neon can't be used, PDFs go to the normal choice while audio and video wait. You can also choose which skills new bots start with, and turn skills on and off on each bot's own page without ever deleting them. Boatyard saves only what you change, so an update keeps your version.
 
 ## What is running right now?
 
@@ -141,13 +141,13 @@ For models, each type of work has its own order to try, and the model picker tak
 
 ## Will my limits last?
 
-Each provider has a meter for its session and its week. Boatyard compares your recent pace with the reset time and tells you if you will run out first.
+Each provider has a card showing how much of its session and week is left and how long until each resets. Boatyard compares your recent pace with the reset time and warns you if you will run out first. Click a card for its history.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/usage-phone-dark.png">
   <source media="(max-width: 600px)" srcset="docs/images/usage-phone-light.png">
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/usage-dark.png">
-  <img src="docs/images/usage-light.png" alt="Usage for Claude and Codex. The Codex weekly meter is at 81% and the text says it runs out on Sunday, before it resets on Monday.">
+  <img src="docs/images/usage-light.png" alt="Usage cards for Claude and Codex, showing how much of each session and week is left and when it resets. Codex has 19% of its week left and a warning that it runs out in 1 day 17 hours, before the reset.">
 </picture>
 
 ## How does it get better?
