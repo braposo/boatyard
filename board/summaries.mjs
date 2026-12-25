@@ -53,17 +53,29 @@ export function endOf(level, name) {
   return endOf(LEVELS[LEVELS.indexOf(level) - 1], partsOf(level, name).at(-1))
 }
 
+/** The days a run's period covers: those whose midday it takes in. */
+export function daysCovered(since, until) {
+  const out = []
+  for (let day = since.slice(0, 10); day <= until.slice(0, 10); day = after(day, 1)) if (since <= `${day}T12:00` && `${day}T12:00` < until) out.push(day)
+  return out
+}
+
 /** Which summaries should be made now, lowest first. saved: level -> names. One level waits until the
- *  parts it is made from are done. A period with nothing saved in it is left out. */
-export function due(saved, today) {
+ *  parts it is made from are done. A period with nothing saved in it is left out. covers: daily name ->
+ *  the days it took in, so that a day covered by a later run after a missed one is not missing. */
+export function due(saved, today, covers = {}) {
   const out = []
   for (let i = 1; i < LEVELS.length; i += 1) {
     const [level, below] = [LEVELS[i], LEVELS[i - 1]]
-    for (const name of [...new Set(saved[below].map((n) => parentOf(below, n)))].sort()) {
+    const have = below === 'daily' ? [...saved[below], ...saved[below].flatMap((n) => covers[n] ?? [])] : saved[below]
+    for (const name of [...new Set(have.map((n) => parentOf(below, n)))].sort()) {
       if (saved[level].includes(name) || endOf(level, name) >= today) continue
       if (out.some((d) => d.level === below && parentOf(below, d.period) === name)) continue
       const parts = partsOf(level, name)
-      out.push({ level, period: name, from: parts.filter((p) => saved[below].includes(p)), missing: parts.filter((p) => !saved[below].includes(p)) })
+      const absent = parts.filter((p) => !saved[below].includes(p))
+      const later = below === 'daily' ? saved[below].filter((n) => covers[n]?.some((d) => absent.includes(d))) : []
+      const missing = absent.filter((p) => !later.some((n) => covers[n].includes(p)))
+      out.push({ level, period: name, parts: parts.length, from: [...new Set([...parts.filter((p) => saved[below].includes(p)), ...later])].sort(), missing })
     }
   }
   return out

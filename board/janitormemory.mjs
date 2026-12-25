@@ -11,7 +11,7 @@ import { flags, openJanitor } from './janitorstore.mjs'
 import { dayOf } from './patterns.mjs'
 import { runCli } from './read.mjs'
 import { refuseUnsafe } from './savecheck.mjs'
-import { LEVELS, PATTERN, SUMMARY_BYTES, due, runPeriod } from './summaries.mjs'
+import { LEVELS, PATTERN, SUMMARY_BYTES, daysCovered, due, runPeriod } from './summaries.mjs'
 
 const USAGE = 'Use: start | sources --period <name> | save --level <daily|weekly|monthly|quarterly|yearly> --file <text> (--until <time> for daily, --period <name> for the others) | check --file <report>, each with --self <your bot name>.'
 
@@ -28,6 +28,16 @@ export async function janitorMemory(argv, { now = Date.now(), run = runCli, home
     }
   }
   const saved = () => Object.fromEntries(LEVELS.map((l) => [l, names(l)]))
+  const dueNow = () => {
+    const have = saved()
+    const covers = {}
+    for (const name of have.daily) {
+      const m = /^Period: (\S+) to (\S+)$/m.exec(j.read(`daily/${name}.md`, ''))
+      // A day before the first summary was never missed: the first run's look back does not make a week of its own.
+      if (m) covers[name] = daysCovered(m[1], m[2]).filter((d) => d >= have.daily[0])
+    }
+    return due(have, today, covers)
+  }
   // A line that names a bot since made private is not shown again.
   const shown = (level, name) => j.read(`${level}/${name}.md`, '').split('\n').filter((l) => !mentions(l, j.names)).join('\n').trim()
   const textIn = () => {
@@ -52,10 +62,10 @@ export async function janitorMemory(argv, { now = Date.now(), run = runCli, home
   if (a.command === 'start') {
     const have = saved()
     const latest = LEVELS.map((level) => [level, have[level].filter((n) => level !== 'daily' || n < today).at(-1)]).filter(([, n]) => n)
-    return { period: runPeriod(lastEnd(), now), due: due(have, today), summaries: latest.map(([level, name]) => ({ level, name, text: shown(level, name) })) }
+    return { period: runPeriod(lastEnd(), now), due: dueNow(), summaries: latest.map(([level, name]) => ({ level, name, text: shown(level, name) })) }
   }
   if (a.command === 'sources') {
-    const d = due(saved(), today).find((x) => x.period === a.period)
+    const d = dueNow().find((x) => x.period === a.period)
     if (!d) throw stop('No summary is due for that period.')
     const below = LEVELS[LEVELS.indexOf(d.level) - 1]
     return { ...d, sources: d.from.map((name) => ({ name, text: shown(below, name) })) }
@@ -74,10 +84,10 @@ export async function janitorMemory(argv, { now = Date.now(), run = runCli, home
       name = today
       head = `Period: ${runPeriod(lastEnd(), now).since} to ${a.until}`
     } else {
-      const d = due(saved(), today).find((x) => x.level === a.level && x.period === a.period)
+      const d = dueNow().find((x) => x.level === a.level && x.period === a.period)
       if (!d) throw stop('That summary is not due: its period has not ended, it is already saved, or the level below comes first.')
       name = d.period
-      head = `${d.period}, made from ${d.from.length} of ${d.from.length + d.missing.length}.${d.missing.length ? ` Missing: ${d.missing.join(', ')}.` : ''}`
+      head = `${d.period}, made from ${d.parts - d.missing.length} of ${d.parts}.${d.missing.length ? ` Missing: ${d.missing.join(', ')}.` : ''}`
     }
     const text = `${head}\n\n${body}\n`
     const size = Buffer.byteLength(text)
@@ -85,7 +95,7 @@ export async function janitorMemory(argv, { now = Date.now(), run = runCli, home
     refuseUnsafe(body, guard)
     mkdirSync(j.file(a.level), { recursive: true })
     await j.write(`${a.level}/${name}.md`, text)
-    return { saved: `${a.level} ${name}`, bytes: size, due: due(saved(), today) }
+    return { saved: `${a.level} ${name}`, bytes: size, due: dueNow() }
   })
 }
 await main(import.meta.url, janitorMemory, 'The summary script failed. Nothing was changed.')

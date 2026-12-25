@@ -30,6 +30,20 @@ test('a summary is due once its period has ended, after the level below, and not
   assert.deepEqual(due({ ...none, quarterly: ['2026-Q4'] }, '2027-01-04').map((d: any) => [d.level, d.period]), [['yearly', '2026']])
 })
 
+test('days a later run covered after a missed one are not missing', async () => {
+  const c = computer()
+  try {
+    await c.save('2027-01-04', 'First day')
+    await c.save('2027-01-12', 'The missed week')
+    await c.go(at('2027-01-12'), 'save', '--level', 'weekly', '--period', '2027-W01', '--file', c.text('The week'))
+    const text = readFileSync(join(c.dir, 'weekly', '2027-W01.md'), 'utf8')
+    assert.match(text, /^2027-W01, made from 7 of 7\.\n/)
+    assert.doesNotMatch(text, /Missing/)
+  } finally {
+    c.clean()
+  }
+})
+
 test('a missed run is covered from the last saved day, messages 7 days back at most', () => {
   const now = at('2027-01-20')
   const first = runPeriod(null, now)
