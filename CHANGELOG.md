@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The Janitor's daily report is now a short message in its chat: a health verdict, the decisions waiting for you and a table of bots with their tokens. The full record is kept on a closed item that the message links to, so the report no longer goes to Needs you. Decisions still do.
+
 ## 0.17.0
 
 ### The Janitor, a new bot with a daily report

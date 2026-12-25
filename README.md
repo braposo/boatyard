@@ -51,7 +51,7 @@ On startup, Boatyard publishes its house rules, setups, Coordinator guide (`live
 
 ### Janitor
 
-A bot that reviews how your bots are doing. Each daily run puts one report in Needs you, with a table per bot, and up to three suggested changes. You can also ask it for a live report. It changes nothing without your yes.
+A bot that reviews how your bots are doing. Each daily run posts a short report in the Janitor's chat (health, the decisions waiting for you and a table of bots), keeps the full record on an item you can open, and puts up to three suggested changes in Needs you. You can also ask it for a live report. It changes nothing without your yes.
 
 Its instructions are `bundled/janitor.md`, published with this computer's commands to `~/.orca/boatyard/live/janitor.md`. To create it, ask a bot to run this and accept the card:
 
