@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { assert, test } from 'orca/testing'
-import { DAY_MS, OUTSIDE, PRIVATE, UNKNOWN, addUsage, chooseLogs, encodePath, parseArgs, placeChats, slugOfLogDir, splitBots, toJson, toText, turnTimes, union, usageRow } from './collect.mjs'
+import { DAY_MS, MAX_HEAVY, MAX_STUCK, OUTSIDE, PRIVATE, UNKNOWN, addUsage, chooseLogs, encodePath, parseArgs, placeChats, slugOfLogDir, splitBots, summarise, toJson, toText, turnTimes, union, usageRow } from './collect.mjs'
 import { collect } from './collectread.mjs'
 
 // Synthetic data only. "Quill" is the made-up private bot, and SECRET marks text that must never come out.
@@ -337,4 +337,61 @@ test('a kept bot reading a skill file in a private bot’s folder adds no name',
   } finally {
     c.clean()
   }
+})
+
+test('heavy chats list all rows up to MAX_HEAVY and note any omitted rows in text output', () => {
+  const bots = new Map([['b-m', { id: 'b-m', name: 'Mason', listed: true }]])
+  const run = (n: number) => {
+    const rows = Array.from({ length: n }, (_, i) => ({
+      at: ago(HOUR),
+      tokens: (21 + i) * 1e6,
+      context: 180000,
+      chat: `chat${String(i).padStart(4, '0')}`,
+      owner: 'b-m'
+    }))
+    return summarise({
+      window: { since: ago(DAY_MS), until: NOW, botId: null, selfId: null },
+      now: NOW,
+      bots,
+      data: { items: [], events: [], turns: { rows: [], unplaced: 0 }, responses: null, workers: [], usage: { rows, unplaced: 0, withoutLog: [] }, automations: new Map(), limits: [], workspacesToClean: 0, memory: [] }
+    })
+  }
+  const eleven = run(11)
+  assert.equal(eleven.health.heavyTotal, 11)
+  assert.equal(eleven.health.heavyChats.length, 11)
+  assert.doesNotMatch(toText(eleven), /and \d+ more/)
+
+  const over = run(MAX_HEAVY + 3)
+  assert.equal(over.health.heavyTotal, MAX_HEAVY + 3)
+  assert.equal(over.health.heavyChats.length, MAX_HEAVY)
+  assert.match(toText(over), new RegExp(`Heavy chats: ${MAX_HEAVY + 3}: .*, and 3 more`))
+
+  const trimmed = JSON.parse(toJson(eleven, Buffer.byteLength(JSON.stringify(eleven)) - 250))
+  assert.equal(trimmed.shortened, true)
+  assert.ok(trimmed.health.heavyChats.length > 0 && trimmed.health.heavyChats.length < 11)
+  assert.match(toText(trimmed), new RegExp(`Heavy chats: 11: .*, and ${11 - trimmed.health.heavyChats.length} more`))
+  const empty = structuredClone(eleven)
+  empty.health.heavyChats = []
+  assert.match(toText(empty), /Heavy chats: 11 \(not listed\)/)
+
+  const stuck = Array.from({ length: MAX_STUCK + 2 }, (_, i) => ({
+    uid: `u${i}`,
+    number: i + 1,
+    botId: 'b-m',
+    status: 'planned',
+    createdAt: ago(10 * DAY_MS),
+    lastActivityAt: ago(10 * DAY_MS),
+    snoozedUntil: null,
+    waitingSince: null,
+    workerRunning: false
+  }))
+  const manyStuck = summarise({
+    window: { since: ago(DAY_MS), until: NOW, botId: null, selfId: null },
+    now: NOW,
+    bots,
+    data: { items: stuck, events: [], turns: { rows: [], unplaced: 0 }, responses: null, workers: [], usage: { rows: [], unplaced: 0, withoutLog: [] }, automations: new Map(), limits: [], workspacesToClean: 0, memory: [] }
+  })
+  assert.equal(manyStuck.health.stuckTotal, MAX_STUCK + 2)
+  assert.equal(manyStuck.health.stuck.length, MAX_STUCK)
+  assert.match(toText(manyStuck), new RegExp(`Stuck items: ${MAX_STUCK + 2}: .*, and 2 more`))
 })

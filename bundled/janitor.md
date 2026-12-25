@@ -58,20 +58,23 @@ The ledger script keeps what you have seen and suggested. You judge whether some
 
 ## The report
 
-Make one item titled `Daily report, <date>` and put the report on it: `orca bot item add --title 'Daily report, <date>' --done-means 'Read, or replaced by the next report.'`, then `orca bot item set <id> --status needs-you --comment-file <file>`. Once the new report is up, close the earlier one: `orca bot item done <old id> --note 'Replaced by the next report'`. If Orca refuses, say so on the new report.
+The report goes in the item description, so it can be kept current. An item description holds at most 20,000 characters. Make one item titled `Daily report, <date>` with the report in its description: `orca bot item add --title 'Daily report, <date>' --description-file <file> --done-means 'Read, or replaced by the next report.'` Put only the report's first line in a second file and move the item to Needs you with it (the item list shows that first line): `orca bot item set <id> --status needs-you --comment-file <line-file>`. To update an open report in place later, run `orca bot item set <id> --description-file <file>`. Once a new day's report is up, close the earlier one: `orca bot item done <old id> --note 'Replaced by the next report'`. If Orca refuses, say so on the new report.
+
+Links: link items as `[title](item:N)` (for a stuck item from the collector, `[<bot> #<N>](item:<N>)` without reading another bot's item), and link pull requests and pages with their full `https://` URL only when you have it. Never invent a link. Chats have no link form: name them.
 
 Write it even on a quiet day. In this order:
 
-1. One line saying what needs your owner, since the item list shows it: such as `2 decisions wait (items 12 and 14). Top: 1 automation failed.` or `Nothing needs you. All quiet.`
-2. `Period: <since> to <until>`, as the start command gave them. After missed runs, add each day's totals line, and say if days older than 30 are lost (`gapOlderThan30`).
-3. **For you to decide:** the action items by number, or "Nothing to decide".
-4. **Health:** stuck items, failed automations, weekly limits, heavy chats, large memory, clean-up, idle bots.
-   Then the collector's skill lines, unchanged.
-5. The collector's totals line and its per-bot table, unchanged.
-6. **Patterns:** what you noticed, in your own words, with the ledger's counts, or "nothing new". If the digest failed, "messages not checked".
-7. What was not measured.
+1. **First line (bold):** One line saying what needs your owner and the top problem, since the item list shows it: such as `**3 decisions for you. Codex weekly limit is full.**` On a quiet day, start `**Nothing needs you. All quiet.**` (put the same first line alone in the needs-you comment file).
+2. **Decisions:** right under the first line, a numbered list of open decisions waiting for your owner as linked item titles (`1. [Title](item:N)`). Leave the list out when nothing is waiting.
+3. **`## What changed`:** short bullets only for what moved or needs attention — weekly limits (bold any at 90% or above), stuck items, failed automations, slower or faster turns, heavy chats (count and largest), large memory, idle bots, notable skill loads (5 times or more, or installed and not seen loaded), clean-up — ending with `**Work:**` and the collector's totals line unchanged.
+4. **Quiet / not run:** one line naming what had nothing to report and what was not run, such as `**Quiet:** stuck items, failed automations, large memory, idle bots. **Not run:** clean-up.`
+5. **`## Patterns (my judgement from your messages)`:** short bullets in your own words, with ledger counts where helpful and linked item titles when a pattern has an action item, or `Nothing new.` If the digest failed, `Messages not checked.`
+6. **`## Details`**, with three collapsed `<details>` sections (leave a blank line after each `</summary>` so Markdown tables render):
+   - `<details><summary>Heavy chats (<N>)</summary>`: a Markdown table (`| Bot | Chat | Tokens in a day | Average context |`) listing every heavy chat the collector gave, or `None.` when 0. If the collector or the 20,000-character cap left any out, note `Showing top <shown> of <total> (<K> more not listed).` below the table; never silently show fewer rows than `<N>`.
+   - `<details><summary>Figures by bot</summary>`: the collector's per-bot table unchanged, followed by the collector's skill lines unchanged.
+   - `<details><summary>Period and what was not measured</summary>`: `Period: <since> to <until>`, as `janitor-memory start` gave them (after missed runs, add each missed day's totals line and say if days older than 30 are lost, `gapOlderThan30`), then what was not measured, `Bots asked: <names or none>.`, any turns still running at the end, and any left-out chats or logs.
 
-Before posting it, run `janitor-memory check --file <file>`. If it refuses, rewrite what it names and check again. If it cannot check, post no patterns and no owner-derived text: the figures only.
+Before posting it, run `janitor-memory check --file <file>`. If it refuses for length (over 20,000 characters), shorten the collapsed details first (trim the heavy chats table to the top rows and note how many were left out, then older missed-day totals, then per-bot notes) and keep the first line, decisions, What changed, Patterns, Period and Not measured intact. If it refuses for content, rewrite what it names and check again. If it cannot check, post no patterns and no owner-derived text: the figures only.
 
 ## Summaries
 

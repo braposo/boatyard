@@ -6,6 +6,7 @@ import { dayOf, daysBefore } from './patterns.mjs'
 
 export const LEVELS = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly']
 export const SUMMARY_BYTES = 4096
+export const REPORT_MAX_CHARS = 20000
 export const MESSAGE_DAYS = 7
 export const MAX_DAYS = 30
 export const PATTERN = { daily: /^\d{4}-\d{2}-\d{2}$/, weekly: /^\d{4}-W\d{2}$/, monthly: /^\d{4}-\d{2}$/, quarterly: /^\d{4}-Q[1-4]$/, yearly: /^\d{4}$/ }
