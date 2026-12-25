@@ -219,6 +219,7 @@ test('a whole run: figures per bot, stuck items, health, and nothing of the priv
     assert.deepEqual(summary.health.heavyChats.map((h: any) => [h.chat, h.bot, h.tokens]), [['m1', 'Mason', 25e6]])
     assert.deepEqual([summary.health.limits[0].weeklyPercent, summary.health.workspacesToClean, summary.health.largeMemory[0].bytes], [95, 1, 5000])
     assert.ok(summary.notMeasured.some((n: string) => n === 'tokens of 1 Claude chat with no log')) // w2
+    assert.ok(summary.notMeasured.includes('quality of the work'))
     const out = toJson(summary) + toText(JSON.parse(toJson(summary)))
     assert.doesNotMatch(out, /quill|b-q|secret|cl-q|"qw"/i)
     assert.ok(!c.asked.some((a) => a.includes('auto-q')))

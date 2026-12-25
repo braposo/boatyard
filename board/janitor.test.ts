@@ -143,5 +143,31 @@ test('the daily report is a short message in the chat, with the full record on a
   assert.ok(record.includes("orca bot item done <id> --note 'Record of the day'"))
   assert.ok(record.includes('Never move it to Needs you.'))
   assert.ok(!record.includes('--status needs-you'))
-  inOrder(record, ['First line (bold):', '**Decisions:**', '## What changed', '**Quiet / not run:**', '## Patterns (my judgement from your messages)', '## Details', '<details><summary>Heavy chats (<N>)</summary>', '<details><summary>Figures by bot</summary>', '<details><summary>Period and what was not measured</summary>', 'Period: <since> to <until>'])
+  inOrder(record, ['First line (bold):', '**Decisions:**', '## What changed', '**Quiet / not run:**', '## Patterns (my judgement from your messages)', '## Details', '<details><summary>Heavy chats (<N>)</summary>', '<details><summary>Figures by bot</summary>', '<details><summary>Period and what was not measured</summary>', 'Period: <since> to <until>', '<details><summary>Three questions</summary>'])
+})
+
+test('the aim frames the instructions and the card, and the three questions stay internal', () => {
+  const text = read(join(BUNDLED, 'janitor.md'))
+  const aim = text.slice(text.indexOf('## What you are for'), text.indexOf('## Never'))
+  assert.equal(text.indexOf('## '), text.indexOf('## What you are for'))
+  for (const words of [
+    'quality work, fast and cheap',
+    'Quality has to keep improving, not only hold',
+    'How can this system work faster?',
+    'How can it use fewer tokens?',
+    'How can it do both while improving the quality of the output?',
+    'only what is worth acting on'
+  ]) assert.ok(aim.includes(words), words)
+  for (const words of [
+    'the questions add no items, and nothing changes without a yes',
+    'say nothing to your owner about it',
+    'never present a change as doing more than it does',
+    'say the trade-off plainly',
+    '**Quality:** nothing measures it'
+  ]) assert.ok(text.includes(words), words)
+  const short = text.slice(text.indexOf('## The short report'), text.indexOf('## The full record'))
+  assert.ok(short.includes('The three questions get no heading or lines here'))
+  for (const words of ['**Three questions', 'Faster:', 'nothing to decide yet', 'no good answer today']) assert.ok(!short.includes(words), words)
+  const card: any = janitorCard(DEFAULTS.packs, SHIPPED)
+  assert.ok(card.argv[card.argv.indexOf('--purpose') + 1].includes('quality work, fast and cheap'))
 })

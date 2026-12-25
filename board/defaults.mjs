@@ -46,7 +46,7 @@ const BROKEN = 'Your Boatyard settings.json could not be read, so the defaults a
 export function janitorCard(packs, shipped) {
   const form = {
     name: 'Janitor',
-    purpose: 'Reviews how my bots are doing and suggests changes',
+    purpose: 'Aims to make my bots the best system: quality work, fast and cheap. Reviews how they are doing and suggests changes',
     watches: 'Bot items, runs, usage and the messages I type to active items',
     does: 'Before any work, reads ~/.orca/boatyard/live/janitor.md and follows it. Never: change anything without my yes',
     reports: 'One daily report and at most three action items a day'

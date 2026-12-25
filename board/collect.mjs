@@ -379,7 +379,7 @@ export function summarise({ window, now, bots, data, missing = [] }) {
         .sort((a, b) => b.busiestDay - a.busiestDay || b.averageContext - a.averageContext || a.chat.localeCompare(b.chat))
         .map((c) => ({ chat: c.chat, bot: nameOf(c.owner), tokens: c.tokens, busiestDay: c.busiestDay, requests: c.requests, averageContext: c.averageContext }))
     : null
-  const notMeasured = [...missing, 'Codex and Antigravity tokens', 'Codex and Antigravity skill loads', 'retired models', 'overlapping bots']
+  const notMeasured = [...missing, 'Codex and Antigravity tokens', 'Codex and Antigravity skill loads', 'retired models', 'overlapping bots', 'quality of the work']
   if (responses && responses.oldest > since - (until - since)) notMeasured.push('change in turn times (Orca has no turns from the start of the period before)')
   const noLog = (usage?.withoutLog ?? []).filter((owner) => !window.botId || owner === window.botId).length
   if (noLog) notMeasured.push(`tokens of ${count(noLog, 'Claude chat')} with no log`)
