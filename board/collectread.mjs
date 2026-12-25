@@ -12,9 +12,10 @@ import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { readSettings } from '../bundled/pick.mjs'
 import { runSummary } from './botstats.mjs'
+import { LOOKBACK_DAYS, loadsIn, summariseSkills } from './skillloads.mjs'
 import { isItemRef, normalizeBots, normalizeUsage } from './normalize.mjs'
 import { runCli } from './read.mjs'
-import { PRIVATE, UNKNOWN, addUsage, chooseLogs, parseArgs, placeChats, splitBots, stop, summarise, toJson, toText, usageRow } from './collect.mjs'
+import { DAY_MS, OUTSIDE, PRIVATE, UNKNOWN, addUsage, chooseLogs, parseArgs, placeChats, splitBots, stop, summarise, toJson, toText, usageRow } from './collect.mjs'
 
 export function orcaDataDir(env = process.env, home = homedir()) {
   if (env.ORCA_USER_DATA_PATH) return env.ORCA_USER_DATA_PATH
@@ -85,7 +86,7 @@ export function readPlaces(dir, { botsRoot, bySlug, kept, privateIds }) {
     const chats = sessions
       .all(
         `select session_id id, json_extract(record_json,'$.location.workspaceId') workspace, json_extract(record_json,'$.location.workspaceKind') kind,
-         json_extract(record_json,'$.launchDirectory') folder, json_extract(record_json,'$.provider') provider,
+         json_extract(record_json,'$.launchDirectory') folder, json_extract(record_json,'$.provider') provider, json_extract(record_json,'$.updatedAt') updated,
          (select json_group_array(json_extract(h.value,'$.handle.sessionId')) from json_each(record_json,'$.providerHandleChain') h) handles
          from agent_session_records`
       )
@@ -104,7 +105,8 @@ export function readPlaces(dir, { botsRoot, bySlug, kept, privateIds }) {
     const places = placeChats({ chats, bySlug, kept, privateIds, dispatches, itemChats, privateCwd })
     const handles = new Map()
     for (const c of chats) if (c.provider === 'claude') for (const h of JSON.parse(c.handles)) if (h) handles.set(h, [...(handles.get(h) ?? []), c.id])
-    return { places, handles, assignees: new Set(dispatches.map((d) => d.assignee)), workspaces: new Set(chats.filter((c) => [PRIVATE, UNKNOWN].includes(places.get(c.id))).map((c) => c.workspace)) }
+    const agents = chats.map((c) => ({ id: c.id, provider: c.provider, updated: c.updated }))
+    return { places, handles, agents, assignees: new Set(dispatches.map((d) => d.assignee)), workspaces: new Set(chats.filter((c) => [PRIVATE, UNKNOWN].includes(places.get(c.id))).map((c) => c.workspace)) }
   })
 }
 export const plain = (id) => (typeof id === 'string' ? id.replace(/^orca_session_id:/, '') : null)
@@ -231,6 +233,48 @@ async function readUsage({ roots, places, handles, bySlug, botsRoot, turns }, { 
   return { rows: [...byKey.values()], unplaced: new Set(unplaced.filter((f) => f.inWindow).map((f) => f.chat)).size, withoutLog: [...lost].map((id) => places.get(id)).filter((p) => p !== PRIVATE && p !== UNKNOWN) }
 }
 
+/** The skills a bot is offered: turned-off and hidden ones are not. */
+function installedSkills(botsRoot, folders, kept) {
+  const out = new Map()
+  for (const f of folders.filter((x) => kept.get(x.id)?.listed)) {
+    const dir = join(botsRoot, f.slug, 'skills')
+    const skills = []
+    for (const e of list(dir)) {
+      const file = join(dir, e.name, 'SKILL.md')
+      const stat = !e.name.startsWith('_') && statSync(file, { throwIfNoEntry: false })
+      if (!stat || /^disable-model-invocation: true\r?$/m.test(readFileSync(file, 'utf8').slice(0, 2000))) continue
+      skills.push({ name: e.name, since: statSync(join(dir, e.name)).birthtimeMs || stat.mtimeMs })
+    }
+    out.set(f.id, skills)
+  }
+  return out
+}
+
+/** Skill loads over the period and, for unused ones, the last four weeks. The logs are chosen before
+ *  any is opened, so a private bot's is never read. */
+async function readSkills({ roots, places, handles, agents, bySlug, botsRoot, folders, kept }, { since, until }) {
+  const from = Math.min(since, until - LOOKBACK_DAYS * DAY_MS)
+  const files = logFiles(roots, from)
+  if (!files.length) throw new Error('missing')
+  const { open } = chooseLogs({ files, handles, places, bySlug, botsRoot })
+  const loads = new Map()
+  const active = new Set()
+  for (const f of open.filter((x) => x.inWindow)) {
+    active.add(f.owner)
+    for await (const line of createInterface({ input: createReadStream(f.path, 'utf8'), crlfDelay: Infinity })) {
+      for (const l of loadsIn(line)) {
+        // A chat can move into another folder part way through; a resumed log repeats its lines.
+        if (l.at < from || l.at >= until || bySlug.get(slugOfPath(l.cwd, botsRoot)) === PRIVATE || loads.has(l.id)) continue
+        loads.set(l.id, { owner: f.owner, chat: handles.get(f.chat)?.at(-1) ?? f.chat, at: l.at, skill: l.skill })
+      }
+    }
+  }
+  const unmeasured = new Set(agents.filter((c) => c.provider !== 'claude' && !(Date.parse(c.updated) < from || c.updated < from)).map((c) => places.get(c.id)).filter((p) => p !== PRIVATE && p !== UNKNOWN))
+  // How far the logs reach: the oldest one still there, since Claude deletes older ones.
+  const oldest = logFiles(roots, 0)[0].at
+  return { loads: [...loads.values()], installed: installedSkills(botsRoot, folders, kept), active, unmeasured, oldest }
+}
+
 // ---- Orca's commands ----
 export async function result(run, args) {
   const page = JSON.parse(await run(args))
@@ -307,7 +351,8 @@ export async function collect(argv, { now = Date.now(), run = runCli, home = hom
   // Account folders usually link to one shared log folder: each is read once.
   const real = [...new Set(roots.filter(existsSync).map((r) => realpathSync(r)))]
   const usage = who && (await attempt('Claude tokens', () => readUsage({ roots: real, ...who, bySlug, botsRoot, turns }, window)))
-  if (!who) missing.push('working time', 'turn times', 'workers', 'Claude tokens')
+  const skills = who && (await attempt('skill loads', () => readSkills({ roots: real, ...who, bySlug, botsRoot, folders, kept }, window)))
+  if (!who) missing.push('working time', 'turn times', 'workers', 'Claude tokens', 'skill loads')
   const [automations, limits, workspacesToClean] = await Promise.all([
     attempt('automation runs', () => readAutomations(run, kept, window)),
     attempt('weekly limits', async () => normalizeUsage(JSON.parse(await run(['account', 'list', '--json'])))),
@@ -315,7 +360,10 @@ export async function collect(argv, { now = Date.now(), run = runCli, home = hom
   ])
   const memory = await attempt('memory sizes', () => memorySizes(botsRoot, folders, kept))
   const data = { items: found?.items ?? null, events: found?.events ?? null, turns, responses, workers, usage, automations, limits, workspacesToClean, memory }
-  return { summary: summarise({ window, now, bots: kept, data, missing }), json: args.json }
+  const summary = summarise({ window, now, bots: kept, data, missing })
+  const nameOf = (id) => kept.get(id)?.name ?? (id === OUTSIDE && !botId ? 'Not tied to a bot' : null)
+  summary.skills = skills ? summariseSkills(skills, window, nameOf) : null
+  return { summary, json: args.json }
 }
 
 const invoked = (() => {

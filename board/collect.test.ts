@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -290,6 +290,27 @@ test('the summary stays under its size limit and says it was shortened', async (
     assert.ok(Buffer.byteLength(text) <= 16 * 1024)
     assert.equal(JSON.parse(text).shortened, true)
     assert.equal(JSON.parse(text).bots.length, 2)
+  } finally {
+    c.clean()
+  }
+})
+
+test('skill loads are counted per bot, and a private bot’s logs add nothing', async () => {
+  const c = computer()
+  try {
+    const use = (id: string, skill: string) => JSON.stringify({ type: 'assistant', timestamp: new Date(ago(HOUR)).toISOString(), cwd: '', message: { content: [{ type: 'tool_use', id, name: 'Skill', input: { skill, args: 'SECRET' } }] } })
+    const logs = join(c.homeDir, '.claude', 'projects')
+    const dir = (bot: string) => join(logs, join(c.homeDir, '.orca', 'bots', bot).replace(/[^A-Za-z0-9]/g, '-'))
+    for (const [bot, file, skill] of [['mason', 'cl-m1', 'how'], ['quill', 'cl-q1', 'hidden-craft']]) {
+      const path = join(dir(bot), `${file}.jsonl`)
+      writeFileSync(path, readFileSync(path, 'utf8') + use(`s-${bot}`, skill) + '\n' + use(`s-${bot}`, skill) + '\n')
+      utimesSync(path, NOW / 1000, NOW / 1000)
+    }
+    const { summary } = await c.go()
+    assert.deepEqual(summary.skills.bots.map((b: any) => [b.bot, b.top]), [['Mason', ['how 1']]])
+    const out = toJson(summary) + toText(JSON.parse(toJson(summary)))
+    assert.match(out, /Claude skill loads: Mason 1 \(how 1\)/)
+    assert.doesNotMatch(out, /hidden-craft|secret/i)
   } finally {
     c.clean()
   }
