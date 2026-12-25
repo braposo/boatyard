@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { loadsIn, skillLines, summariseSkills } from './skillloads.mjs'
+import { loadsIn, loadsOfCall, skillLines, summariseSkills } from './skillloads.mjs'
 
 // Made-up log lines and bots.
 const DAY = 86400000
@@ -32,6 +32,33 @@ test('writing, searching or reading a repository’s own copy of a skill is not 
     'not json "Skill"'
   ]) assert.deepEqual(names(l), [], l)
   assert.deepEqual(names(tool('Skill', { skill: 'two words' })), [])
+})
+
+test('an Antigravity load is a read of an installed SKILL.md, by its read tool or a shell command', () => {
+  const call = (name: string, more: object) => loadsOfCall({ id: 'c1', at: NOW, name, state: 'completed', ...more })
+  const read = (path: string, more: object = {}) => call('read_file', { path, ...more }).map((l: any) => [l.skill, l.bot])
+  for (const dir of ['.agents', '.gemini\\config', '.gemini\\antigravity-cli\\builtin', 'AppData\\Roaming\\orca\\agy-sessions\\ab12\\builtin', 'AppData\\Local\\Programs\\orca\\resources\\native-chat-visuals'])
+    assert.deepEqual(read(`${HOME}\\${dir}\\skills\\how\\SKILL.md`), [['how', null]], dir)
+  assert.deepEqual(read(`${HOME}\\.orca\\bots\\mason\\.agents\\skills\\why\\SKILL.md`), [['why', 'mason']])
+  assert.deepEqual(read('C:\\code\\app\\bundled\\skills\\how\\SKILL.md'), [])
+  assert.deepEqual(read(`${HOME}\\.agents\\skills\\how\\SKILL.md`, { state: 'failed' }), [])
+  assert.deepEqual(call('write_file', { path: `${HOME}\\.agents\\skills\\how\\SKILL.md` }), [])
+  const command = `Get-Content "${HOME}\\.gemini\\config\\skills\\how\\SKILL.md"`
+  assert.deepEqual(call('execute', { command }).map((l: any) => l.skill), ['how'])
+  // A failed or relative read is a doubt, not a load.
+  assert.deepEqual(call('shell', { command, state: 'failed' }).map((l: any) => l.maybe), ['how'])
+  assert.deepEqual(call('execute', { command: 'cat skills/why/SKILL.md' }).map((l: any) => l.maybe), ['why'])
+})
+
+test('each agent’s loads are listed apart, and Antigravity unread is not measured, never none', () => {
+  const load = (skill: string, agent?: string) => ({ owner: 'm', chat: skill + agent, skill, at: NOW - 1000, agent })
+  const data = { loads: [...[1, 2, 3].map(() => load('how')), load('how', 'antigravity'), load('how', 'antigravity')], installed: new Map(), active: new Set<string>(), unmeasured: new Set<string>(), oldest: 0, antigravity: true }
+  const sum = (d: object): any => summariseSkills({ ...data, ...d }, { since: NOW - DAY, until: NOW, botId: null }, () => 'Mason')
+  const both = sum({})
+  assert.deepEqual([both.bots[0].top, both.antigravity[0].top, both.often[0].loads], [['how 3'], ['how 2'], 5])
+  assert.match(skillLines(both).join('\n'), /Claude skill loads: Mason 3 \(how 3\)\nAntigravity skill loads: Mason 2 \(how 2\)/)
+  assert.match(skillLines(sum({ loads: [] })).join('\n'), /Antigravity skill loads: none/)
+  assert.match(skillLines(sum({ loads: [], antigravity: false })).join('\n'), /Antigravity skill loads: not measured/)
 })
 
 test('counts per bot, often loaded ones, and unused ones only where that can be told', () => {

@@ -7,6 +7,7 @@
     { "id": "proof", "coding": true, "text": "Coding work is done only once it is proven in the real app. Say what you checked and what you did not." },
     { "id": "workers", "text": "Use one worker by default and never more than three at once." },
     { "id": "review", "text": "Get one independent review for a release. It reports real blockers only." },
+    { "id": "media", "text": "To inspect audio, video or PDF files, use an Antigravity Neon worker, not the picker’s (unless you are one): `--agent antigravity --model gemini-4-neon`. Missing, signed out or at its limit (`orca account list --json`): wait only for a reset within 45 minutes; never buy overage. Else PDFs go to the picker’s `normal` choice; audio and video wait, say until when. Never call an unopened file checked." },
     { "id": "titles", "text": "Start an item's title with its project's name in square brackets, such as [Name] Fix the login, using one spelling for each project. Upkeep and unrelated items get no tag." },
     { "id": "chats", "text": "Keep your Home Chat for questions, routing and status. Give each new piece of work its own short chat with one deliverable (send it to yourself with --chat new). Hand it a short summary of what it needs instead of carrying on in a long chat. Fixes to the same deliverable stay with it. Stay quiet when there is nothing to report." },
     { "id": "context", "text": "Context isn't a task. Do what was asked. If you're not sure something is part of it, leave it out and say so." },

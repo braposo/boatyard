@@ -12,7 +12,7 @@ import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { readSettings } from '../bundled/pick.mjs'
 import { runSummary } from './botstats.mjs'
-import { LOOKBACK_DAYS, loadsIn, summariseSkills } from './skillloads.mjs'
+import { LOOKBACK_DAYS, loadsIn, loadsOfCall, summariseSkills } from './skillloads.mjs'
 import { isItemRef, normalizeBots, normalizeUsage } from './normalize.mjs'
 import { runCli } from './read.mjs'
 import { DAY_MS, OUTSIDE, PRIVATE, UNKNOWN, addUsage, chooseLogs, parseArgs, placeChats, splitBots, stop, summarise, toJson, toText, usageRow } from './collect.mjs'
@@ -250,9 +250,31 @@ function installedSkills(botsRoot, folders, kept) {
   return out
 }
 
+/** The file reads and shell commands of Antigravity chats, from Orca's own record of each chat, a
+ *  subagent's calls included. Only the path or command, folder, state and time are selected, never
+ *  what a call returned. It throws when those chats took turns and no call can be recognised: that is
+ *  a record that changed shape, not a count of none. */
+function readAntigravityCalls(dir, ids, from) {
+  return withDbs(dir, ['agent-session-domain.db'], (db) => {
+    const chats = JSON.stringify(ids)
+    const mine = 'session_id in (select value from json_each(?))'
+    const rows = db.all(
+      `select session_id chat, item_id item, json_extract(payload_json,'$.observedAt') at, json_extract(payload_json,'$.body.name') name,
+       json_extract(payload_json,'$.body.state') state, coalesce(json_extract(payload_json,'$.body.input.Path'), json_extract(payload_json,'$.body.input.file_path')) path,
+       json_extract(payload_json,'$.body.input.command') command, json_extract(payload_json,'$.body.input.cwd') cwd
+       from journal_items where kind = 'tool-call' and ${mine} and json_extract(payload_json,'$.observedAt') >= ?`,
+      chats,
+      from
+    )
+    const known = rows.some((r) => (r.name === 'read_file' && r.path) || (['execute', 'shell'].includes(r.name) && r.command))
+    if (!known && db.all(`select 1 from journal_items where kind = 'turn' and ${mine} and turn_completed_at >= ? limit 1`, chats, from).length) throw new Error('shape')
+    return rows
+  })
+}
+
 /** Skill loads over the period and, for unused ones, the last four weeks. The logs are chosen before
  *  any is opened, so a private bot's is never read. */
-async function readSkills({ roots, places, handles, agents, bySlug, botsRoot, folders, kept }, { since, until }) {
+async function readSkills({ dataDir, roots, places, handles, agents, bySlug, botsRoot, folders, kept }, { since, until }) {
   const from = Math.min(since, until - LOOKBACK_DAYS * DAY_MS)
   const files = logFiles(roots, from)
   if (!files.length) throw new Error('missing')
@@ -260,27 +282,40 @@ async function readSkills({ roots, places, handles, agents, bySlug, botsRoot, fo
   const loads = new Map()
   const doubts = new Map()
   const active = new Set()
+  const take = (l, owner, chat, agent) => {
+    // A chat can move into another folder part way through; a resumed log repeats its lines.
+    if (l.at < from || l.at >= until || bySlug.get(slugOfPath(l.cwd, botsRoot)) === PRIVATE || loads.has(l.id)) return
+    if (l.maybe) {
+      ;(doubts.get(owner) ?? doubts.set(owner, new Set()).get(owner)).add(l.maybe)
+      return
+    }
+    // A skill file in a private bot's folder, or in one that cannot be told apart, is never named.
+    const folder = l.bot === null ? null : bySlug.get(l.bot)
+    if (folder === undefined || folder === PRIVATE || folder === UNKNOWN) return
+    loads.set(l.id, { owner, chat, at: l.at, skill: l.skill, agent })
+  }
   for (const f of open.filter((x) => x.inWindow)) {
     active.add(f.owner)
     for await (const line of createInterface({ input: createReadStream(f.path, 'utf8'), crlfDelay: Infinity })) {
-      for (const l of loadsIn(line)) {
-        // A chat can move into another folder part way through; a resumed log repeats its lines.
-        if (l.at < from || l.at >= until || bySlug.get(slugOfPath(l.cwd, botsRoot)) === PRIVATE || loads.has(l.id)) continue
-        if (l.maybe) {
-          ;(doubts.get(f.owner) ?? doubts.set(f.owner, new Set()).get(f.owner)).add(l.maybe)
-          continue
-        }
-        // A skill file in a private bot's folder, or in one that cannot be told apart, is never named.
-        const folder = l.bot === null ? null : bySlug.get(l.bot)
-        if (folder === undefined || folder === PRIVATE || folder === UNKNOWN) continue
-        loads.set(l.id, { owner: f.owner, chat: handles.get(f.chat)?.at(-1) ?? f.chat, at: l.at, skill: l.skill })
-      }
+      for (const l of loadsIn(line)) take(l, f.owner, handles.get(f.chat)?.at(-1) ?? f.chat)
     }
   }
-  const unmeasured = new Set(agents.filter((c) => c.provider !== 'claude' && !(Date.parse(c.updated) < from || c.updated < from)).map((c) => places.get(c.id)).filter((p) => p !== PRIVATE && p !== UNKNOWN))
+  const recent = agents.filter((c) => !(Date.parse(c.updated) < from || c.updated < from) && places.get(c.id) !== PRIVATE && places.get(c.id) !== UNKNOWN)
+  const theirs = recent.filter((c) => c.provider === 'antigravity')
+  let antigravity = true
+  try {
+    for (const r of await readAntigravityCalls(dataDir, theirs.map((c) => c.id), from)) {
+      for (const l of loadsOfCall({ ...r, id: `${r.chat} ${r.item}` })) take(l, places.get(r.chat), r.chat, 'antigravity')
+    }
+    for (const c of theirs) active.add(places.get(c.id))
+  } catch {
+    antigravity = false // reported as not measured; Claude's counts stand
+  }
+  const measured = antigravity ? ['claude', 'antigravity'] : ['claude']
+  const unmeasured = new Set(recent.filter((c) => !measured.includes(c.provider)).map((c) => places.get(c.id)))
   // How far the logs reach: the oldest one still there, since Claude deletes older ones.
   const oldest = logFiles(roots, 0)[0].at
-  return { loads: [...loads.values()], doubts, installed: installedSkills(botsRoot, folders, kept), active, unmeasured, oldest }
+  return { loads: [...loads.values()], doubts, installed: installedSkills(botsRoot, folders, kept), active, unmeasured, oldest, antigravity }
 }
 
 // ---- Orca's commands ----
@@ -359,7 +394,7 @@ export async function collect(argv, { now = Date.now(), run = runCli, home = hom
   // Account folders usually link to one shared log folder: each is read once.
   const real = [...new Set(roots.filter(existsSync).map((r) => realpathSync(r)))]
   const usage = who && (await attempt('Claude tokens', () => readUsage({ roots: real, ...who, bySlug, botsRoot, turns }, window)))
-  const skills = who && (await attempt('skill loads', () => readSkills({ roots: real, ...who, bySlug, botsRoot, folders, kept }, window)))
+  const skills = who && (await attempt('skill loads', () => readSkills({ dataDir, roots: real, ...who, bySlug, botsRoot, folders, kept }, window)))
   if (!who) missing.push('working time', 'turn times', 'workers', 'Claude tokens', 'skill loads')
   const [automations, limits, workspacesToClean] = await Promise.all([
     attempt('automation runs', () => readAutomations(run, kept, window)),
@@ -371,6 +406,7 @@ export async function collect(argv, { now = Date.now(), run = runCli, home = hom
   const summary = summarise({ window, now, bots: kept, data, missing })
   const nameOf = (id) => kept.get(id)?.name ?? (id === OUTSIDE && !botId ? 'Not tied to a bot' : null)
   summary.skills = skills ? summariseSkills(skills, window, nameOf) : null
+  if (skills && !skills.antigravity) summary.notMeasured.push('Antigravity skill loads')
   return { summary, json: args.json }
 }
 
