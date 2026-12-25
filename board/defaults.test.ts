@@ -24,9 +24,11 @@ test('publishing writes the live files; nothing is stored until you change somet
   const rules = readText(join(live, 'rules.md'))
   assert.match(rules, /Ask the owner before merging/)
   const everyBot = rules.split('## Every bot')[1].split('\n## ')[0]
+  const needsYouRule = 'Put important questions, blockers and approvals (merge, deploy, release, update, spend, send outside, add access) on a Needs you item, not only in chat. Reuse an open item where one fits; if closed, reopen (--status in-progress) first or add a new item. Never close an item while a question about that work is open.'
   const chatsRule = 'Keep your Home Chat for questions, routing and status. Give each new piece of work its own short chat with one deliverable (send it to yourself with --chat new). Hand it a short summary of what it needs instead of carrying on in a long chat. Fixes to the same deliverable stay with it. Stay quiet when there is nothing to report.'
   const contextRule = "Context isn't a task. Do what was asked. If you're not sure something is part of it, leave it out and say so."
   const roleRule = 'Stick to your role. If part of a request belongs to another role, do your part and pass the rest back.'
+  assert.ok(everyBot.includes(`\n- ${needsYouRule}\n`), 'needsYou rule in Every bot')
   assert.ok(everyBot.includes(`\n- ${chatsRule}\n`), 'chats rule in Every bot')
   assert.ok(everyBot.includes(`\n- ${contextRule}\n`), 'context rule in Every bot')
   assert.ok(everyBot.includes(`\n- ${roleRule}\n`), 'role rule in Every bot')
@@ -35,6 +37,7 @@ test('publishing writes the live files; nothing is stored until you change somet
   assert.ok(!existsSync(d.paths.settingsFile))
   const view: any = await d.view()
   assert.ok(view.rules.every((r: any) => !r.changed))
+  assert.equal(view.rules.find((r: any) => r.id === 'needsYou')?.text, needsYouRule)
   assert.equal(view.rules.find((r: any) => r.id === 'chats')?.text, chatsRule)
   assert.equal(view.rules.find((r: any) => r.id === 'context')?.text, contextRule)
   assert.equal(view.rules.find((r: any) => r.id === 'role')?.text, roleRule)
@@ -107,6 +110,38 @@ test('customised rules from an earlier version survive adding the two new defaul
   assert.ok(rules.includes('My custom chat rule.'))
   assert.ok(rules.includes("- Context isn't a task. Do what was asked. If you're not sure something is part of it, leave it out and say so."))
   assert.ok(rules.includes('- Stick to your role. If part of a request belongs to another role, do your part and pass the rest back.'))
+  rmSync(home, { recursive: true, force: true })
+  rmSync(shipped, { recursive: true, force: true })
+})
+
+test('customised rules from an earlier version receive the new needsYou rule on update', async () => {
+  const home = temp()
+  const shipped = temp()
+  cpSync(BUNDLED, shipped, { recursive: true, filter: (p) => !/[\\/]bundled[\\/]skills($|[\\/])/.test(p) })
+  const oldShipped = JSON.parse(readText(join(shipped, 'defaults.json')))
+  oldShipped.rules = oldShipped.rules.filter((r: any) => r.id !== 'needsYou')
+  writeFileSync(join(shipped, 'defaults.json'), JSON.stringify(oldShipped))
+
+  const before = createDefaults({ home, bundled: shipped })
+  await before.publish()
+  await (await before.plan({ key: 'rule', id: 'ask', value: 'My custom ask rule.' })).exec()
+  await (await before.plan({ key: 'rule', id: 'small', value: 'My custom small rule.' })).exec()
+
+  cpSync(join(BUNDLED, 'defaults.json'), join(shipped, 'defaults.json'))
+  const after = createDefaults({ home, bundled: shipped })
+  await after.publish()
+  const view: any = await after.view()
+  const rule = (id: string) => view.rules.find((r: any) => r.id === id)
+  const expected = JSON.parse(readText(join(BUNDLED, 'defaults.json'))).rules.find((r: any) => r.id === 'needsYou').text
+  assert.equal(rule('ask').text, 'My custom ask rule.')
+  assert.equal(rule('small').text, 'My custom small rule.')
+  assert.equal(rule('needsYou').text, expected)
+  assert.equal(rule('needsYou').changed, false)
+
+  const rules = readText(join(after.paths.live, 'rules.md'))
+  assert.ok(rules.includes('My custom ask rule.'))
+  assert.ok(rules.includes('My custom small rule.'))
+  assert.ok(rules.includes(`\n- ${expected}\n`))
   rmSync(home, { recursive: true, force: true })
   rmSync(shipped, { recursive: true, force: true })
 })
