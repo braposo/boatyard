@@ -3,6 +3,7 @@
     { "id": "override", "text": "These house rules override any skill, including one that asks for more workers." },
     { "id": "small", "text": "Do not ask about small things that are easy to undo. Pick a sensible option and say what you chose. The approval limits still apply." },
     { "id": "ask", "text": "Ask the owner before merging, deploying, sending anything outside, spending money or adding access." },
+    { "id": "needsYou", "text": "Put important questions, blockers and approvals (merge, deploy, release, update, spend, send outside, add access) on a Needs you item, not only in chat. Reuse an open item where one fits; if closed, reopen (--status in-progress) first or add a new item. Never close an item while a question about that work is open." },
     { "id": "proof", "coding": true, "text": "Coding work is done only once it is proven in the real app. Say what you checked and what you did not." },
     { "id": "workers", "text": "Use one worker by default and never more than three at once." },
     { "id": "review", "text": "Get one independent review for a release. It reports real blockers only." },
