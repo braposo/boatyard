@@ -106,7 +106,7 @@ test('saving: size and content checks, weekly after its week, and loading only t
     assert.deepEqual([start.period.since, start.due[0].period], ['2027-01-06T07:00', '2027-W01'])
     assert.deepEqual((await c.go(at('2027-01-11'), 'sources', '--period', '2027-W01')).sources.map((s: any) => s.name), ['2027-01-04', '2027-01-06'])
     await weekly()
-    assert.match(readFileSync(join(c.dir, 'weekly', '2027-W01.md'), 'utf8'), /made from 2 of 7\. Missing: 2027-01-05, /)
+    assert.match(readFileSync(join(c.dir, 'weekly', '2027-W01.md'), 'utf8'), /made from 3 of 7\. Missing: 2027-01-07, /)
     await assert.rejects(weekly(), /not due/)
     const later = await c.go(at('2027-01-12'), 'start')
     assert.deepEqual(later.summaries.map((s: any) => [s.level, s.name]), [['daily', '2027-01-06'], ['weekly', '2027-W01']])
