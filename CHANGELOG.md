@@ -4,6 +4,7 @@
 
 No new permissions.
 
+- A shorter usage card: one card per provider showing how much of the session and week is **left**, with reset times as countdowns ("in 3h 10m", "in 4d"; hover for the date). It warns only when a limit is used up or will run out before it resets, so 90% alone no longer turns red. Click a card for its history.
 - New icon, cover and screenshots for the plugin listing, with made-up data.
 - The README has an **Install to Orca** button and the `orca://` link to the listing.
 - The model orders use Gemini Neon before Antigravity’s Claude models: medium effort for normal and complex work, high for hard decisions and reviews.
