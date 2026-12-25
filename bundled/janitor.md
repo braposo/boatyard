@@ -149,7 +149,7 @@ Leftovers go on a card of their own, one item a day at most, apart from the repo
 
 **The answer.** When your owner replies on a cleanup item, run the cleanup apply script with that item's number, whatever the reply says. It reads the reply itself. Large cards take several minutes: run it in the background or with a long time limit. If it is cut off, run it again and it continues.
 
-- With a `result` file: post it with `orca bot item comment <id> --text-file <result>`.
+- With a `result` file: attach it, never paste it, since it is often longer than a comment may be: `orca bot item comment <id> --text '<the counts, or its message>. Each row is in the attached file.' --file <result>`.
 - For each entry under `ask`: `orca orchestration send --to bot:<name> --type handoff --chat new --subject 'Close item <number>'`, saying your owner agreed on the cleanup card to close it, and that it should reopen or keep it if that is wrong. Only a bot can close its own item. These do not count as questions.
 - `close: done`: `orca bot item done <id> --note '<its message, or the counts>'`. `close: cancel`: `orca bot item cancel <id> --reason 'Answered No'`.
 - `did: part`: write nothing yet. Run the script again at once.

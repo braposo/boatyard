@@ -13,7 +13,8 @@ import { checkup } from './checkup.mjs'
 import { DAY_MS, PRIVATE, UNKNOWN, localMidnight, openItems, stop, stuckItems } from './collect.mjs'
 import { begin, plain, readItems, readPlaces, result, slashes, slugOfPath, withDbs } from './collectread.mjs'
 import { mentions } from './digest.mjs'
-import { tidy } from './cleanup.mjs'
+import { branchUrl, pullUrl, repoUrl, tidy } from './cleanup.mjs'
+import { busyChats, chatItems } from './cleanchats.mjs'
 import { launcherPath } from './orcapath.mjs'
 
 const PR_LIMIT = 1000
@@ -33,7 +34,7 @@ export function exec(program, args, { timeout = 60000 } = {}) {
   const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GH_PROMPT_DISABLED: '1', GIT_NO_REPLACE_OBJECTS: '1' }
   for (const k of ['ELECTRON_RUN_AS_NODE', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_NAMESPACE', 'GH_REPO', 'GH_HOST']) delete env[k]
   // From the home folder, so a program in a repository is never picked up in place of the real one.
-  return new Promise((done, fail) => execFile(file, args, { shell: false, cwd: homedir(), windowsHide: true, timeout, maxBuffer: 32 * 1024 * 1024, encoding: 'utf8', env }, (e, out) => (e ? fail(Object.assign(new Error('failed'), { status: e.code })) : done(out))))
+  return new Promise((done, fail) => execFile(file, args, { shell: false, cwd: homedir(), windowsHide: true, timeout, maxBuffer: 32 * 1024 * 1024, encoding: 'utf8', env }, (e, out, err) => (e ? fail(Object.assign(new Error('failed'), { status: e.code, out, err })) : done(out))))
 }
 
 const gitIn = (ctx, dir, ...args) => ctx.exec('git', ['-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false', '-C', dir, ...args])
@@ -229,6 +230,18 @@ async function isBareRecord(ctx, repo, path) {
   return Boolean(dir) && (await isOnlyRecord(ctx, repo.path, dir)) && ok(ctx.exec('git', [`--git-dir=${dir}`, 'diff-index', '--cached', '--quiet', 'HEAD']))
 }
 
+const MAX_LINKS = 3
+/** Why a finished chat is listed, with links to the items the owner can open to check it. */
+function itemsClosed(numbers) {
+  const links = numbers.slice(0, MAX_LINKS).map((n) => `[item ${n}](item:${n})`).join(', ')
+  const more = numbers.length > MAX_LINKS ? ` and ${numbers.length - MAX_LINKS} more` : ''
+  return `${numbers.length === 1 ? 'its item is' : `its ${numbers.length} items are`} closed (${links}${more})`
+}
+
+/** The link for a repository's name at the end of a row, when it is on GitHub. */
+const repoLink = (repo) => (repo?.github ? [[repo.name, repoUrl(repo.github)]] : [])
+const mergedLinks = (repo, pr) => (pr ? [[`pull request ${pr.number}`, pullUrl(repo.github, pr.number)]] : repo.github ? [[repo.base, branchUrl(repo.github, repo.base)]] : [])
+
 // ---- one finder per kind ----
 // Each takes the context and, for a second look, the row it is about. It returns the rows that are
 // leftovers now. `print` holds everything the owner's yes relied on: if it differs later, the row is
@@ -237,17 +250,28 @@ const repoOf = (ctx, row) => (row ? ctx.clear.filter((r) => r.id === row.target.
 
 const finders = {
   async chat(ctx, row) {
-    const busy = new Set(await withDbs(ctx.dataDir, ['bot-items.sqlite'], (db) => db.all("select distinct chat_id c from items where status not in ('done','canceled') and chat_id is not null").map((r) => plain(r.c))))
+    const items = await chatItems(ctx)
+    const busy = await busyChats(ctx)
     const names = ctx.listed.map((b) => b.name.toLowerCase())
     const out = []
     for (const b of ctx.listed.filter((x) => ctx.kept.has(x.id) && (!row || row.target.bot === x.name))) {
       if (names.filter((n) => n === b.name.toLowerCase()).length > 1) continue // the command takes a name
       const { chats } = await orca(ctx, 'bot', 'chats', '--bot', b.name)
       for (const c of chats) {
-        // Orca prints chat text here. Only the id and the time are kept.
+        // Orca prints chat text here. Only the id, the time and the title are kept.
         const id = plain(String(c.id).replace(/^chat:/, ''))
-        if (c.closed !== false || c.home !== false || c.self !== false || !ID.test(String(c.id)) || !(c.lastActivityAt < ctx.midnight) || busy.has(id) || ctx.places.get(id) !== b.id) continue
-        out.push({ kind: 'chat', key: `chat:${id}`, where: tidy(b.name), what: `Chat ${id.slice(0, 8)} of ${tidy(b.name)}`, why: `quiet since ${day(c.lastActivityAt)}, no open item`, safe: true, print: [c.lastActivityAt], target: { id: String(c.id), bot: b.name } })
+        if (c.closed !== false || c.home !== false || c.self !== false || !ID.test(String(c.id)) || ctx.places.get(id) !== b.id) continue
+        const { open = 0, closed = [] } = items.get(id) ?? {}
+        // A chat whose items are all closed is finished, however lately it was used. One that never had
+        // an item has nothing to say so, and waits until it has been quiet since yesterday.
+        if (open || (!closed.length && !(c.lastActivityAt < ctx.midnight))) continue
+        if (busy.has(id)) {
+          if (!row) ctx.count('chats that are working or still owed an answer')
+          continue
+        }
+        // A title that names a private bot is left off; the row stays.
+        const title = typeof c.title === 'string' && c.title !== 'null' && !mentions(c.title, ctx.privateWords) ? tidy(c.title).slice(0, 60).trim() : ''
+        out.push({ kind: 'chat', key: `chat:${id}`, where: tidy(b.name), what: `Chat ${id.slice(0, 8)} of ${tidy(b.name)}${title ? ` "${title}"` : ''}`, why: closed.length ? itemsClosed(closed) : `quiet since ${day(c.lastActivityAt)}, no item`, safe: true, print: [c.lastActivityAt, ...closed], target: { id: String(c.id), bot: b.name } })
       }
     }
     return out
@@ -272,7 +296,7 @@ const finders = {
           ctx.count('workspace records whose commits are on no branch')
           continue
         }
-        out.push({ kind: 'missing', key: `missing:${repo.id}:${slashes(path)}`, where: repo.name, what: `Record of ${tidy(path.split(/[\\/]/).at(-1))} in ${repo.name}`, why: 'its folder is gone', safe: true, print: [head, field('branch') ?? ''], target: { repo: repo.id, dir: repo.path, path } })
+        out.push({ kind: 'missing', key: `missing:${repo.id}:${slashes(path)}`, where: repo.name, what: `Record of ${tidy(path.split(/[\\/]/).at(-1))} in ${repo.name}`, why: 'its folder is gone', links: { what: repoLink(repo) }, repoUrl: repo.github && repoUrl(repo.github), safe: true, print: [head, field('branch') ?? ''], target: { repo: repo.id, dir: repo.path, path } })
       }
     }
     return out
@@ -283,6 +307,8 @@ const finders = {
     for (const repo of repoOf(ctx, row).filter((r) => r.base)) {
       const prs = await (row ? pullRequests(ctx, repo, '--state', 'all', '--head', row.target.name) : ctx.prs(repo)).catch(() => null)
       const inBase = new Set((await gitIn(ctx, repo.path, 'for-each-ref', `--merged=refs/remotes/origin/${repo.base}`, '--format=%(objectname)', 'refs/heads')).split(/\s+/).filter(Boolean))
+      // Only for a new card, and only to what is on GitHub at this very commit.
+      const heads = !row && repo.github ? await gitIn(ctx, repo.path, 'ls-remote', '--heads', 'origin').then((s) => new Set(s.split('\n').map((l) => l.trim())), () => new Set()) : new Set()
       for (const b of await localBranches(ctx, repo)) {
         if (b.used || lasting(repo, b.name) || !BRANCH.test(b.name) || (row && b.name !== row.target.name)) continue
         if (prs?.some((p) => p.state === 'OPEN' && p.headRefName === b.name)) continue
@@ -291,7 +317,7 @@ const finders = {
           ctx.count('local branches not proven merged')
           continue
         }
-        out.push({ kind: 'branch', key: `branch:${repo.id}:${b.name}`, where: repo.name, what: `\`${b.name}\` in ${repo.name}`, why: pr ? `merged in pull request ${pr.number}` : `in ${repo.base}`, safe: true, print: [b.oid], target: { repo: repo.id, dir: repo.path, name: b.name, oid: b.oid } })
+        out.push({ kind: 'branch', key: `branch:${repo.id}:${b.name}`, where: repo.name, what: `\`${b.name}\` in ${repo.name}`, why: pr ? `merged in pull request ${pr.number}` : `in ${repo.base}`, links: { what: [...(heads.has(`${b.oid}\trefs/heads/${b.name}`) ? [[`\`${b.name}\``, branchUrl(repo.github, b.name), true]] : []), ...repoLink(repo)], why: mergedLinks(repo, pr) }, repoUrl: repo.github && repoUrl(repo.github), safe: true, print: [b.oid], target: { repo: repo.id, dir: repo.path, name: b.name, oid: b.oid } })
       }
     }
     return out
@@ -324,7 +350,7 @@ const finders = {
           ctx.count('branches on GitHub not proven merged and yours')
           continue
         }
-        out.push({ kind: 'remote', key: `remote:${repo.github.toLowerCase()}:${name}`, where: repo.name, what: `\`${name}\` on GitHub in ${repo.name}`, why: `merged in pull request ${pr.number}`, safe: true, print: [oid], target: { repo: repo.id, dir: repo.path, name, oid } })
+        out.push({ kind: 'remote', key: `remote:${repo.github.toLowerCase()}:${name}`, where: repo.name, what: `\`${name}\` on GitHub in ${repo.name}`, why: `merged in pull request ${pr.number}`, links: { what: [[`\`${name}\``, branchUrl(repo.github, name), true], ...repoLink(repo)], why: mergedLinks(repo, pr) }, repoUrl: repoUrl(repo.github), safe: true, print: [oid], target: { repo: repo.id, dir: repo.path, name, oid } })
       }
     }
     return out
@@ -401,7 +427,7 @@ const finders = {
       const merged = contained || Boolean(pr)
       const lose = [other.length && `${other.length} ignored file${other.length === 1 ? '' : 's or folders'} (${other.slice(0, 3).map(tidy).join(', ')}${other.length > 3 ? ', …' : ''})`, live && `${live} open terminal${live === 1 ? '' : 's'} would be stopped`].filter(Boolean).join('; ')
       const name = tidy(w.path.split(/[\\/]/).at(-1))
-      out.push({ kind: 'workspace', key: `workspace:${w.id}`, where: repo?.name ?? 'other', what: `Workspace ${name}${repo ? ` in ${repo.name}` : ''}`, why: `quiet since ${day(w.lastActivityAt)}, nothing uncommitted, ${merged ? 'merged' : 'not proven merged'}${auto.has(w.id) ? '; Orca’s own cleanup is about to remove it' : ''}`, lose, safe: merged && !other.length && !live, print: [oid, branch ?? '', w.lastActivityAt, live, ...ignored.sort()], target: { id: w.id, path: w.path } })
+      out.push({ kind: 'workspace', key: `workspace:${w.id}`, where: repo?.name ?? 'other', what: `Workspace ${name}${repo ? ` in ${repo.name}` : ''}`, why: `quiet since ${day(w.lastActivityAt)}, nothing uncommitted, ${pr ? `merged in pull request ${pr.number}` : merged ? 'merged' : 'not proven merged'}${auto.has(w.id) ? '; Orca’s own cleanup is about to remove it' : ''}`, links: { what: repoLink(repo), why: pr ? mergedLinks(repo, pr) : [] }, repoUrl: repo?.github && repoUrl(repo.github), lose, safe: merged && !other.length && !live, print: [oid, branch ?? '', w.lastActivityAt, live, ...ignored.sort()], target: { id: w.id, path: w.path } })
     }
     return out
   },
@@ -415,7 +441,7 @@ const finders = {
       .map((s) => {
         const at = open.find((i) => i.number === s.number).lastActivityAt
         const bot = ctx.kept.get(s.bot).name
-        return { kind: 'item', key: `item:${s.number}`, where: tidy(bot), what: `Item ${s.number} of ${tidy(bot)}`, why: `${s.status.replaceAll('_', ' ')}, untouched for ${s.days} day${s.days === 1 ? '' : 's'}`, safe: false, print: [s.status, at], target: { number: s.number, bot } }
+        return { kind: 'item', key: `item:${s.number}`, where: tidy(bot), what: `Item ${s.number} of ${tidy(bot)}`, links: { what: [[`Item ${s.number}`, `item:${s.number}`]] }, why: `${s.status.replaceAll('_', ' ')}, untouched for ${s.days} day${s.days === 1 ? '' : 's'}`, safe: false, print: [s.status, at], target: { number: s.number, bot } }
       })
   },
 
@@ -442,7 +468,7 @@ const finders = {
       const me = await ctx.me()
       for (const p of (row ? await pullRequests(ctx, repo, '--state', 'open') : await ctx.prs(repo)).filter((x) => x.state === 'OPEN' && x.author?.login === me)) {
         if (!(Date.parse(p.updatedAt) < ctx.now - PR_QUIET_DAYS * DAY_MS) || (row && row.target.number !== p.number)) continue
-        out.push({ kind: 'pr', key: `pr:${repo.github.toLowerCase()}:${p.number}`, where: repo.name, what: `Pull request ${p.number} in ${repo.name}`, why: `last updated on ${day(Date.parse(p.updatedAt))}`, safe: false, print: [p.updatedAt, p.headRefOid], target: { repo: repo.id, github: repo.github, number: p.number } })
+        out.push({ kind: 'pr', key: `pr:${repo.github.toLowerCase()}:${p.number}`, where: repo.name, what: `Pull request ${p.number} in ${repo.name}`, links: { what: [[`Pull request ${p.number}`, pullUrl(repo.github, p.number)], ...repoLink(repo)] }, repoUrl: repoUrl(repo.github), why: `last updated on ${day(Date.parse(p.updatedAt))}`, safe: false, print: [p.updatedAt, p.headRefOid], target: { repo: repo.id, github: repo.github, number: p.number } })
       }
     }
     return out
@@ -470,7 +496,7 @@ function prepare(ctx) {
 }
 
 /** Last net: a row that names a private bot anywhere is dropped. */
-const unnamed = (ctx, rows) => rows.filter((r) => !mentions(JSON.stringify([r.what, r.why, r.lose ?? '', r.where, r.target]), ctx.privateWords))
+const unnamed = (ctx, rows) => rows.filter((r) => !mentions(JSON.stringify([r.what, r.why, r.lose ?? '', r.where, r.target, r.links ?? '', r.repoUrl ?? '']), ctx.privateWords))
 
 /** Every leftover now, with notes on what is left alone. A kind that cannot be read is noted, never guessed. */
 export async function findAll(ctx) {
