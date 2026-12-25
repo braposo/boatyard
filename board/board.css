@@ -292,7 +292,7 @@ body {
   .done-row { display: grid; grid-template-columns: minmax(0, 1fr) 260px 86px 44px 44px; }
   .done-title { order: 0; display: block; text-overflow: ellipsis; white-space: nowrap; }
   .done-outcome:empty { display: block; }
-  .done-row > .tags { display: flex; flex-wrap: nowrap; }
+  .done-row > .tags { display: flex; }
   .done-time { text-align: right; }
   .more { width: auto; }
 }

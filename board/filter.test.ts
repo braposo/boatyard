@@ -43,6 +43,8 @@ test('each item gets the projects its workers ran in, and none when Orca ties it
   assert.equal(out.projectsKnown, true)
   // Only projects with an item, by name, and no path anywhere.
   assert.deepEqual(out.projects, [{ id: 'api', name: 'Api' }, { id: 'site', name: 'Site' }])
+  // The pills are the filter's projects, by the same names: several show each, none shows nothing.
+  assert.deepEqual([...out.items, ...out.finished].map((i) => i.pills), [['Site'], ['Site', 'Api'], [], [], [], [], ['Api'], ['Api']])
   assert.ok(!JSON.stringify(out).includes('/w/'))
 })
 
@@ -50,6 +52,7 @@ test('a project or worker list that cannot be read leaves the project filter off
   for (const fail of ['project list', 'orchestration worker-list']) {
     const out = await readBoard(cli([item(1, ['ctx_site'])], [done(2, ['ctx_api'])], { fail }).run)
     assert.equal(out.projectsKnown, false)
+    assert.deepEqual(out.items[0].pills, [])
     assert.deepEqual(out.projects, [])
     assert.equal(out.items.length, 1)
     assert.ok(!('refs' in out.finished[0]))
@@ -117,6 +120,8 @@ test('one name per project: tags, old Name: prefixes and Orca names all count as
   ])
   assert.deepEqual(out.items.map((i) => i.projects), [['web'], ['web'], ['web'], ['web'], [], ['api']])
   assert.deepEqual(out.projects, [{ id: 'api', name: 'Api' }, { id: 'web', name: 'Web' }])
+  // An untitled item takes its worker's project; a tag wins over it.
+  assert.deepEqual(out.items.map((i) => i.pills), [['Web'], ['Web'], ['Web'], ['Web'], [], ['Api']])
 })
 
 test('with no names set, spellings that differ only in case are still one project', async () => {

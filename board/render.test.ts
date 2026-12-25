@@ -515,7 +515,7 @@ test('filters: toggle bots and projects, stay through a live update, mark a hidd
 })
 
 const doneBoard = (finished: any[], data: any = {}) => async () => ({ ok: true, items: [], finished, bots: 1, botNames: ['Alpha'], projects: [], projectsKnown: true, usage: [], usageKnown: true, finishedKnown: true, hidden: 0, fetchedAt: Date.now(), workersRead: 0, workersTotal: 0, ...data })
-const finishedRows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `f${i}`, number: i + 1, bot: 'Alpha', title: `[Web] Row ${i + 1}`, project: 'Web', name: `Row ${i + 1}`, projects: ['web'], outcome: 'Done', closedAt: Date.now() - i }))
+const finishedRows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `f${i}`, number: i + 1, bot: 'Alpha', title: `[Web] Row ${i + 1}`, project: 'Web', pills: ['Web'], name: `Row ${i + 1}`, projects: ['web'], outcome: 'Done', closedAt: Date.now() - i }))
 
 for (const [width, first] of [[1000, 10], [400, 5]]) {
   test(`the Done list at ${width}px shows ${first} rows, then 10 more, with the tag as a chip`, async () => {
@@ -545,8 +545,8 @@ test('an empty Done list says so', async () => {
 })
 
 test('a tagged title is shown without the tag, with a project pill beside the bot, on cards, Archive and the item', async () => {
-  const tagged = { id: 'o', number: 1, bot: 'Alpha', title: '[Web] Fix it', project: 'Web', name: 'Fix it', status: 'planned', statusLabel: 'Planned', workers: [] }
-  const plain = { ...tagged, id: 'p', number: 2, title: 'Tidy', project: null, name: 'Tidy' }
+  const tagged = { id: 'o', number: 1, bot: 'Alpha', title: '[Web] Fix it', project: 'Web', pills: ['Web'], name: 'Fix it', status: 'planned', statusLabel: 'Planned', workers: [] }
+  const plain = { ...tagged, id: 'p', number: 2, title: 'Tidy', project: null, pills: [], name: 'Tidy' }
   const old = { ...finishedRows(1)[0], closedAt: Date.now() - (DONE_DAYS + 1) * DAY }
   const board = await doneBoard([old], { items: [tagged, plain] })()
   const root = new Node_('div')

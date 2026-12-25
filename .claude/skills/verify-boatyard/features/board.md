@@ -5,7 +5,7 @@ Every bot's open items in four lanes, then a list of items finished in the last 
 ## Sub-features
 
 - `lanes` Planned, In progress, Waiting, Needs you, each with a count.
-- `done` list under the lanes: day groups, bot and project pills, 10 rows (5 in the sidebar), then **Show 10 more**.
+- `done` list under the lanes: day groups, bot and project pills (a row's project pills match the project toggles that keep it), 10 rows (5 in the sidebar), then **Show 10 more**.
 - `cards` title without its project tag, bot and project pills, number. No chat label or worker lines: those are on the item page.
 - `archive` older finished items grouped by day, 50 at a time.
 - `filter` bot and project toggles over the lanes and Archive. In the sidebar they open from **Filter**. Check that the shown and hidden counts add up, that a hidden Needs you item is marked, that the choice stays after a live update, and that **Clear filter** restores everything. A project toggle's count matches the items titled with that project (`[Name]` or `Name:`, any spelling in `settings.json`), plus untitled items whose `dispatch` refs sit, in `orca orchestration worker-list`, under a repo id of that project in `orca project list`. Toggles change nothing outside the page.

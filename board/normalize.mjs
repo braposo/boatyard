@@ -297,9 +297,10 @@ export function readTitle(title, lookup) {
   return { project: null, name: title, title }
 }
 
-/** Gives every item its title's project (`project`, `name`) and the projects it is filtered by
- *  (`projects`): the title's, else those its workers ran in. `known` is null when Orca's projects
- *  could not be read. Returns the projects that have at least one item, by name. */
+/** Gives every item its title's project (`project`, `name`), the projects it is filtered by
+ *  (`projects`): the title's, else those its workers ran in, and their names for the pills
+ *  (`pills`), so a pill never disagrees with the filter. `known` is null when Orca's projects could
+ *  not be read: there is no filter then, and only a title's project has a pill. Returns the projects that have at least one item, by name. */
 export function applyProjects(items, known, repoByDispatch, configured = {}) {
   const lookup = nameLookup(configured, known?.projects.map((p) => p.name))
   const byId = new Map(known?.projects.map((p) => [p.id, lookup.get(nameKey(p.name))]))
@@ -310,11 +311,12 @@ export function applyProjects(items, known, repoByDispatch, configured = {}) {
     const read = readTitle(it.title, lookup)
     // A name nobody listed keeps the first spelling seen.
     if (read.project && !lookup.has(nameKey(read.project))) lookup.set(nameKey(read.project), read.project)
-    Object.assign(it, read)
+    Object.assign(it, read, { pills: read.project ? [read.project] : [] })
     if (!known) continue
     const names = read.project ? [read.project] : refs.map((ref) => byId.get(known.byRepo.get(repoByDispatch.get(ref)))).filter(Boolean)
     it.projects = [...new Set(names.map(nameKey))]
     for (const name of names) if (!used.has(nameKey(name))) used.set(nameKey(name), name)
+    it.pills = it.projects.map((key) => used.get(key))
   }
   return [...used].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name))
 }

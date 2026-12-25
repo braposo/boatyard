@@ -16,9 +16,10 @@ export function friendlyModel(agent, model) {
   return [from, model].filter(Boolean).join(' ')
 }
 
-/** The project's pill, shown beside the bot's. Null for an item with no project. */
-export function projectPill(name) {
-  if (!name) return null
+/** The pills shown beside the bot's, one per project of the item. None for an item with no project. */
+export const projectPills = (item) => (item.pills ?? []).map(projectPill)
+
+function projectPill(name) {
   const pill = document.createElement('span')
   pill.className = 'project-pill'
   pill.textContent = name

@@ -3,7 +3,7 @@ import { botPageView } from './botpage.js'
 import { createWorkersView } from './workersview.js'
 import { applicable, clearSelection, createSelection, matches } from './filter.mjs'
 import { filterBar } from './filterbar.js'
-import { friendlyModel, projectPill } from './names.js'
+import { friendlyModel, projectPills } from './names.js'
 // Finished items stay in the Done list for this many days after Orca's completion time (`closedAt`);
 // older ones move to the Archive list. The one place to change it.
 export const DONE_DAYS = 3
@@ -81,8 +81,7 @@ function workerLine(w, tag = 'div') {
 function itemTags(item) {
   const tags = el('span', 'tags')
   tags.append(botTag(item.bot))
-  const pill = projectPill(item.project)
-  if (pill) tags.append(pill)
+  tags.append(...projectPills(item))
   return tags
 }
 
@@ -598,8 +597,7 @@ function detailView(d, { item = {}, openExternal, onNote, onShow, onChat, onOpen
   top.append(el('span', 'id', `#${d.number}`))
   if (d.statusLabel) top.append(el('span', `badge${d.statusLabel === 'Done' || d.statusLabel === 'Cancelled' ? ' badge-quiet' : ''}`, d.statusLabel))
   if (d.bot) top.append(botTag(d.bot))
-  const pill = projectPill(item.project)
-  if (pill) top.append(pill)
+  top.append(...projectPills(item))
   if (d.origin) top.append(el('span', 'origin', d.origin))
   const last = d.lastActivityAt || (d.events[0] && d.events[0].at) || null
   const times = el('p', 'meta-line')

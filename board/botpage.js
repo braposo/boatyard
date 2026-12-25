@@ -1,7 +1,7 @@
 // One bot's page, opened from its name on the Bots tab: Work, Stats and Setup. Every number here
 // was reported by Orca; one that was not says so.
 import { botSkills, confirmFlow } from './skillsui.js'
-import { friendlyModel, projectPill } from './names.js'
+import { friendlyModel, projectPills } from './names.js'
 
 const PAGE = 50
 const STATUS_GROUPS = [
@@ -70,8 +70,7 @@ function openCard(item, now, onOpen) {
   const head = el('div', 'card-head')
   head.append(title, el('span', 'id', `#${item.number}`))
   const meta = el('p', 'meta-line')
-  const pill = projectPill(item.project)
-  if (pill) meta.append(pill)
+  meta.append(...projectPills(item))
   if (item.kind === 'action') meta.append(el('span', 'badge badge-action', 'Question'))
   if (item.createdAt) meta.append(el('span', 'origin', `made ${ago(item.createdAt, now)}`))
   li.append(head, meta)
@@ -90,8 +89,7 @@ function finishedList(items, onOpen) {
       row.dataset.uid = it.id
       row.setAttribute('aria-label', `Open item ${it.number}: ${it.title}`)
       const marks = el('span', 'bp-marks')
-      const pill = projectPill(it.project)
-      if (pill) marks.append(pill)
+      marks.append(...projectPills(it))
       if (it.outcome === 'Cancelled') marks.append(el('span', 'badge', it.outcome))
       if (it.proof === false) marks.append(el('span', 'noproof', 'No proof'))
       marks.append(el('span', 'bp-date', day(it.closedAt)))
