@@ -4,6 +4,14 @@
 
 Boatyard is a management system for your Orca bots. In one place, you set up the team and its rules, follow the work, see which decisions wait for you and check the results. It's an open source plugin that runs on your computer. [Install it](#quick-start) in three steps.
 
+<a href="https://orca.dev/plugins/braposo/boatyard"><img src="docs/images/install-button.png" width="240" alt="Install to Orca"></a>
+
+The button opens Boatyard's page on orca.dev. To go straight to it in Orca, paste this link into your browser:
+
+```
+orca://plugins/braposo.boatyard?catalog=community
+```
+
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/tour-phone-dark.gif">
   <source media="(max-width: 600px)" srcset="docs/images/tour-phone-light.gif">

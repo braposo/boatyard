@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+No new permissions.
+
+- New icon, cover and screenshots for the plugin listing, with made-up data.
+- The README has an **Install to Orca** button and the `orca://` link to the listing.
+
 ## 0.18.0
 
 No new permissions.
