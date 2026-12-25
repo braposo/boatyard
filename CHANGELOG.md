@@ -6,6 +6,7 @@ No new permissions.
 
 - New icon, cover and screenshots for the plugin listing, with made-up data.
 - The README has an **Install to Orca** button and the `orca://` link to the listing.
+- The README uses the new pictures and follows their order. Its animated tour, which showed the old board, is gone.
 
 ## 0.18.0
 

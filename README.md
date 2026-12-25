@@ -1,6 +1,6 @@
 # Boatyard
 
-**The control center for building products in Orca.**
+<img src="images/cover.png" alt="Boatyard, the control center for building products in Orca. Your bots, their work and the decisions that wait for you.">
 
 Boatyard is a management system for your Orca bots. In one place, you set up the team and its rules, follow the work, see which decisions wait for you and check the results. It's an open source plugin that runs on your computer. [Install it](#quick-start) in three steps.
 
@@ -12,23 +12,16 @@ The button opens Boatyard's page on orca.dev. To go straight to it in Orca, past
 orca://plugins/braposo.boatyard?catalog=community
 ```
 
-<picture>
-  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/tour-phone-dark.gif">
-  <source media="(max-width: 600px)" srcset="docs/images/tour-phone-light.gif">
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/tour-dark.gif">
-  <img src="docs/images/tour-light.gif" alt="Animated tour of Boatyard in five steps. Track work and decisions: usage meters and a board where an item moves to Needs you. Run your team: a card for each bot. Set the rules: the house rules, each with an Edit link. Choose the models: one for each type of work. Watch and stop workers: blocked, running and finished workers.">
-</picture>
-
-<sub>The screens on this page are the real Boatyard screens, cropped, with made-up data. The captions and the pointer are added.</sub>
+<sub>The pictures use made-up data. They show Boatyard's screens, some cropped or framed with artwork. The Janitor's chat report and the status bar item are drawn to match what the code writes, because Orca draws those itself.</sub>
 
 ## What you can do with it
 
-- **[Set up your team](#which-team-should-i-start-with)** from a ready-made setup, or design a bot for any role you need.
-- **[Set the rules and models](#how-do-i-set-the-rules-and-models)** by writing the house rules your bots read and choosing which models they try first.
-- **[Track work and decisions](#what-needs-me)** for all your bots on one board, with an alert when something needs you.
+- **[See every bot's work on one board](#every-bots-work-on-one-board)**, with an alert when something needs you.
+- **[Look back at what got done](#what-got-done)**, read what each worker reported, and spot finished work that has no report.
+- **[Make the decisions](#what-needs-me)** your bots are waiting on, with their choices in front of you.
+- **[Set up your team](#who-is-on-the-team)** from a ready-made setup, or design a bot for any role you need, then write the rules it reads and choose its models.
 - **[Watch and stop workers](#what-is-running-right-now)**, read their output or jump to their terminal.
 - **[Watch your limits](#will-my-limits-last)** and see whether a provider will run out before it resets.
-- **[Check the proof](#is-it-really-done)** by reading what each worker reported, and spot finished work that has no report.
 - **[Improve over time](#how-does-it-get-better)** with suggestions based on how your bots are doing, which you approve or turn down.
 
 ## Why I built it
@@ -57,37 +50,30 @@ You need Orca 1.4.291 or newer.
 2. Open **Boatyard** in Orca's right sidebar. Press **Full view** to see all four lanes side by side.
 3. No bots yet? Press **Get Shipwright** on the board. Shipwright is a bot that designs your other bots. If you already have bots, you can set it up from the **Bots** tab.
 
-## Which team should I start with?
+## Every bot's work on one board
 
-The right team depends on what you want to do, so Shipwright offers two setups. You accept each bot on its own card, so nothing is created without your yes.
+<img src="images/board.png" alt="The Boatyard board: usage meters for Claude and Codex, filters for bots and projects, and the lanes Planned, In progress, Waiting and Needs you, with three items in Needs you. The status bar item reads Needs you 3.">
 
-<picture>
-  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/setups-phone-dark.png">
-  <source media="(max-width: 600px)" srcset="docs/images/setups-phone-light.png">
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/setups-dark.png">
-  <img src="docs/images/setups-light.png" alt="Two org charts. Just Shipwright: you ask Shipwright, which designs your own bots. Software factory: you talk to Coordinator, which passes requests to Engineering Lead. Below it are Verifier, in the starter set, and Bug Fixer and Gardener, to add when you need them. Janitor and Shipwright sit beside the team.">
-</picture>
+The **Board** shows every bot's open items in four lanes, from Planned to Needs you, with finished work listed below. You can filter it by bot or project. Start an item's title with `[Project]` and the card shows the project as a pill. The house rules ask bots to title new items that way.
 
-With **Just Shipwright**, you add one bot at a time, and Shipwright first checks whether a skill or a bot you already have is enough. **Software factory** is a whole team for writing code. You talk to Coordinator, Engineering Lead runs the work and Verifier checks it in the real app, while Janitor reports on how the bots are doing. You can add Bug Fixer and Gardener later.
+## What got done?
 
-You can change the chart to fit how you work. [How I work with Boatyard](docs/how-we-work.md) explains each role and follows a request from start to finish.
+<img src="images/done.png" alt="The Done list, newest first and grouped by day. Each row has the item, its bot and project, the time and its number. Two rows are marked No proof and one Cancelled.">
 
-## Which bot should I add?
-
-Start from a template such as Bug Fixer, Coordinator or Docs keeper, or write your own. Boatyard writes the request for you to paste into Shipwright's chat, and Orca creates the bot once you accept its card.
+**Done**, under the lanes, lists what was finished or cancelled in the last three days, and the **Archive** keeps older work. An item's page keeps what each worker reported when it finished, with links to pull requests. Boatyard shows these reports and does not check them. A done item with no worker report is marked **No proof**.
 
 <picture>
-  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/templates-phone-dark.png">
-  <source media="(max-width: 600px)" srcset="docs/images/templates-phone-light.png">
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/templates-dark.png">
-  <img src="docs/images/templates-light.png" alt="Bot templates, including Bug Fixer, Coordinator and Docs keeper. Each says what the bot does and has a Use in Create bot button.">
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/proof-phone-dark.png">
+  <source media="(max-width: 600px)" srcset="docs/images/proof-phone-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/proof-dark.png">
+  <img src="docs/images/proof-light.png" alt="The Proof section of an item, with two worker reports. One says webhook retries work in the running app. The other repeated the check and found no blockers.">
 </picture>
 
-## How do I set the rules and models?
+## What needs me?
 
-You'll find both under **Bots**, then **Defaults**. The house rules are what your bots read before they start work, and you can edit any of them or add your own. They are instructions, so Boatyard can't force a bot to follow them, but they are where you say things like "ask me before you deploy".
+<img src="images/item.png" alt="The item Cache the ferry timetable. Its question asks how fresh timetables must be, with three choices. The choice 5 minutes is marked Recommended. An Open chat button is below.">
 
-For models, each type of work has its own order to try, and the model picker takes the first one that is installed and has room left. You can also choose which skills new bots start with, and turn skills on and off on each bot's own page without ever deleting them. Boatyard saves only what you change, so an update keeps your version.
+Items that wait for your decision move to **Needs you**, and the count shows in Orca's status bar. Open one to read the question and its choices. **Open chat** takes you to the chat that asked, and you answer there.
 
 ## How bots and you stay in step
 
@@ -104,16 +90,43 @@ The item holds the status, the links to workers and pull requests, the results, 
 
 The bots, the items and the messages all come from Orca. Boatyard adds the board across all your bots, the alerts, and the house rules that tell bots what to put on an item.
 
-## What needs me?
+## Who is on the team?
 
-The **Board** shows every bot's open items in four lanes, from Planned to Needs you, with finished work listed below. Items that wait for your decision move to **Needs you**, and the count shows in Orca's status bar. Open one to read the question and its choices. **Open chat** takes you to the chat that asked, and you answer there.
+<img src="images/bots.png" alt="The Bots tab, Overview: a card for each bot with its open items counted by Needs you, In progress, Waiting, Planned and Done, and an Open chat button.">
+
+**Bots**, then **Overview**, shows what each bot has on. Click a bot's name to see its work and stats.
+
+### Which team should I start with?
+
+The right team depends on what you want to do, so Shipwright offers two setups. You accept each bot on its own card, so nothing is created without your yes.
 
 <picture>
-  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/question-phone-dark.png">
-  <source media="(max-width: 600px)" srcset="docs/images/question-phone-light.png">
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/question-dark.png">
-  <img src="docs/images/question-light.png" alt="The item Cache the ferry timetable. Its question asks how fresh timetables must be, with three choices. The choice 5 minutes is marked Recommended. An Open chat button is below.">
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/setups-phone-dark.png">
+  <source media="(max-width: 600px)" srcset="docs/images/setups-phone-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/setups-dark.png">
+  <img src="docs/images/setups-light.png" alt="Two org charts. Just Shipwright: you ask Shipwright, which designs your own bots. Software factory: you talk to Coordinator, which passes requests to Engineering Lead. Below it are Verifier, in the starter set, and Bug Fixer and Gardener, to add when you need them. Janitor and Shipwright sit beside the team.">
 </picture>
+
+With **Just Shipwright**, you add one bot at a time, and Shipwright first checks whether a skill or a bot you already have is enough. **Software factory** is a whole team for writing code. You talk to Coordinator, Engineering Lead runs the work and Verifier checks it in the real app, while Janitor reports on how the bots are doing. You can add Bug Fixer and Gardener later.
+
+You can change the chart to fit how you work. [How I work with Boatyard](docs/how-we-work.md) explains each role and follows a request from start to finish.
+
+### Which bot should I add?
+
+Start from a template such as Bug Fixer, Coordinator or Docs keeper, or write your own. Boatyard writes the request for you to paste into Shipwright's chat, and Orca creates the bot once you accept its card.
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/templates-phone-dark.png">
+  <source media="(max-width: 600px)" srcset="docs/images/templates-phone-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/templates-dark.png">
+  <img src="docs/images/templates-light.png" alt="Bot templates, including Bug Fixer, Coordinator and Docs keeper. Each says what the bot does and has a Use in Create bot button.">
+</picture>
+
+### How do I set the rules and models?
+
+You'll find both under **Bots**, then **Defaults**. The house rules are what your bots read before they start work, and you can edit any of them or add your own. They are instructions, so Boatyard can't force a bot to follow them, but they are where you say things like "ask me before you deploy".
+
+For models, each type of work has its own order to try, and the model picker takes the first one that is installed and has room left. You can also choose which skills new bots start with, and turn skills on and off on each bot's own page without ever deleting them. Boatyard saves only what you change, so an update keeps your version.
 
 ## What is running right now?
 
@@ -137,22 +150,13 @@ Each provider has a meter for its session and its week. Boatyard compares your r
   <img src="docs/images/usage-light.png" alt="Usage for Claude and Codex. The Codex weekly meter is at 81% and the text says it runs out on Sunday, before it resets on Monday.">
 </picture>
 
-## Is it really done?
-
-An item's page keeps what each worker reported when it finished, with links to pull requests. Boatyard shows these reports and does not check them. A done item with no worker report is marked **No proof**.
-
-<picture>
-  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/proof-phone-dark.png">
-  <source media="(max-width: 600px)" srcset="docs/images/proof-phone-light.png">
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/proof-dark.png">
-  <img src="docs/images/proof-light.png" alt="The Proof section of an item, with two worker reports. One says webhook retries work in the running app. The other repeated the check and found no blockers.">
-</picture>
-
 ## How does it get better?
 
-The [Janitor](docs/janitor.md) is a bot that reviews how the others are doing. When you ask for its daily report, it posts a short message in its chat with the health of the system, the decisions waiting for you and a table of bots. The full record goes on a closed item that the message links to. It can also suggest up to three changes a day, which wait for you in Needs you, and it changes nothing without your yes. Your other bots have a part in this too, because the house rules tell them to keep their memory and the shared project notes tidy.
+<img src="images/janitor.png" alt="The Janitor's short daily report in its chat: the system is mostly healthy, one decision needs you, and a table of bots with what each finished, what waits on you and its tokens.">
 
-If you'd rather look for yourself, each bot's page shows how much it finished and how long its work waits, for you or for something else. Older finished work stays in the Archive, where you can filter it by bot or project.
+The [Janitor](docs/janitor.md) is a bot that reviews how the others are doing. When you ask for its daily report, it posts a short message in its chat with the health of the system, the decisions waiting for you and a table of bots. The full record goes on a closed item that the message links to. It can also suggest up to three changes a day, which wait for you in Needs you, and it changes nothing without your yes. It can also list leftovers, such as merged branches and finished terminals, on a cleanup card, and removes only what you approve there. Your other bots have a part in this too, because the house rules tell them to keep their memory and the shared project notes tidy.
+
+If you'd rather look for yourself, each bot's page shows how much it finished and how long its work waits, for you or for something else. The bot and project filters work in the Archive too.
 
 ## What it can touch
 
