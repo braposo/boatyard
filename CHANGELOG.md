@@ -13,6 +13,7 @@ No new permissions.
 - Two house rules replace the load lines, for every bot: restate the goal and the problem first on a big or unclear request, and check the real thing before saying work is done.
 - **Gardener** gets only the core skills. **Bug Fixer** lists `diagnosing-bugs`, `blast-radius` and `create-verification-skill`, and no longer `poteto-mode`.
 - A card, a saved skill pack or one of your templates that still names a deleted skill leaves it out with a note, and adds the rest.
+- On start, skill files an earlier version published to `~/.orca/boatyard/live/skills` and this one no longer ships are removed, so a new bot does not get them. Files of your own there, and ones you changed, stay.
 - Bots you already have keep their copies. To give one the shorter `poteto-mode`, turn the old one off and move it out of `skills-disabled` yourself, then add it again. A pack you changed in Defaults stays as it is.
 
 ### Three more skills

@@ -14,6 +14,7 @@ import { TYPES, effective, isRoute, parseModel, pick, projectNames, readSettings
 import { RETIRED } from '../bundled/add-skills.mjs'
 import { buildCreate, skillList } from './offer.mjs'
 import { resourceDirs } from './orcapath.mjs'
+import { prune } from './prune.mjs'
 import { writeWhole } from './write.mjs'
 
 export const BUNDLED = fileURLToPath(new URL('../bundled', import.meta.url))
@@ -139,6 +140,11 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
     const names = await skillNames()
     if (!names.length) return
     await copyFiles(join(bundled, 'skills'), join(live, 'skills'))
+    // What an earlier version published and this one no longer ships is taken out again.
+    const record = join(live, 'published-skills.json')
+    const read = (file) => json(file).catch(() => ({}))
+    const published = await prune(join(bundled, 'skills'), join(live, 'skills'), await read(join(bundled, 'retired-files.json')), await read(record))
+    await put(record, JSON.stringify(published) + '\n')
     const needs = JSON.parse(await readFile(join(bundled, 'needs.json'), 'utf8'))
     await put(join(live, 'skills.json'), JSON.stringify({ names, needs }, null, 2) + '\n')
     const rows = []
