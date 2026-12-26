@@ -6,5 +6,5 @@
   "reports": "Tells you the cause, what changed, what it checked and what it did not",
   "packs": [],
   "when": "Use diagnosing-bugs when starting to fix a bug, not for every question",
-  "skills": ["diagnosing-bugs", "how", "architect", "blast-radius", "create-verification-skill"]
+  "skills": ["diagnosing-bugs", "blast-radius", "create-verification-skill"]
 }

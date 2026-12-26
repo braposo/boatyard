@@ -1,6 +1,7 @@
 ---
 name: architect
 description: "Use before writing non-trivial code, to settle types and module shape."
+disable-model-invocation: true
 ---
 
 Before following this file, read [the runtime adapter](../_pstack/harness/runtime.md). Apply its mappings to host-specific tools, models and paths; retain the remaining workflow.

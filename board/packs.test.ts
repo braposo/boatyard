@@ -90,12 +90,11 @@ test('the research pack brings its skills, shown where each provider looks for t
   w.done()
 })
 
-test('the packs bring the other mattpocock skills, shown, with their files', async () => {
-  const added = { coding: 'diagnosing-bugs', coordination: 'handoff', research: 'writing-for-agents' }
-  for (const [pack, n] of Object.entries(added)) assert.ok(DEFAULTS.packs[pack].includes(n), `${n} is in ${pack}`)
+test('the other mattpocock skills are added by name, shown, with their files', async () => {
   const bugFixer = json(join(BUNDLED, '..', 'templates', 'examples', 'bug-fixer', 'template.json'))
   assert.ok(bugFixer.skills.includes('diagnosing-bugs') && !bugFixer.packs.includes('coding'))
-  const names = Object.values(added)
+  const names = ['diagnosing-bugs', 'handoff', 'writing-for-agents']
+  for (const n of names) assert.ok(!Object.values(DEFAULTS.packs).flat().includes(n), `${n} is in no pack`)
   const w = await world(names)
   await w.run(names)
   const skills = join(w.bot, 'skills')
@@ -206,12 +205,12 @@ test('skill packs: only a change is stored, it survives an update, and 0.14.0 se
 
   const shipped = temp()
   cpSync(BUNDLED, shipped, { recursive: true })
-  writeFileSync(join(shipped, 'defaults.json'), JSON.stringify({ ...DEFAULTS, packs: { ...DEFAULTS.packs, review: ['why'], design: ['frontend-design'] } }))
+  writeFileSync(join(shipped, 'defaults.json'), JSON.stringify({ ...DEFAULTS, packs: { ...DEFAULTS.packs, review: ['why'], design: ['blast-radius'] } }))
   const after = createDefaults({ home, bundled: shipped, execPath: process.execPath, probe: async () => false })
   view = await after.view()
   const pack = (id: string) => view.packs.find((p: any) => p.id === id)
   assert.deepEqual([pack('review').list, pack('review').changed], [['how'], true])
-  assert.deepEqual([pack('design').list, pack('design').changed], [['frontend-design'], false])
+  assert.deepEqual([pack('design').list, pack('design').changed], [['blast-radius'], false])
   await (await after.plan({ key: 'pack', id: 'review', value: null })).exec()
   assert.ok(!('packs' in json(after.paths.settingsFile)))
   rmSync(home, { recursive: true, force: true })
@@ -241,8 +240,10 @@ test('what a card lists is what the new bot can add, and it fits Orca’s limit'
   assert.ok(custom.command.includes(`add-skills ${CORE.join(' ')}`))
 })
 
-test('every skill a pack or another skill needs is shipped, and only pack skills are unhidden', () => {
+test('every skill a pack, template or another skill needs is shipped, and only pack and template skills are unhidden', () => {
   const inPack = new Set(Object.values(DEFAULTS.packs).flat() as string[])
+  // The Bug Fixer template keeps its own list.
+  for (const n of json(join(BUNDLED, '..', 'templates', 'examples', 'bug-fixer', 'template.json')).skills) inPack.add(n)
   for (const n of closure([...inPack], NEEDS)) assert.ok(shippedNames.includes(n), n)
   for (const n of shippedNames) {
     if (['house-rules', 'model-picker', 'setup-pstack'].includes(n)) continue
@@ -299,9 +300,10 @@ test('the Create bot builder uses the packs you saved on the Defaults screen', a
   const all: any = await worker.request('skills.read')
   assert.deepEqual(all.core.map((s: any) => s.name), ['unslop'])
   const listed = (name: string) => all.templates.find((x: any) => x.name === name).skills.map((s: any) => s.name)
-  assert.deepEqual(listed('Gardener'), ['unslop', 'how'])
+  assert.deepEqual(listed('Gardener'), ['unslop'])
+  assert.deepEqual(listed('Engineering Lead'), ['unslop', 'recall', 'how'])
   // Its own list does not follow the coding pack.
-  assert.deepEqual(listed('Bug Fixer'), ['unslop', 'diagnosing-bugs', 'how', 'architect', 'blast-radius', 'create-verification-skill'])
+  assert.deepEqual(listed('Bug Fixer'), ['unslop', 'diagnosing-bugs', 'blast-radius', 'create-verification-skill'])
   rmSync(home, { recursive: true, force: true })
 })
 

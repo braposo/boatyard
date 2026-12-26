@@ -258,9 +258,9 @@ test('Bug Fixer, Verifier and Gardener ship with their bundled skills, the defau
   const all: any = await store.readAll()
   const get = (name: string) => all.templates.find((t: any) => t.source === 'example' && t.name === name)
   for (const [name, coding, skills] of [
-    ['Bug Fixer', true, [...CORE, 'diagnosing-bugs', 'how', 'architect', 'blast-radius', 'create-verification-skill']],
-    ['Verifier', false, [...CORE, 'how', 'why', 'blast-radius']],
-    ['Gardener', true, [...CORE, 'poteto-mode', 'how', 'architect', 'blast-radius', 'create-verification-skill', 'diagnosing-bugs']]
+    ['Bug Fixer', true, [...CORE, 'diagnosing-bugs', 'blast-radius', 'create-verification-skill']],
+    ['Verifier', false, [...CORE, 'blast-radius']],
+    ['Gardener', true, [...CORE]]
   ] as const) {
     const t = get(name)
     assert.ok(t, name)

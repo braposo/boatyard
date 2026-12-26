@@ -6,10 +6,12 @@ No new permissions.
 
 ### Fewer default skills
 
-- New bots get `unslop` and `sync-memory` as their core skills, no longer `in-your-own-words`, `principle-prove-it-works` or `reflect`. All three still ship, and a skill that reads one still brings it along.
+- New bots get `unslop` and `sync-memory` as their core skills, no longer `in-your-own-words`, `principle-prove-it-works` or `reflect`.
 - Two house rules replace the load lines, for every bot: restate the goal and the problem first on a big or unclear request, and check the real thing before saying work is done. The rule about loading `reflect` is removed; the skill itself still says to use it only when you ask.
-- The **Bug Fixer** template lists `diagnosing-bugs` instead of `poteto-mode`, in a list of its own beside `how`, `architect`, `blast-radius` and `create-verification-skill`.
-- Bots you already have keep their skills. If you changed the core pack in Defaults, yours stays as it is.
+- Out of every pack and bot template: `how`, `architect`, `teach`, `technical-writing`, `figure-it-out`, `show-me-your-work`, `principle-experience-first` and `principle-exhaust-the-design-space`. `why` is now in the research pack only.
+- **Gardener** gets only the core skills. **Bug Fixer** lists `diagnosing-bugs`, `blast-radius` and `create-verification-skill`, and no longer `poteto-mode`.
+- These skills still ship, and a skill that reads one still brings it along.
+- Bots you already have keep their skills. A pack you changed in Defaults stays as it is.
 
 ### Three more skills
 
@@ -20,10 +22,10 @@ No new permissions.
 
 ### Debugging, handoff and writing skills
 
-- `diagnosing-bugs` works a hard bug or slowdown in order: a command that fails on it, a minimal repro, ranked causes, then the fix and a regression test. It is in the **Coding** pack.
-- `handoff` writes a conversation up as a document in your temporary folder, for a fresh agent or new chat to continue from. It does not send another bot a request. It is in the **Coordination** pack, and unlike the original a bot can load it itself.
-- `writing-for-agents` is a reference for writing skills, `AGENTS.md` and other files agents read. It is in the **Research and writing** pack.
-- All three are adapted from Matt Pocock's [mattpocock/skills](https://github.com/mattpocock/skills), under the MIT License. New bots from those packs list them, including Gardener, which uses the Coding pack. Bug Fixer lists `diagnosing-bugs` in a list of its own. Bots you already have are not changed: add them under the bot's **Setup**. If you changed a pack in Defaults, yours stays as it is.
+- `diagnosing-bugs` works a hard bug or slowdown in order: a command that fails on it, a minimal repro, ranked causes, then the fix and a regression test. The **Bug Fixer** template lists it.
+- `handoff` writes a conversation up as a document in your temporary folder, for a fresh agent or new chat to continue from. It does not send another bot a request.
+- `writing-for-agents` is a reference for writing skills, `AGENTS.md` and other files agents read.
+- All three are adapted from Matt Pocock's [mattpocock/skills](https://github.com/mattpocock/skills), under the MIT License. `handoff` and `writing-for-agents` are in no pack: add them under a bot's **Setup**.
 
 ## 0.19.2
 

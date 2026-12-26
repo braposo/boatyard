@@ -2,6 +2,7 @@
 name: handoff
 description: "Write a handoff document: compact this conversation into a file that a fresh agent or new chat can continue from. Use when the user asks for a handoff document or note. Not for sending another bot a request, which is an Orca handoff message (`orca orchestration send --type handoff`)."
 argument-hint: "What will the next session be used for?"
+disable-model-invocation: true
 ---
 
 Adapted for Boatyard from the `handoff` skill in [mattpocock/skills](https://github.com/mattpocock/skills) at `688f28b` (MIT, see [LICENSE.txt](LICENSE.txt)).

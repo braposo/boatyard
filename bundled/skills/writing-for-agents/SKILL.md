@@ -1,6 +1,7 @@
 ---
 name: writing-for-agents
 description: Writing documents for agents. Use when creating or editing skills, or modifying AGENTS.md or CLAUDE.md.
+disable-model-invocation: true
 ---
 
 Adapted for Boatyard from the `writing-for-agents` skill in [mattpocock/skills](https://github.com/mattpocock/skills) at `688f28b` (MIT, see [LICENSE.txt](LICENSE.txt)).
