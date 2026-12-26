@@ -25,7 +25,7 @@
   ],
   "packs": {
     "core": ["unslop", "sync-memory"],
-    "coding": ["poteto-mode", "how", "architect", "blast-radius", "create-verification-skill"],
+    "coding": ["poteto-mode", "how", "architect", "blast-radius", "create-verification-skill", "diagnosing-bugs"],
     "design": ["principle-experience-first", "principle-exhaust-the-design-space", "frontend-design"],
     "review": ["how", "why", "blast-radius"],
     "research": ["why", "teach", "technical-writing", "grill-me", "deep-research", "last30days", "writing-for-agents"],

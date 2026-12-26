@@ -260,7 +260,7 @@ test('Bug Fixer, Verifier and Gardener ship with their bundled skills, the defau
   for (const [name, coding, skills] of [
     ['Bug Fixer', true, [...CORE, 'diagnosing-bugs', 'how', 'architect', 'blast-radius', 'create-verification-skill']],
     ['Verifier', false, [...CORE, 'how', 'why', 'blast-radius']],
-    ['Gardener', true, [...CORE, 'poteto-mode', 'how', 'architect', 'blast-radius', 'create-verification-skill']]
+    ['Gardener', true, [...CORE, 'poteto-mode', 'how', 'architect', 'blast-radius', 'create-verification-skill', 'diagnosing-bugs']]
   ] as const) {
     const t = get(name)
     assert.ok(t, name)

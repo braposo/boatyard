@@ -91,11 +91,11 @@ test('the research pack brings its skills, shown where each provider looks for t
 })
 
 test('the packs bring the other mattpocock skills, shown, with their files', async () => {
-  const added = { coordination: 'handoff', research: 'writing-for-agents' }
+  const added = { coding: 'diagnosing-bugs', coordination: 'handoff', research: 'writing-for-agents' }
   for (const [pack, n] of Object.entries(added)) assert.ok(DEFAULTS.packs[pack].includes(n), `${n} is in ${pack}`)
   const bugFixer = json(join(BUNDLED, '..', 'templates', 'examples', 'bug-fixer', 'template.json'))
-  assert.ok(bugFixer.skills.includes('diagnosing-bugs') && !DEFAULTS.packs.coding.includes('diagnosing-bugs'))
-  const names = ['diagnosing-bugs', ...Object.values(added)]
+  assert.ok(bugFixer.skills.includes('diagnosing-bugs') && !bugFixer.packs.includes('coding'))
+  const names = Object.values(added)
   const w = await world(names)
   await w.run(names)
   const skills = join(w.bot, 'skills')
@@ -241,10 +241,8 @@ test('what a card lists is what the new bot can add, and it fits Orca’s limit'
   assert.ok(custom.command.includes(`add-skills ${CORE.join(' ')}`))
 })
 
-test('every skill a pack, template or another skill needs is shipped, and only pack and template skills are unhidden', () => {
+test('every skill a pack or another skill needs is shipped, and only pack skills are unhidden', () => {
   const inPack = new Set(Object.values(DEFAULTS.packs).flat() as string[])
-  // The Bug Fixer template keeps its own list.
-  for (const n of json(join(BUNDLED, '..', 'templates', 'examples', 'bug-fixer', 'template.json')).skills) inPack.add(n)
   for (const n of closure([...inPack], NEEDS)) assert.ok(shippedNames.includes(n), n)
   for (const n of shippedNames) {
     if (['house-rules', 'model-picker', 'setup-pstack'].includes(n)) continue
