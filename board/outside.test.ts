@@ -6,6 +6,7 @@ import { createActivate } from '../worker.mjs'
 import { encodePath } from './collect.mjs'
 import { botOps, planFix } from './outside.mjs'
 import { createOutside } from './outsidecheck.mjs'
+import { codexRecords } from './outsideread.mjs'
 
 // Everything here is synthetic: a temp "home" with invented bots, skills, settings and chat records.
 const put = (path: string, body: any = 'x') => {
@@ -93,6 +94,31 @@ test('a removed Boatyard skill seen only in a bot’s chat is not outside, your 
   const found = names(await c.make().read())
   assert.ok(!found.includes('Claude Skill tdd'), found.join('; '))
   assert.ok(found.includes('Claude Skill swarm') && found.includes('Claude Skill mystery'), found.join('; '))
+})
+
+test('a bot on an agent Boatyard cannot check adds no items, only an unknown', async () => {
+  for (const [agent, label] of [[null, 'not named'], ['cursor', 'cursor']]) {
+    const c = computer()
+    const run = async (args: string[]) => JSON.stringify({ ok: true, result: args[1] === 'list' ? { bots: [{ id: 'id-a', name: 'Alpha', agent }] } : { own: [], inherited: [{ name: 'inherited-tool' }] } })
+    const view = await createOutside({ home: c.home, dataDir: join(c.home, 'orca'), env: {}, run, managed: [] }).read()
+    assert.ok(view.items.length > 1 && view.items.every((i: any) => i.provider))
+    assert.ok(!names(view).some((n: string) => n.includes('inherited-tool')))
+    assert.ok(view.unknown.includes(`Alpha: Boatyard cannot check the agent it runs (${label}).`))
+  }
+})
+
+test('only a Codex session file’s first line says whose it is, however long that line is', async () => {
+  const c = computer()
+  const list = `<skills_instructions>\n- mine: Does. (file: r0/mine/SKILL.md)`
+  const skills = JSON.stringify({ payload: { content: [{ text: list }] } })
+  const rollout = (...lines: string[]) => put(join(c.home, '.codex', 'sessions', 'rollout-1.jsonl'), lines.join('\n'))
+  const read = async () => [...(await codexRecords(join(c.home, '.codex'), [{ name: 'Coder', dir: c.coder }])).keys()]
+  rollout('{"type":"other"}', JSON.stringify({ cwd: c.coder }), skills)
+  assert.deepEqual(await read(), [])
+  rollout(JSON.stringify({ payload: { cwd: c.coder, more: 'x'.repeat(100_000) } }), skills)
+  assert.deepEqual(await read(), ['Coder'])
+  rollout(JSON.stringify({ payload: { more: 'x'.repeat(100_000) } }), JSON.stringify({ cwd: c.coder }), skills)
+  assert.deepEqual(await read(), [])
 })
 
 test('what cannot be read is unknown, never clean', async () => {

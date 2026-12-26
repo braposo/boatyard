@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { readSettings } from '../bundled/pick.mjs'
 import { encodePath, splitBots } from './collect.mjs'
 import { orcaDataDir, slashes } from './collectread.mjs'
-import { CLAUDE_BUILTINS, isOrcaPart } from './outside.mjs'
+import { CLAUDE_BUILTINS, PROVIDERS, isOrcaPart } from './outside.mjs'
 
 const BUNDLED = fileURLToPath(new URL('../bundled/skills', import.meta.url))
 const RETIRED = fileURLToPath(new URL('../bundled/retired-files.json', import.meta.url))
@@ -163,11 +163,20 @@ export async function claudeRecord(projectRoots, log) {
 /** One server is named `claude.ai Google Drive` in some entries and `claude_ai_Google_Drive` in others. */
 const serverName = (n) => (/^claude_ai_/.test(n) ? `claude.ai ${n.slice(10).replaceAll('_', ' ')}` : n)
 
-function headOf(file, bytes = 65536) {
+/** The file's first line, cut at `limit` bytes. What follows the line break is never looked at. */
+function firstLine(file, limit = 65536) {
   const fd = openSync(file, 'r')
   try {
-    const buf = Buffer.alloc(bytes)
-    return buf.toString('utf8', 0, readSync(fd, buf, 0, bytes, 0))
+    const buf = Buffer.alloc(limit)
+    let size = 0
+    while (size < limit) {
+      const got = readSync(fd, buf, size, Math.min(1024, limit - size), size)
+      if (!got) break
+      const end = buf.subarray(size, size + got).indexOf('\n')
+      if (end >= 0) return buf.toString('utf8', 0, size + end)
+      size += got
+    }
+    return buf.toString('utf8', 0, size)
   } finally {
     closeSync(fd)
   }
@@ -189,7 +198,7 @@ export async function codexRecords(codexHome, bots) {
   files.sort((a, b) => (a.slice(-80) < b.slice(-80) ? 1 : -1))
   for (const file of files.slice(0, RECENT_LOGS)) {
     if (!want.size) break
-    const cwd = /"cwd":("(?:\\.|[^"\\])*")/.exec(headOf(file))?.[1]
+    const cwd = /"cwd":("(?:\\.|[^"\\])*")/.exec(firstLine(file))?.[1]
     const bot = cwd ? want.get(slashes(JSON.parse(cwd))) : null
     if (!bot) continue
     let found = null
@@ -358,8 +367,14 @@ export async function readOutside({ home = homedir(), dataDir = orcaDataDir(proc
   await attempt('Codex: chat records could not be read.', async () => (codexChats = await codexRecords(codexHome, codexBots)))
 
   // Asked all at once: one command per bot would otherwise take most of the check's time.
-  const allTools = await Promise.all(bots.map((b) => botTools(b.name).catch(() => null)))
+  const checkable = (b) => Object.hasOwn(PROVIDERS, b.provider)
+  const allTools = await Promise.all(bots.map((b) => (checkable(b) ? botTools(b.name).catch(() => null) : null)))
   for (const [i, b] of bots.entries()) {
+    // Nothing is listed for an agent Boatyard cannot check: a row must belong to one of PROVIDERS.
+    if (!checkable(b)) {
+      unknown.push(`${b.name}: Boatyard cannot check the agent it runs (${b.provider ?? 'not named'}).`)
+      continue
+    }
     const own = new Set()
     const tools = allTools[i]
     if (tools) {
@@ -418,10 +433,8 @@ export async function readOutside({ home = homedir(), dataDir = orcaDataDir(proc
           add('codex', 'skill', full, folder, { bot: b.name, chatAt: chat.at, ...named(full), ref: /[\\/]skills[\\/][^\\/]+$/.test(folder) ? { move: folder } : {} })
         }
       }
-    } else if (b.provider === 'antigravity') {
-      unknown.push(`${b.name}: Antigravity chat records are not read, so only its folders were checked.`)
     } else {
-      unknown.push(`${b.name}: Boatyard cannot check the agent it runs (${b.provider ?? 'not named'}).`)
+      unknown.push(`${b.name}: Antigravity chat records are not read, so only its folders were checked.`)
     }
   }
   // Account items show up only in chats. With no bot on an agent, no chat of it was read.
