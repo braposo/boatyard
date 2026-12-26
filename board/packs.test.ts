@@ -67,6 +67,29 @@ test('Codex is told to show poteto-mode when it is listed', async () => {
   w.done()
 })
 
+test('the research pack brings its skills, shown where each provider looks for them', async () => {
+  const names: string[] = [...CORE, ...DEFAULTS.packs.research]
+  const added = ['grill-me', 'deep-research', 'last30days']
+  assert.ok(added.every((n) => names.includes(n)))
+  const w = await world(names)
+  // Orca links these to the bot's skills folder: Claude reads .claude/skills, Codex and Antigravity .agents/skills.
+  for (const host of ['.claude', '.agents']) {
+    mkdirSync(join(w.bot, host))
+    symlinkSync(join(w.bot, 'skills'), join(w.bot, host, 'skills'), 'junction')
+  }
+  await w.run(names)
+  for (const host of ['.claude', '.agents']) {
+    for (const n of added) {
+      const dir = join(w.bot, host, 'skills', n)
+      assert.match(read(join(dir, 'SKILL.md')), new RegExp(`^---\r?\nname: ${n}\r?\ndescription: `))
+      assert.ok(!hidden(dir), `${n} is shown`)
+      assert.ok(!existsSync(join(dir, 'agents', 'openai.yaml')), 'nothing tells Codex to hide it')
+    }
+  }
+  assert.match(read(join(w.bot, 'skills', 'grill-me', 'LICENSE.txt')), /Copyright \(c\) 2026 Matt Pocock/)
+  w.done()
+})
+
 test('it runs once per bot, so a removed skill stays removed', async () => {
   const w = await world(CORE)
   await w.run(CORE)

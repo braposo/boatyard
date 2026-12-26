@@ -29,7 +29,7 @@
     "coding": ["poteto-mode", "how", "architect", "blast-radius", "create-verification-skill"],
     "design": ["principle-experience-first", "principle-exhaust-the-design-space", "frontend-design"],
     "review": ["how", "why", "blast-radius"],
-    "research": ["why", "teach", "technical-writing"],
+    "research": ["why", "teach", "technical-writing", "grill-me", "deep-research", "last30days"],
     "coordination": ["recall", "figure-it-out", "show-me-your-work"]
   },
   "setups": [
