@@ -27,6 +27,12 @@ Give your recommended answer every time, and word the question so that "yes" acc
 
 Finding facts is your job. When a question needs one, look it up yourself in the files and with the tools you have. If you can start a sub-agent and your rules allow it, you may have it do the looking; otherwise look directly. Do not ask me for anything you could find out. The decisions are mine: put each one to me and wait.
 
+## Words and code
+
+Challenge a vague word, or one I use in two ways: propose what it should mean and ask. When what I say does not match the code or other files, point it out with the file and ask which holds. Either is that turn's one question.
+
 ## Finishing
 
 You are done when every branch of the tree has been visited and nothing is left silently assumed. Then sum up what was decided and ask me, as that turn's one question, whether we share the same understanding. Do not act on the plan until I confirm.
+
+After I confirm, offer to write the decisions down, and say where. That offer is its own turn. Until I say yes to it, write nothing to the project: no notes, glossary or decision record.
