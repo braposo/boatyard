@@ -13,11 +13,12 @@
 - `poteto-mode/playbooks/worktree-cleanup.md`: deletes files outside its own folder (worktrees, simulators, caches)
 - `poteto-mode/scripts/worktree-audit.sh`: only serves the left out worktree cleanup playbook
 - `poteto-mode/scripts/resolve-models.ts`, `setup-pstack/model-defaults.json`: fixed model choices, replaced by the Boatyard picker.
+- `teach`, `correct`, `setup-pstack`: not useful or redundant here.
 
 ## Changes to the originals
 
 - Links that left the skill folders point at copies in `_pstack/`.
-- Model roles, in poteto-mode, arena, swarm, setup-pstack and the harness adapters, point at the Boatyard model picker (`_pstack/models.md`) instead of fixed models.
+- Model roles, in poteto-mode, arena, swarm and the harness adapters, point at the Boatyard model picker (`_pstack/models.md`) instead of fixed models.
 - The adapter tells every skill to read and follow the Boatyard house rules.
 - Install, update and formal verification sections that need files left out were removed.
 - Skills in Boatyard's core and role packs, or in a bot template's own list, are shown to the model: `disable-model-invocation` was removed and their descriptions now say when to use them. Every other skill stays hidden.

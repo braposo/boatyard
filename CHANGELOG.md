@@ -6,12 +6,13 @@ No new permissions.
 
 ### Fewer default skills
 
+- **Deleted:** `teach`, `correct` and `setup-pstack` no longer ship.
 - New bots get `unslop` and `sync-memory` as their core skills, no longer `in-your-own-words`, `principle-prove-it-works` or `reflect`.
 - Two house rules replace the load lines, for every bot: restate the goal and the problem first on a big or unclear request, and check the real thing before saying work is done. The rule about loading `reflect` is removed; the skill itself still says to use it only when you ask.
-- Out of every pack and bot template: `how`, `architect`, `teach`, `technical-writing`, `figure-it-out`, `show-me-your-work`, `principle-experience-first` and `principle-exhaust-the-design-space`. `why` is now in the research pack only.
+- Out of every pack and bot template: `how`, `architect`, `technical-writing`, `figure-it-out`, `show-me-your-work`, `principle-experience-first` and `principle-exhaust-the-design-space`. `why` is now in the research pack only.
 - **Gardener** gets only the core skills. **Bug Fixer** lists `diagnosing-bugs`, `blast-radius` and `create-verification-skill`, and no longer `poteto-mode`.
-- These skills still ship, and a skill that reads one still brings it along.
-- Bots you already have keep their skills. A pack you changed in Defaults stays as it is.
+- Apart from the deleted ones, these skills still ship, and a skill that reads one still brings it along.
+- Bots you already have keep their skills. A pack you changed in Defaults stays as it is; if it names a deleted skill, new cards leave that one off.
 
 ### Three more skills
 
@@ -20,12 +21,11 @@ No new permissions.
 - `last30days` reports what people said about a topic in the last 30 days, from Hacker News, GitHub and Polymarket’s free APIs, and from Reddit, X, YouTube and the web through the bot’s own search. It needs no key or payment. Each of those services receives the search words. It is written for Boatyard. If you installed Matt Van Horn’s [last30days-skill](https://github.com/mvanhorn/last30days-skill) yourself, a bot can use it after your yes; that engine can spend money with keys already on your computer.
 - All three are in the **Research and writing** pack, so new bots from that pack list them. Bots you already have are not changed: add them under the bot's **Setup**. If you changed that pack in Defaults, yours stays as it is.
 
-### Debugging, handoff and writing skills
+### Debugging and writing skills
 
 - `diagnosing-bugs` works a hard bug or slowdown in order: a command that fails on it, a minimal repro, ranked causes, then the fix and a regression test. The **Bug Fixer** template lists it.
-- `handoff` writes a conversation up as a document in your temporary folder, for a fresh agent or new chat to continue from. It does not send another bot a request.
 - `writing-for-agents` is a reference for writing skills, `AGENTS.md` and other files agents read.
-- All three are adapted from Matt Pocock's [mattpocock/skills](https://github.com/mattpocock/skills), under the MIT License. `handoff` and `writing-for-agents` are in no pack: add them under a bot's **Setup**.
+- Both are adapted from Matt Pocock's [mattpocock/skills](https://github.com/mattpocock/skills), under the MIT License. `writing-for-agents` is in no pack: add it under a bot's **Setup**.
 
 ## 0.19.2
 

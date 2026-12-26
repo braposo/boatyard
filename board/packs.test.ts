@@ -93,7 +93,7 @@ test('the research pack brings its skills, shown where each provider looks for t
 test('the other mattpocock skills are added by name, shown, with their files', async () => {
   const bugFixer = json(join(BUNDLED, '..', 'templates', 'examples', 'bug-fixer', 'template.json'))
   assert.ok(bugFixer.skills.includes('diagnosing-bugs') && !bugFixer.packs.includes('coding'))
-  const names = ['diagnosing-bugs', 'handoff', 'writing-for-agents']
+  const names = ['diagnosing-bugs', 'writing-for-agents']
   for (const n of names) assert.ok(!Object.values(DEFAULTS.packs).flat().includes(n), `${n} is in no pack`)
   const w = await world(names)
   await w.run(names)
@@ -246,7 +246,7 @@ test('every skill a pack, template or another skill needs is shipped, and only p
   for (const n of json(join(BUNDLED, '..', 'templates', 'examples', 'bug-fixer', 'template.json')).skills) inPack.add(n)
   for (const n of closure([...inPack], NEEDS)) assert.ok(shippedNames.includes(n), n)
   for (const n of shippedNames) {
-    if (['house-rules', 'model-picker', 'setup-pstack'].includes(n)) continue
+    if (['house-rules', 'model-picker'].includes(n)) continue
     assert.equal(hidden(join(SKILLS, n)), !inPack.has(n), n)
   }
 })
@@ -282,10 +282,10 @@ test('adding a template’s skills by hand brings what they read, hidden', async
   symlinkSync(join(bot, 'skills'), join(bot, '.claude', 'skills'), 'junction')
   writeFileSync(join(bot, 'bot.json'), JSON.stringify({ id: 'id-a' }))
   const store = createStore({ home, listBots: async () => [{ id: 'id-a', name: 'Alpha' }] })
-  const p = await store.plan({ kind: 'template.apply', bot: 'alpha', sources: ['bundled:teach'] })
+  const p = await store.plan({ kind: 'template.apply', bot: 'alpha', sources: ['bundled:blast-radius'] })
   assert.ok(p.summary.some((l: string) => /more that these read, kept hidden/.test(l)))
   await p.exec()
-  assert.ok(!hidden(join(bot, 'skills', 'teach')))
+  assert.ok(!hidden(join(bot, 'skills', 'blast-radius')))
   for (const n of ['how', 'why']) assert.ok(hidden(join(bot, 'skills', n)), n)
   assert.ok(!existsSync(join(bot, 'skills', MARKER)), 'adding by hand is not the one run')
   rmSync(home, { recursive: true, force: true })
