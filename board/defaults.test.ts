@@ -336,6 +336,8 @@ test('every bot gets the handoff rules, and Boatyard\u2019s own handoffs go to a
     assert.ok(everyBot.includes(`\n- ${rule}\n`), rule)
   }
   assert.match(read('handoffs.md'), /--once --by/)
+  // Asking a bot that has not started also tells it to, and is checked once more.
+  for (const words of ['If not, start it now, or say why you cannot.', 'set one more wake', 'says `asked` and there is still no work, tell the owner']) assert.ok(read('handoffs.md').includes(words), words)
   const sends = [read('coordinator.md'), read('setups.md'), read('handoffs.md')].join('\n').match(/orchestration send --to bot:[^`\n]*--type (handoff|question)[^`\n]*/g) ?? []
   assert.ok(sends.length >= 4)
   // The one question to an older chat asks whether the request there has started.

@@ -6,7 +6,7 @@ No new permissions.
 
 ### Faster handoffs
 
-- Three new rules for every bot: a request is only forwarded to a new chat; the bot that takes it opens its item with a worker or new chat before saying it has the work, and the sender says only “sent” until it sees it running; and the sender is woken after 5 minutes to resend a request that was never picked up, or to ask a bot that has it but has not started.
+- Three new rules for every bot: a request is only forwarded to a new chat; the bot that takes it opens its item with a worker or new chat before saying it has the work, and the sender says only “sent” until it sees it running; and the sender is woken after 5 minutes to resend a request that was never picked up, or to ask a bot that has it but has not started to start it, with one more check before the owner is told.
 - The Orca commands for that check are in `live/handoffs.md`.
 - The Coordinator's instructions and the Software factory chart now send every handoff, and the memory sync question, to a new chat instead of the bot's Home Chat.
 - The wake is an Orca automation of the sending bot. It wakes that bot even when all is well, and it is skipped if the bot is paused.

@@ -25,10 +25,13 @@ If this fails, say that no check is set.
 Look in this order.
 
 1. **Running or done.** The bot replied that it is, or `orca bot item list --bot <name> --all` shows its item for this request as In progress, Waiting, Needs you or Done (`--json` shows the item's chat and workers). Planned is not started. Do nothing and say nothing.
-2. Otherwise run `orca orchestration inbox --limit 100 --json` and find the row with your message id. Raise `--limit` if it is not there.
-3. **Never picked up** (`"handled": false`). Send it again as above, to a new chat, and set the wake again with `send 2 of 2`. Do not tell the owner. If the second send fails, or it too was never picked up, tell the owner.
-4. **Received, not started** (`"handled": true`). Ask that bot before anything else, in the chat that has the request: the row's `to`, without `orca_session_id:`.
+2. If the wake's prompt says `asked` and there is still no work, tell the owner. Do not ask or send again.
+3. Otherwise run `orca orchestration inbox --limit 100 --json` and find the row with your message id. Raise `--limit` if it is not there.
+4. **Never picked up** (`"handled": false`). Send it again as above, to a new chat, and set the wake again with `send 2 of 2`. Do not tell the owner. If the second send fails, or it too was never picked up, tell the owner.
+5. **Received, not started** (`"handled": true`). Ask that bot before anything else, in the chat that has the request: the row's `to`, without `orca_session_id:`.
 
 ```sh
-orca orchestration send --to bot:<name> --chat <chat id> --type question --subject 'Have you started: <subject>?' --body 'I sent you this request (<message id>) and see no work on it. Have you started it?'
+orca orchestration send --to bot:<name> --chat <chat id> --type question --subject 'Have you started: <subject>?' --body 'I sent you this request (<message id>) and see no work on it. Have you started it? If not, start it now, or say why you cannot.'
 ```
+
+Right after asking, set one more wake, with the same command and this prompt: `Check request <message id> "<subject>" to <name>, asked, as ~/.orca/boatyard/live/handoffs.md says.`
