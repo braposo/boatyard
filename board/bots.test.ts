@@ -365,6 +365,7 @@ test('the Defaults screen shows both new house rules for every bot', async () =>
   const heads = root.all((n) => n.className === 'default-name').map((n) => n.textContent)
   assert.ok(heads.includes('Ask in Needs you'), `got heads: ${heads.join(', ')}`)
   assert.ok(heads.includes('Next step before closing'), `got heads: ${heads.join(', ')}`)
+  assert.ok(heads.includes('Push preview and open a PR'), `got heads: ${heads.join(', ')}`)
   assert.ok(heads.includes("Context isn't a task"), `got heads: ${heads.join(', ')} (${root.textContent})`)
   assert.ok(heads.includes('Stick to your role'), `got heads: ${heads.join(', ')}`)
   assert.ok(heads.includes('Confirmed wording'), `got heads: ${heads.join(', ')}`)
@@ -372,8 +373,10 @@ test('the Defaults screen shows both new house rules for every bot', async () =>
   const vals = root.all((n) => n.className === 'default-value').map((n) => n.textContent)
   const needsYouRule = 'Put important questions, blockers and approvals (merge, deploy, release, update, spend, send outside, add access) on a Needs you item, not only in chat. Reuse an open item where one fits; if closed, reopen (--status in-progress) first or add a new item. Never close an item while a question about that work is open.'
   const nextStepRule = 'Before closing an item whose result is not in use yet, such as recorded, drafted or built but not live, put the next step on a Needs you item, or write on the item that nothing more is planned.'
+  const pushPreviewRule = "When you update a preview, push the branch and open or update a pull request. Never merge without the owner's yes. Keep private material out."
   assert.ok(vals.includes(needsYouRule))
   assert.ok(vals.includes(nextStepRule))
+  assert.ok(vals.includes(pushPreviewRule))
   assert.ok(vals.includes("Context isn't a task. Do what was asked. If you're not sure something is part of it, leave it out and say so."))
   assert.ok(vals.includes('Stick to your role. If part of a request belongs to another role, do your part and pass the rest back.'))
   assert.ok(vals.includes('Confirmed wording travels with the work. When the owner confirms or corrects how a bot understood a request, pass that wording to the bot doing the work, even if it has already started.'))

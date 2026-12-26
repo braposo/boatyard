@@ -7,6 +7,7 @@
     { "id": "ask", "text": "Ask the owner before merging, deploying, sending anything outside, spending money or adding access." },
     { "id": "needsYou", "text": "Put important questions, blockers and approvals (merge, deploy, release, update, spend, send outside, add access) on a Needs you item, not only in chat. Reuse an open item where one fits; if closed, reopen (--status in-progress) first or add a new item. Never close an item while a question about that work is open." },
     { "id": "nextStep", "text": "Before closing an item whose result is not in use yet, such as recorded, drafted or built but not live, put the next step on a Needs you item, or write on the item that nothing more is planned." },
+    { "id": "pushPreview", "text": "When you update a preview, push the branch and open or update a pull request. Never merge without the owner's yes. Keep private material out." },
     { "id": "proof", "coding": true, "text": "Coding work is done only once it is proven in the real app. Say what you checked and what you did not." },
     { "id": "workers", "text": "Use one worker by default and never more than three at once." },
     { "id": "review", "text": "Get one independent review for a release. It reports real blockers only." },

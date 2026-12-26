@@ -26,6 +26,7 @@ test('publishing writes the live files; nothing is stored until you change somet
   const everyBot = rules.split('## Every bot')[1].split('\n## ')[0]
   const needsYouRule = 'Put important questions, blockers and approvals (merge, deploy, release, update, spend, send outside, add access) on a Needs you item, not only in chat. Reuse an open item where one fits; if closed, reopen (--status in-progress) first or add a new item. Never close an item while a question about that work is open.'
   const nextStepRule = 'Before closing an item whose result is not in use yet, such as recorded, drafted or built but not live, put the next step on a Needs you item, or write on the item that nothing more is planned.'
+  const pushPreviewRule = "When you update a preview, push the branch and open or update a pull request. Never merge without the owner's yes. Keep private material out."
   const chatsRule = 'Keep your Home Chat for questions, routing and status. Give each new piece of work its own short chat with one deliverable (send it to yourself with --chat new). Hand it a short summary of what it needs instead of carrying on in a long chat. Fixes to the same deliverable stay with it. Stay quiet when there is nothing to report.'
   const contextRule = "Context isn't a task. Do what was asked. If you're not sure something is part of it, leave it out and say so."
   const roleRule = 'Stick to your role. If part of a request belongs to another role, do your part and pass the rest back.'
@@ -33,6 +34,7 @@ test('publishing writes the live files; nothing is stored until you change somet
   const removalsRule = 'Report removals first. Start a result by saying anything removed or changed beyond what was asked.'
   assert.ok(everyBot.includes(`\n- ${needsYouRule}\n`), 'needsYou rule in Every bot')
   assert.ok(everyBot.includes(`\n- ${nextStepRule}\n`), 'nextStep rule in Every bot')
+  assert.ok(everyBot.includes(`\n- ${pushPreviewRule}\n`), 'pushPreview rule in Every bot')
   assert.ok(everyBot.includes(`\n- ${chatsRule}\n`), 'chats rule in Every bot')
   assert.ok(everyBot.includes(`\n- ${contextRule}\n`), 'context rule in Every bot')
   assert.ok(everyBot.includes(`\n- ${roleRule}\n`), 'role rule in Every bot')
@@ -45,6 +47,7 @@ test('publishing writes the live files; nothing is stored until you change somet
   assert.ok(view.rules.every((r: any) => !r.changed))
   assert.equal(view.rules.find((r: any) => r.id === 'needsYou')?.text, needsYouRule)
   assert.equal(view.rules.find((r: any) => r.id === 'nextStep')?.text, nextStepRule)
+  assert.equal(view.rules.find((r: any) => r.id === 'pushPreview')?.text, pushPreviewRule)
   assert.equal(view.rules.find((r: any) => r.id === 'chats')?.text, chatsRule)
   assert.equal(view.rules.find((r: any) => r.id === 'context')?.text, contextRule)
   assert.equal(view.rules.find((r: any) => r.id === 'role')?.text, roleRule)
@@ -215,6 +218,36 @@ test('customised rules from an earlier version receive nextStep on update', asyn
   const everyBot = readText(join(after.paths.live, 'rules.md')).split('## Every bot')[1].split('\n## ')[0]
   assert.ok(everyBot.includes('My custom chat rule.'))
   assert.ok(everyBot.includes(`\n- ${expectedNextStep}\n`))
+  rmSync(home, { recursive: true, force: true })
+  rmSync(shipped, { recursive: true, force: true })
+})
+
+test('customised rules from an earlier version receive pushPreview on update', async () => {
+  const home = temp()
+  const shipped = temp()
+  cpSync(BUNDLED, shipped, { recursive: true, filter: (p) => !/[\\/]bundled[\\/]skills($|[\\/])/.test(p) })
+  const oldShipped = JSON.parse(readText(join(shipped, 'defaults.json')))
+  oldShipped.rules = oldShipped.rules.filter((r: any) => r.id !== 'pushPreview')
+  writeFileSync(join(shipped, 'defaults.json'), JSON.stringify(oldShipped))
+
+  const before = createDefaults({ home, bundled: shipped })
+  await before.publish()
+  await (await before.plan({ key: 'rule', id: 'chats', value: 'My custom chat rule.' })).exec()
+
+  cpSync(join(BUNDLED, 'defaults.json'), join(shipped, 'defaults.json'))
+  const after = createDefaults({ home, bundled: shipped })
+  await after.publish()
+  const view: any = await after.view()
+  const rule = (id: string) => view.rules.find((r: any) => r.id === id)
+  const expectedPushPreview = "When you update a preview, push the branch and open or update a pull request. Never merge without the owner's yes. Keep private material out."
+  assert.equal(rule('chats').text, 'My custom chat rule.')
+  assert.equal(rule('chats').changed, true)
+  assert.equal(rule('pushPreview').text, expectedPushPreview)
+  assert.equal(rule('pushPreview').changed, false)
+
+  const everyBot = readText(join(after.paths.live, 'rules.md')).split('## Every bot')[1].split('\n## ')[0]
+  assert.ok(everyBot.includes('My custom chat rule.'))
+  assert.ok(everyBot.includes(`\n- ${expectedPushPreview}\n`))
   rmSync(home, { recursive: true, force: true })
   rmSync(shipped, { recursive: true, force: true })
 })
