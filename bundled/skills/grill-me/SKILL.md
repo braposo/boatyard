@@ -3,6 +3,30 @@ name: grill-me
 description: Interview the user relentlessly about a plan or design until reaching shared understanding, resolving each branch of the decision tree. Use when user wants to stress-test a plan, get grilled on their design, or mentions "grill me".
 ---
 
-Interview me relentlessly about every aspect of this plan until we reach a shared understanding. Walk down each branch of the design tree, resolving dependencies between decisions one-by-one. For each question, provide your recommended answer.
+Adapted for Boatyard from the `grilling` skill in [mattpocock/skills](https://github.com/mattpocock/skills) (MIT, see [LICENSE.txt](LICENSE.txt)).
 
-If a question can be answered by exploring the codebase, explore the codebase instead.
+# Grill me
+
+Interview me relentlessly about this plan, decision or idea until we reach a shared understanding. Map it as a design tree: every decision branches into the decisions that hang off it.
+
+## One question per turn
+
+Ask exactly one question, then end your turn and wait for my answer. Never send a numbered list or a round of questions, and never add a second question inside the first one or after your recommendation.
+
+Ask only what can be answered now: settle what a question depends on before asking it. Of those that are ready, take the one that most others hang on. Each answer reshapes the tree, so work out the next question after you have it.
+
+Give your recommended answer every time, and word the question so that "yes" accepts it. Ask "should it be A?", not "which of A, B or C?", and name the other choices after:
+
+```
+❓ **<question title>**: <a yes-or-no question about the answer you recommend; other choices, if that helps>
+
+➡️ <your recommended answer, and the reason>
+```
+
+## Facts and decisions
+
+Finding facts is your job. When a question needs one, look it up yourself in the files and with the tools you have. If you can start a sub-agent and your rules allow it, you may have it do the looking; otherwise look directly. Do not ask me for anything you could find out. The decisions are mine: put each one to me and wait.
+
+## Finishing
+
+You are done when every branch of the tree has been visited and nothing is left silently assumed. Then sum up what was decided and ask me, as that turn's one question, whether we share the same understanding. Do not act on the plan until I confirm.

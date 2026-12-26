@@ -6,7 +6,7 @@ No new permissions.
 
 ### Three more skills
 
-- `grill-me` interviews you about a plan or design, one decision at a time, until nothing is left assumed. It is Matt Pocock's skill from [mattpocock/skills](https://github.com/mattpocock/skills), unchanged, under the MIT License.
+- `grill-me` interviews you about a plan or design, one decision at a time, until nothing is left assumed. It asks one question at a time, each with a recommended answer. It is adapted from Matt Pocock's `grilling` skill in [mattpocock/skills](https://github.com/mattpocock/skills), under the MIT License.
 - `deep-research` answers a question that takes several sources and writes a report with its sources. It is written for Boatyard, and works without a search tool or workers.
 - `last30days` reports what people said about a topic in the last 30 days, from Hacker News, GitHub and Polymarket’s free APIs, and from Reddit, X, YouTube and the web through the bot’s own search. It needs no key or payment. Each of those services receives the search words. It is written for Boatyard. If you installed Matt Van Horn’s [last30days-skill](https://github.com/mvanhorn/last30days-skill) yourself, a bot can use it after your yes; that engine can spend money with keys already on your computer.
 - All three are in the **Research and writing** pack, so new bots from that pack list them. Bots you already have are not changed: add them under the bot's **Setup**. If you changed that pack in Defaults, yours stays as it is.
