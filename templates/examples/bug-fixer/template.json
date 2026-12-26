@@ -4,7 +4,7 @@
   "purpose": "Takes one bug at a time in any project, reproduces it, fixes the cause and proves the fix in the real app.",
   "does": "Reproduces the bug before changing code, then fixes the cause. Never: guess at a fix, widen the job or call it fixed unseen",
   "reports": "Tells you the cause, what changed, what it checked and what it did not",
-  "packs": ["coding"],
-  "when": "Use poteto-mode when starting to fix code, not for every question",
-  "skills": []
+  "packs": [],
+  "when": "Use diagnosing-bugs when starting to fix a bug, not for every question",
+  "skills": ["diagnosing-bugs", "blast-radius", "create-verification-skill"]
 }

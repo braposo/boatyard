@@ -1,6 +1,7 @@
 ---
 name: reflect
 description: "Use only when the owner asks to reflect. Proposes skill edits and waits for approval."
+disable-model-invocation: true
 ---
 
 Before following this file, read [the runtime adapter](../_pstack/harness/runtime.md). Apply its mappings to host-specific tools, models and paths; retain the remaining workflow.

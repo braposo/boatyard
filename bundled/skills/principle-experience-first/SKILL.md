@@ -1,6 +1,7 @@
 ---
 name: principle-experience-first
 description: "Use when product or UX trade-offs come up."
+disable-model-invocation: true
 ---
 
 Before following this file, read [the runtime adapter](../_pstack/harness/runtime.md). Apply its mappings to host-specific tools, models and paths; retain the remaining workflow.

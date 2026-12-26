@@ -1,6 +1,7 @@
 ---
 name: principle-prove-it-works
 description: "Use before saying work is done: check the real thing, not a proxy or a self-report."
+disable-model-invocation: true
 ---
 
 Before following this file, read [the runtime adapter](../_pstack/harness/runtime.md). Apply its mappings to host-specific tools, models and paths; retain the remaining workflow.

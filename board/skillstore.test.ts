@@ -7,7 +7,7 @@ import { createStore, isName } from './skillstore.mjs'
 import { createActivate } from '../worker.mjs'
 
 // Everything here is synthetic: a temp "home" with invented bots and skills.
-const CORE = ['in-your-own-words', 'principle-prove-it-works', 'unslop', 'reflect', 'sync-memory']
+const CORE = ['unslop', 'sync-memory']
 const skill = (dir: string, name: string, desc = 'A made-up skill.') => {
   mkdirSync(join(dir, name), { recursive: true })
   writeFileSync(join(dir, name, 'SKILL.md'), `---\nname: ${name}\ndescription: ${desc}\n---\n\nBody.\n`)
@@ -258,9 +258,9 @@ test('Bug Fixer, Verifier and Gardener ship with their bundled skills, the defau
   const all: any = await store.readAll()
   const get = (name: string) => all.templates.find((t: any) => t.source === 'example' && t.name === name)
   for (const [name, coding, skills] of [
-    ['Bug Fixer', true, [...CORE, 'poteto-mode', 'how', 'architect', 'blast-radius', 'create-verification-skill', 'diagnosing-bugs']],
-    ['Verifier', false, [...CORE, 'how', 'why', 'blast-radius']],
-    ['Gardener', true, [...CORE, 'poteto-mode', 'how', 'architect', 'blast-radius', 'create-verification-skill', 'diagnosing-bugs']]
+    ['Bug Fixer', true, [...CORE, 'diagnosing-bugs', 'blast-radius', 'create-verification-skill']],
+    ['Verifier', false, [...CORE, 'blast-radius']],
+    ['Gardener', true, [...CORE]]
   ] as const) {
     const t = get(name)
     assert.ok(t, name)

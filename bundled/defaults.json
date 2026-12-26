@@ -2,6 +2,8 @@
   "rules": [
     { "id": "override", "text": "These house rules override any skill, including one that asks for more workers." },
     { "id": "small", "text": "Do not ask about small things that are easy to undo. Pick a sensible option and say what you chose. The approval limits still apply." },
+    { "id": "restate", "text": "At the start of a big or unclear request, restate the goal and the problem first." },
+    { "id": "done", "text": "Before you say work is done, check the real thing, not a proxy or a self-report." },
     { "id": "ask", "text": "Ask the owner before merging, deploying, sending anything outside, spending money or adding access." },
     { "id": "needsYou", "text": "Put important questions, blockers and approvals (merge, deploy, release, update, spend, send outside, add access) on a Needs you item, not only in chat. Reuse an open item where one fits; if closed, reopen (--status in-progress) first or add a new item. Never close an item while a question about that work is open." },
     { "id": "proof", "coding": true, "text": "Coding work is done only once it is proven in the real app. Say what you checked and what you did not." },
@@ -19,18 +21,15 @@
     { "id": "removals", "text": "Report removals first. Start a result by saying anything removed or changed beyond what was asked." },
     { "id": "memory", "text": "Your memory holds only how you do your job. Read ~/.orca/boatyard/projects/index.md, then only the current project's index.md. Before closing a task, add what other bots need there as dated lines. Repo facts stay in the repo. No secrets." },
     { "id": "sync", "text": "Before closing a task, if MEMORY.md or that index.md is over 30 lines or 4 KB, or you have not synced for 7 days, follow ~/.orca/boatyard/live/skills/sync-memory/SKILL.md." },
-    { "id": "restate", "skill": true, "text": "At the start of a big or unclear request, load in-your-own-words." },
-    { "id": "done", "skill": true, "text": "Before you say work is done, load principle-prove-it-works and check against it, even after another skill." },
-    { "id": "unslop", "skill": true, "text": "Before you send anything people will read, such as ideas, copy or your report on finished work, load unslop." },
-    { "id": "reflect", "skill": true, "text": "Load reflect only when the owner asks. It proposes changes and waits for their approval." }
+    { "id": "unslop", "skill": true, "text": "Before you send anything people will read, such as ideas, copy or your report on finished work, load unslop." }
   ],
   "packs": {
-    "core": ["in-your-own-words", "principle-prove-it-works", "unslop", "reflect", "sync-memory"],
-    "coding": ["poteto-mode", "how", "architect", "blast-radius", "create-verification-skill", "diagnosing-bugs"],
-    "design": ["principle-experience-first", "principle-exhaust-the-design-space", "frontend-design"],
-    "review": ["how", "why", "blast-radius"],
-    "research": ["why", "teach", "technical-writing", "grill-me", "deep-research", "last30days", "writing-for-agents"],
-    "coordination": ["recall", "figure-it-out", "show-me-your-work", "handoff"]
+    "core": ["unslop", "sync-memory"],
+    "coding": ["poteto-mode", "blast-radius", "create-verification-skill"],
+    "design": ["frontend-design"],
+    "review": ["blast-radius"],
+    "research": ["why", "grill-me", "deep-research", "last30days"],
+    "coordination": ["recall"]
   },
   "setups": [
     {

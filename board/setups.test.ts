@@ -24,7 +24,8 @@ test('every bot in a setup gets a card with the rules, the chart and all its ski
     const card: any = setupCard(t, DEFAULTS.packs, SHIPPED)
     assert.ok(card.ok && card.skillsOnCard, `${t.name}: skills fit on the card`)
     const arg = (flag: string) => (card.argv.includes(flag) ? card.argv[card.argv.indexOf(flag) + 1] : '')
-    assert.match(arg('--does'), /live\/cards\/card-[0-9a-f]{16}\.md and follows it/)
+    // The chart line is on the card, or in the overflow file a long card names.
+    assert.match([arg('--does'), ...card.files.map((f: any) => f.text)].join(' '), /live\/setups\.md for its place in the team/)
     // The new bot, made from that card, can add every skill the card lists.
     const dir = join(home, '.orca', 'bots', bot.template)
     mkdirSync(join(dir, 'skills'), { recursive: true })
