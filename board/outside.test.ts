@@ -85,6 +85,16 @@ test('lists what is outside, with where it reaches, and leaves out Boatyard’s,
   assert.ok(view.unknown.some((u: string) => u.startsWith('Coder: no Codex chat record')))
 })
 
+// The names Boatyard no longer ships come from its own list of retired files.
+test('a removed Boatyard skill seen only in a bot’s chat is not outside, your own copy of one is', async () => {
+  const c = computer()
+  skill(join(c.home, '.claude', 'skills'), 'swarm')
+  newerChat(c, { type: 'skill_listing', names: ['tdd', 'swarm', 'mystery'] })
+  const found = names(await c.make().read())
+  assert.ok(!found.includes('Claude Skill tdd'), found.join('; '))
+  assert.ok(found.includes('Claude Skill swarm') && found.includes('Claude Skill mystery'), found.join('; '))
+})
+
 test('what cannot be read is unknown, never clean', async () => {
   const c = computer()
   put(join(c.home, '.claude', 'settings.json'), '{ not json')

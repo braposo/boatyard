@@ -13,6 +13,7 @@ import { orcaDataDir, slashes } from './collectread.mjs'
 import { CLAUDE_BUILTINS, isOrcaPart } from './outside.mjs'
 
 const BUNDLED = fileURLToPath(new URL('../bundled/skills', import.meta.url))
+const RETIRED = fileURLToPath(new URL('../bundled/retired-files.json', import.meta.url))
 const RECENT_LOGS = 400
 
 /** The text of a file, '' when there is none. Anything else is thrown: unread is never clean. */
@@ -228,6 +229,9 @@ export async function readOutside({ home = homedir(), dataDir = orcaDataDir(proc
   let shipped = new Set()
   await attempt('Boatyard’s own skill list could not be read.', async () => (shipped = new Set(folders(BUNDLED))))
   const named = (name) => ({ shipped: shipped.has(name.replace(/^.*:/, '')) })
+  // A bot's older chat can still list a skill Boatyard has since removed. That one was never yours.
+  let retired = new Set()
+  await attempt('Boatyard’s list of removed skills could not be read.', async () => (retired = new Set(Object.keys(JSON.parse(readFileSync(RETIRED, 'utf8'))).map((path) => path.split('/')[0]))))
 
   const ownSkills = new Map()
   for (const b of bots)
@@ -378,7 +382,7 @@ export async function readOutside({ home = homedir(), dataDir = orcaDataDir(proc
           if (!isOrcaPart(plugin)) seen('plugin', plugin, 'loaded in its latest chat', { ref: pluginIds.has(plugin) ? { plugin: pluginIds.get(plugin) } : {} })
         } else if (!isOrcaPart(rest) && !ownSkills.get(b.name)?.has(rest) && !CLAUDE_BUILTINS.has(rest)) {
           if (personal.has(rest)) seen('skill', rest, personal.get(rest), named(rest))
-          else if (!shipped.has(rest)) seen('skill', rest, 'loaded in its latest chat, from a place Boatyard does not know')
+          else if (!shipped.has(rest) && !retired.has(rest)) seen('skill', rest, 'loaded in its latest chat, from a place Boatyard does not know')
         }
       }
       for (const [path, type] of rec.instructions) {
