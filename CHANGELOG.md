@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.20.0
 
 No new permissions. Boatyard now reads more of your own setup, and each bot's newest chat record, to run the outside check ([what it reads](docs/privacy.md#files-read-and-written)).
 
