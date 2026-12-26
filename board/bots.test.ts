@@ -145,7 +145,7 @@ test('the Bots tab shows the three-part switch, keeps Usage on the Board only, a
   await settle()
   assert.equal(root.all((n) => n.className === 'usage').length, 0, 'no duplicate Usage strip on Bots')
   const seg = root.all((n) => n.tag === 'button' && n.className === 'seg-btn' && !n.textContent.includes('From') && !n.textContent.includes('scratch'))
-  assert.deepEqual(seg.map((b) => b.textContent.replace(/\s+\d+$/, '').trim()), ['Overview', 'Create bot', 'Templates', 'Defaults'])
+  assert.deepEqual(seg.map((b) => b.textContent.replace(/\s+\d+$/, '').trim()), ['Overview', 'Create bot', 'Templates', 'Defaults', 'Outside'])
   assert.ok(seg[0].textContent.includes('2') && seg[2].textContent.includes('2'), 'counts: 2 bots, 1 community + 1 example template')
   assert.ok(root.textContent.includes('Boatyard asks before it changes anything. Skills are never deleted.'))
   const panels = root.all((n) => n.className.startsWith('panel '))

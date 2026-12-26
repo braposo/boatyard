@@ -35,6 +35,17 @@ The **Bots** tab has four sections:
 
 On startup, Boatyard publishes its house rules, setups, Coordinator guide (`live/coordinator.md`), handoff check commands (`live/handoffs.md`), model picker (`live/pick`), skill installer (`live/add-skills`), and bundled skills (including `sync-memory` for keeping `MEMORY.md` and shared project notes under `<home>/.orca/boatyard/projects/` compact) into `<home>/.orca/boatyard/live/` so bots can use them without extra setup. The model picker runs on Orca's built-in Node runtime and skips signed-out agents or providers waiting over 45 minutes on a limit, preferring a different provider and maker for reviews when available. Inspecting audio, video or PDF files is the exception: a house rule sends it to an Antigravity Neon worker. When Neon cannot be used, a PDF may go to the picker's `normal` choice, and audio and video wait. Change or clear the rule under Defaults. (Tested on Windows; macOS and Linux testing has not been run yet.)
 
+### Outside your setup
+
+**Bots**, then **Outside**, lists what reaches your bots, or would reach a worker, from your own setup rather than from Boatyard: skills, plugins, rule files, connectors and hooks. Each row says where it comes from, why it might interfere and which bots it reaches. It comes from your folders and from each bot's newest chat, so a bot with no chat yet shows as unknown. **Unknown**, at the end, lists what could not be checked; an empty list above it means none found, not none.
+
+- **Keep it** stops Boatyard raising that item again. You are told once about an item, and again only about new ones.
+- **Switch off for bots** shows the exact file and change, and writes it after **Confirm**, in the bots' own folders. Your own sessions and workers keep the item. Start a new chat and check again to confirm it took.
+- **Turn off everywhere** appears where no per-bot switch exists. It also affects your own sessions and workers.
+- **Undo**, under the changes, reverses one.
+
+Hooks and organisation policy have no button. A rule file you switch off is no longer read at all by that bot, so copy what it still needs, such as your commit rules, into the house rules first.
+
 ## Workers and Needs you alerts
 
 - **Workers tab:** shows Blocked, Running, and Finished counts alongside a unified list across terminal agents, active bot work, and supervised workers. From a row you can open its **Workspace**, **Go to terminal**, preview the last 20 lines of **Output** (on click, kept in memory only), **Keep open**, **Stop** a running supervised worker (after Confirm), or **Close** a finished terminal (after Confirm).

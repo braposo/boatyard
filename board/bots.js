@@ -1,4 +1,4 @@
-// The Bots tab (Calm Ledger): a four-part switch (Overview, Create bot, Templates, Defaults). Overview has one
+// The Bots tab (Calm Ledger): a five-part switch (Overview, Create bot, Templates, Defaults, Outside). Overview has one
 // card per bot with its status counts; the bot's name opens its page, with its items and skills. Create bot is one builder that shows the exact command and
 // runs nothing. Templates lists examples and the community ones, whose buttons open Orca's own link.
 // Kept apart from render.js on purpose.
@@ -6,6 +6,7 @@ import { checkup, CHECKUP_DAYS } from './checkup.mjs'
 import { TEMPLATES, isTemplateLink } from './templates.mjs'
 import { createBuilder, shipwrightStart } from './skillsui.js'
 import { defaultsPanel } from './defaultsui.js'
+import { outsidePanel } from './outsideui.js'
 
 const el = (tag, cls, text) => {
   const n = document.createElement(tag)
@@ -24,7 +25,8 @@ const SUBS = [
   ['overview', 'Overview'],
   ['create', 'Create bot'],
   ['templates', 'Templates'],
-  ['defaults', 'Defaults']
+  ['defaults', 'Defaults'],
+  ['outside', 'Outside']
 ]
 
 function botDot(name) {
@@ -165,7 +167,7 @@ export function botsView({ data, now, request, openExternal, onBot, draft = {} }
     const b = el('button', 'seg-btn')
     b.type = 'button'
     b.append(el('span', 'seg-label', label))
-    if (id !== 'create' && id !== 'defaults') {
+    if (id !== 'create' && id !== 'defaults' && id !== 'outside') {
       counts[id] = el('span', 'count', '0')
       b.append(counts[id])
     }
@@ -174,8 +176,8 @@ export function botsView({ data, now, request, openExternal, onBot, draft = {} }
     seg.append(b)
   }
   bar.append(seg, el('p', 'bots-note', 'Boatyard asks before it changes anything. Skills are never deleted.'))
-  const panels = { overview: el('div', 'panel panel-overview'), create: el('div', 'panel panel-create'), templates: el('div', 'panel panel-templates'), defaults: el('div', 'panel panel-defaults') }
-  wrap.append(bar, panels.overview, panels.create, panels.templates, panels.defaults)
+  const panels = { overview: el('div', 'panel panel-overview'), create: el('div', 'panel panel-create'), templates: el('div', 'panel panel-templates'), defaults: el('div', 'panel panel-defaults'), outside: el('div', 'panel panel-outside') }
+  wrap.append(bar, panels.overview, panels.create, panels.templates, panels.defaults, panels.outside)
   const sub = () => (Object.hasOwn(panels, draft.sub) ? draft.sub : 'overview')
   function setSub(id) {
     draft.sub = id
@@ -183,6 +185,7 @@ export function botsView({ data, now, request, openExternal, onBot, draft = {} }
     for (const [k, p] of Object.entries(panels)) p.hidden = k !== id
     // Read only when you open it.
     if (id === 'defaults') panels.defaults.replaceChildren(defaultsPanel({ request }))
+    if (id === 'outside') panels.outside.replaceChildren(outsidePanel({ request }))
   }
 
   function drawCounts() {

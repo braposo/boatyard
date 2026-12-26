@@ -2,7 +2,15 @@
 
 ## Unreleased
 
-No new permissions.
+No new permissions. Boatyard now reads more of your own setup, and each bot's newest chat record, to run the outside check ([what it reads](docs/privacy.md#files-read-and-written)).
+
+### Outside your setup
+
+- **Bots**, then **Outside**, lists the skills, plugins, rule files, connectors and hooks from your own setup that reach your bots or would reach workers, where each comes from and why it might interfere. It says what might interfere, not that it did, and lists what it could not check.
+- A notification tells you once, and again only when something new appears. **Keep it** is remembered.
+- Where there is a switch in the bot's own folder, **Switch off for bots** shows the exact change first and writes it only after **Confirm**. **Undo** takes out only what Boatyard added.
+- Codex has no per-bot switch for your global rules or your own skill folders, and Antigravity none for your rules. Turning one off moves it aside for your own sessions too, and Boatyard says so first.
+- Workers are checked, not cleaned. Nothing is written into your projects.
 
 ### Three more skills
 

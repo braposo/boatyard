@@ -1,8 +1,9 @@
 // Boatyard worker: read-only handlers, a pure form check (offer.build), and click-only actions: show a workspace,
 // an item or a bot's chat, keep a supervised worker open, and (each only after an explicit confirm) stop a worker, close a
 // finished terminal, copy or move a skill inside a bot's skills folders, save a template, or change a bot's
-// default agent, model or effort. The only things stored are the bot you chose to handle create requests, usage history
-// and the last version whose update check ran.
+// default agent, model or effort, or switch off something from your own setup (and undo it). The only things stored are
+// the bot you chose to handle create requests, usage history, the last version whose update check ran, and what the
+// outside check remembers (kept, already alerted, changes made).
 // Nothing is logged or polled. Reads come from an open panel or editor, or from Orca's own events
 // (agent status, workspace created or removed), at most once every 5 seconds, to keep the status bar
 // count and the "needs you" alerts current. Alerts and the Workers preview stay on this computer.
@@ -13,6 +14,8 @@ import { MAX_FINISHED, computeStats, liveWorkers, mergeFinished } from './board/
 import { closeSummary, controlsFor, keepResult, pickChat, releaseResult, stopResult, stopSummary } from './board/controls.mjs'
 import { normalizeBots } from './board/normalize.mjs'
 import { createStore } from './board/skillstore.mjs'
+import { createOutside } from './board/outsidecheck.mjs'
+import { alertNotice } from './board/outside.mjs'
 import { itemLink, openLink } from './board/openlink.mjs'
 import { randomUUID } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -38,13 +41,14 @@ const MESSAGES = {
 const MIN_GAP_MS = 2000
 
 const HANDLER_KEY = 'handlerBot'
+const OUTSIDE_GAP_MS = 30 * 60 * 1000
 const TOKEN_MS = 5 * 60 * 1000
 const FAIL = { cli_missing: MESSAGES.cli_missing, timeout: 'The Orca command line timed out.' }
 
 const KEY_RE = /^[A-Za-z0-9._-]{1,80}$/
 const AGENT_RE = /^[a-z0-9][a-z0-9._-]{0,39}$/
 
-export function createActivate({ read = readBoard, readOne = readItem, now = () => Date.now(), run = runCli, home, examples, agents = readAgents, timers, defaults, openUrl = openLink } = {}) {
+export function createActivate({ read = readBoard, readOne = readItem, now = () => Date.now(), run = runCli, home, examples, agents = readAgents, timers, defaults, openUrl = openLink, outside } = {}) {
   return function activate(orca) {
     // Only the real plugin is given `defaults`, so only it writes the live files when it starts.
     const own = defaults ?? createDefaults({ home })
@@ -148,7 +152,35 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
         }
       }
       if (!first) void notify(needsYouNotice(added))
+      lookOutside()
     }
+
+    // ---- Outside your setup: looked at on start and then at most every half hour; alerts only what is new ----
+    const check = outside ?? createOutside({ home, run, now })
+    let looked = null
+    function lookOutside() {
+      // Only the real plugin is given `outside`, so only it looks by itself.
+      if (!outside || (looked !== null && now() - looked < OUTSIDE_GAP_MS)) return
+      looked = now()
+      check.added().then(
+        (list) => void notify(alertNotice(list)),
+        () => orca.log('outside check failed')
+      )
+    }
+    orca.panels.handle('outside.read', async () => {
+      try {
+        return await check.read()
+      } catch (e) {
+        return fail('outside.read', e)
+      }
+    })
+    orca.panels.handle('outside.keep', async (input) => {
+      try {
+        return await check.keep(input?.id, input?.keep)
+      } catch (e) {
+        return fail('outside.keep', e)
+      }
+    })
     const refresher = createThrottle({
       now,
       ...(timers ?? {}),
@@ -742,8 +774,10 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     // and apply (only with that token, from the confirm button).
     orca.panels.handle('action.plan', async (input) => {
       try {
-        const p =
-          input && input.kind === 'bot.default' ? await planDefault(input) : input && input.kind === 'setting' ? await own.plan(input, (await listBots()).map((b) => b.name)) : await store.plan(input)
+        const kind = input && typeof input.kind === 'string' ? input.kind : ''
+        const p = kind.startsWith('outside.')
+          ? await check.plan(input)
+          : kind === 'bot.default' ? await planDefault(input) : kind === 'setting' ? await own.plan(input, (await listBots()).map((b) => b.name)) : await store.plan(input)
         listed = null
         return { ok: true, token: addPending(p.exec), summary: p.summary }
       } catch (e) {
@@ -786,4 +820,4 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
   }
 }
 
-export default createActivate({ defaults: createDefaults() })
+export default createActivate({ defaults: createDefaults(), outside: createOutside() })
