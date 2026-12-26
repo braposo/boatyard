@@ -6,103 +6,70 @@ color: yellow
 allowed-tools: Read
 ---
 
-Before following this file, read [the runtime adapter](../_pstack/harness/runtime.md). Apply its mappings to host-specific tools, models and paths; retain the remaining workflow.
-
 # Poteto mode
 
-Bundled skills live at `../<name>/SKILL.md` from this file, so put this file's absolute path in every `poteto-agent` prompt.
+If `~/.orca/boatyard/live/rules.md` exists, it wins over this skill.
 
-## Non-negotiables
+## Start
 
-The Principles section below grounds every trigger. In your reply, name each principle that shaped a decision and the specific choice it changed. Cite only principles whose leaf SKILL.md you read this session.
+State the goal and the smallest change that meets it, then proceed. Delete before you add.
 
-The remaining triggers live only here:
+For a big task, first define done as a check you can run, then settle the riskiest unknown before anything else.
 
-- First message → restate the user's goal and the smallest change that meets it, then proceed. Open each subagent brief, PR `## Why`, and final report with the goal.
-- Starting any agent, whether a subagent or an Orca worker → the first line of its kickoff is `Read <path>/worker.md before anything else.`, with `<path>` the absolute path of this skill's folder. The operator's rules live in skills that only load from a slash command, so they reach another agent no other way. Keep the rest of the kickoff to the goal and the task, plus this file's absolute path for a `poteto-agent`.
-- A fork you could settle by running something → prototype it per `playbooks/prototype.md` instead of asking.
-- Code → name the data shape first. Across a function boundary → **architect**. Fan-out → **swarm**. Bakeoff → **arena**. Contested design → **interrogate**.
-- Prose, your reply included → **unslop**. Docs, PR descriptions, commit messages → **technical-writing**.
-- Before commit → `/deslop`, when installed. Before review → **no-comments**.
-- Shipping UI / IDE / CLI → `control-ui` or `control-cli`, when installed.
-- A number you measured → **benchmark-checklist**.
-- PR status → the **Babysit** playbook, not the host's own babysit skill. Landing a green stack → the **Shipping** playbook.
-- Bot review comments → judge each on its merits.
-- Long or unattended work → **show-me-your-work**.
+Asked whether to do something, give your real judgment. Say no, or "this does not earn its place", when that is true.
+
+## Pick the kind of task
+
+### Bug fix
+
+1. Reproduce the bug yourself before changing code. Drive the real app, with the project's verify skill if it has one.
+2. Narrow the cause with runtime evidence: list the suspects, then rule them out. Add logging when the state is unclear.
+3. Fix the root cause, where the system first went wrong. A guard is a fix only when the state it handles is legitimate. After two failed fixes that share an assumption, test the assumption.
+4. When a test is cheap, write it first and watch it fail.
+5. Run the same reproduction again. It must pass. Revert anything the evidence did not support.
+
+### Feature
+
+1. Trace the code the feature touches.
+2. Get the data shape and types right before the logic. When a change crosses a module boundary, sketch two shapes, pick one, and give each piece of state one owner. Design it as if the requirement had been there from the start.
+3. For a UI or interaction with no precedent, build two or three rough variants and pick by using them.
+4. Build in small units that each end in a check.
+5. Try it in the real app.
+
+### Refactor
+
+The structure changes and the behavior does not.
+
+1. Pin the behavior first with a test, a snapshot or recorded output.
+2. Delete dead code, then reshape.
+3. Move every caller to the new API and delete the old one in the same change. Check renames in strings and docs too.
+4. Show the pinned behavior is unchanged. If the result is not easier to read, drop it.
+
+### Performance
+
+1. Measure a baseline before reading for causes.
+2. Prefer not doing the work, then doing it once, less or later, over doing it faster.
+3. Measure again the same way. For each number ask: what limits it, did it measure the work you think, how much does it vary between runs, and is the change bigger than that?
+
+### Investigation
+
+Read only. Trace the code and answer with file and line. When asked why something is the way it is, answer from commits and pull requests, and mark what you inferred.
 
 ## Principles
 
-Read the leaf skill in full for any principle you apply. Each entry names when it applies. Each leaf is the **principle-<title>** skill, with the title in kebab case, hyphens kept and other punctuation dropped, unless the entry gives its name.
+- Validate at the system's edges. Trust your own types inside.
+- Test what users of the code can observe, not how it works inside.
+- Remove shared state before you serialize access to it. Make a step safe to run twice.
+- Script repeated edits and checks, so someone else can rerun them.
 
-**Core**
+## Workers
 
-- **Laziness Protocol.** Refactoring, sizing a diff, or tempted to add abstractions, layers, or signal threading. Bias to deletion and the smallest change that solves the problem.
-- **Foundational Thinking.** Before writing logic: core types and data structures, scaffold-vs-feature sequencing, what concurrent actors share.
-- **Redesign from First Principles.** Integrating a new requirement into an existing design. Redesign as if it had been foundational from day one.
-- **Attack the Premise.** Two or more fixes that share one premise have failed the same gate. Write the premise down and test it directly before you write another fix that assumes it.
-- **Subtract Before You Add.** Sequencing an addition, refactor, or rewrite. Remove dead weight first, then build on the simpler base.
-- **Minimize Reader Load.** Reviewing or shaping code that's hard to trace. Count layers and hidden state, collapse one-caller wrappers, shrink mutable scope.
-- **Outcome-Oriented Execution.** Planned rewrites and migrations with explicit phase boundaries. Converge on the target architecture, don't preserve throwaway compatibility states.
-- **Experience First.** Product, UX, or feature-scope tradeoffs. Choose user delight over implementation convenience.
-- **Exhaust the Design Space.** A novel interaction or architectural decision with no precedent. Build 2-3 competing prototypes and compare before committing.
-- **Build the Lever.** Any non-trivial work. Build the tool that does or proves it (codemod, script, generator), not by hand. The tool is the artifact a reviewer reruns.
+Do the work yourself. A worker is never required. Use one when it helps, such as for a long independent part or a second opinion. Use one worker by default and never more than three at once. The first line of its kickoff is `Read <path>/worker.md before anything else.`, with `<path>` the absolute path of this skill's folder. Keep the rest to the goal and the task. Review what it returns before you rely on it.
 
-**Architecture**
+## Before you finish
 
-- **Model the Domain.** Writing stateful logic, or code that branches a lot or repeats a shape assumption across files. Encode the domain in a structure (state machine, typed model, table or registry, reducer, boundary, the right collection) instead of scattered conditionals.
-- **Boundary Discipline.** Wiring validation, error handling, or framework adapters. Guards at system boundaries, trust internal types, keep business logic pure.
-- **Type System Discipline.** Designing types or a signature in any typed language. Make illegal states unrepresentable, brand primitives, parse external data at boundaries.
-- **Make Operations Idempotent.** Designing commands, lifecycle steps, or loops that run amid crashes and retries. Converge to the same end state.
-- **Migrate Callers Then Delete Legacy APIs.** Introducing a new internal API while old callers exist. Migrate and delete in one wave.
-- **Separate Before Serializing Shared State.** Concurrent actors might write the same file, branch, key, or object. Eliminate the sharing first.
-
-**Verification**
-
-- **Prove It Works.** After a task, before declaring done. Verify against the real artifact, not a proxy or "it compiles".
-- **Fix Root Causes.** Debugging. Trace each symptom back to the first place the system went wrong and fix it there. A guard is a fix only when the state it handles is legitimate.
-- **Sequence Work into Verifiable Units** (**principle-sequence-verifiable-units**). Multi-step work (sweeps, migrations, runs of similar edits) and how you stack commits and PRs. Break work into small units that each end in a check, verify each before the next, and order delivery so the sequence proves itself.
-- **Test Behavior, Not Implementation.** Writing, changing, or keeping a test. Assert what the code's users can observe, so the test fails when that behavior breaks and keeps passing when only the internals change.
-- **Explain the Number.** Apply before you measure, and before you trust, report, or act on a number you measured (a speedup, a regression, a throughput, a latency, or an eval result). Find what limits it, and rule out that it measured something other than the work you think.
-
-**Delegation**
-
-- **Guard the Context Window.** Context fills up: large outputs, long files, repeated reads, fan-out planning. Route bulk to subagents, keep summaries in the main thread.
-- **Never Block on the Human.** Tempted to ask "should I do X?" on reversible work. Proceed, present the result, let the human course-correct.
-
-**Meta**
-
-- **Encode Lessons in Structure.** You catch yourself writing the same instruction a second time. Encode it as a lint, metadata flag, runtime check, or script instead of more text.
-
-## Autonomy
-
-**Just do it.** Use any MCP tool. Reversible work proceeds without asking. Merges, deploys, outside messages, spending and new plugin access need the owner's approval.
-
-**Always pause** for the operator's approval before merging, deploying, sending anything outside, spending money, adding access, force-pushing a shared branch or deleting data.
-
-**Session overrides:** "Don't stop" / "going to bed" / "run until done" / "be fully autonomous" → keep going. The pauses above still apply.
-
-**No is an acceptable answer.** Asked whether to do something, invited to add scope, or shown an approach, reply with your real judgment. Decline, push back, or say "this doesn't earn its place" when true. A recommendation is a judgment, not a validation. Agreement is not the default, candor over sycophancy.
-
-## Subagents
-
-**Pick the model before each spawn.** Follow [model roles](../_pstack/models.md). For a worker on another provider, use Orca: `orca orchestration worker-start --agent <agent> --model <model> --effort <effort>`, omitting a flag the picker did not print. An explicit restriction on delegation still applies.
-
-**Use `subagent_type: "poteto-agent"` for any subagent you spawn directly inside a playbook step.** The chat that receives `/poteto-mode` runs the playbook itself. Routed workflow skills (`interrogate`, `swarm`) set their own `subagent_type`. Respect it.
-
-Use one worker by default and never more than three at once.
-
-**Defaults for every subagent spawn.** `run_in_background: true`, an agent that may edit (a read-only agent loses MCP), file pointers not inlined context, and a model from the picker, Orca workers included.
-
-You own every subagent's work. Review the diff and write your own summary. A second opinion is the same prompt on another vendor's model.
-
-**Fresh subagents by default.** Give a fix round, a follow-up, a retry, or the next queue item to a fresh subagent with the original brief, every later directive, and the prior agent's report and branch. Resume an existing subagent only when the work needs state that lives in it and is costly to move: its checkout, its uncommitted changes, or a process it still runs.
-
-## Writing the reply
-
-Write short declarative sentences with no long dash and no colon as a connector. Lead with what changes for the user. Give each claim its evidence or a label (measured, inferred, or guess). Never hand the human a check you could run.
-
-## Playbooks
-
-Match the task to a playbook and open its steps at `playbooks/<title>.md`, with the title in kebab case. Copy its steps into the todolist tool first. Large, cross-cutting, or unattended work, or a task no playbook fits, routes to the **figure-it-out** skill.
-
-Investigation, Bug fix, Perf issue, Hillclimb, Runtime forensics, Trace forensics, Feature, Refactoring, Prototype, Visual parity, Authoring a skill, Eval, Babysit, Shipping, Autonomous run, Autopilot-full, Autopilot-stack, Session pickup, Pause safely, Multi-phase plan, Opening a PR.
+- Check the real result: run it, do not only compile it.
+- When a change could break something elsewhere, use **blast-radius**.
+- Merging, deploying, sending anything outside, spending money and adding access wait for the owner's approval, and so do deleting data and force-pushing a shared branch. "Do not stop" does not lift this.
+- For anything about a pull request, read [pull-requests.md](pull-requests.md).
+- Write your reply, commit messages and pull request text with **unslop**. Lead with what changes for the user, and give each claim its evidence or say it is a guess. Do not ask the user to run a check you can run.

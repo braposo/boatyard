@@ -4,15 +4,16 @@
 
 No new permissions.
 
-### Fewer default skills
+### A smaller set of skills
 
-- **Deleted:** `teach`, `correct` and `setup-pstack` no longer ship.
-- New bots get `unslop` and `sync-memory` as their core skills, no longer `in-your-own-words`, `principle-prove-it-works` or `reflect`.
-- Two house rules replace the load lines, for every bot: restate the goal and the problem first on a big or unclear request, and check the real thing before saying work is done. The rule about loading `reflect` is removed; the skill itself still says to use it only when you ask.
-- Out of every pack and bot template: `how`, `architect`, `technical-writing`, `figure-it-out`, `show-me-your-work`, `principle-experience-first` and `principle-exhaust-the-design-space`. `why` is now in the research pack only.
+- Boatyard now ships 12 skills: `blast-radius`, `create-verification-skill`, `deep-research`, `diagnosing-bugs`, `frontend-design`, `grill-me`, `last30days`, `maintain-verification-skill`, `poteto-mode`, `sync-memory`, `unslop` and `writing-for-agents`.
+- **`poteto-mode` is rewritten** as three short files: `SKILL.md`, `worker.md` and `pull-requests.md`. It covers bug fixes, features, refactors, performance and investigations itself, needs no other skill than `unslop` and `blast-radius`, names no model and never requires a worker.
+- **Deleted:** `architect`, `arena`, `correct`, `figure-it-out`, `handoff`, `house-rules`, `how`, `in-your-own-words`, `interrogate`, `model-picker`, `recall`, `reflect`, `setup-pstack`, `show-me-your-work`, `swarm`, `tdd`, `teach`, `technical-writing`, `why`, every `principle-` skill and the shared `_pstack` pages. With them go the parallel and unattended-run playbooks: bake-offs, adversarial reviews, autopilot, hillclimbing and pause and resume.
+- The **Coordination** pack is gone. New bots get `unslop` and `sync-memory` as their core skills, and the research pack no longer has `why`.
+- Two house rules replace the load lines, for every bot: restate the goal and the problem first on a big or unclear request, and check the real thing before saying work is done.
 - **Gardener** gets only the core skills. **Bug Fixer** lists `diagnosing-bugs`, `blast-radius` and `create-verification-skill`, and no longer `poteto-mode`.
-- Apart from the deleted ones, these skills still ship, and a skill that reads one still brings it along.
-- Bots you already have keep their skills. A pack you changed in Defaults stays as it is; if it names a deleted skill, new cards leave that one off.
+- A card, a saved skill pack or one of your templates that still names a deleted skill leaves it out with a note, and adds the rest.
+- Bots you already have keep their copies. To give one the shorter `poteto-mode`, turn the old one off and move it out of `skills-disabled` yourself, then add it again. A pack you changed in Defaults stays as it is.
 
 ### Three more skills
 

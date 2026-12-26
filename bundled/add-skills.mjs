@@ -13,6 +13,15 @@ export const MARKER = '.boatyard-added'
 const SHARED = '_pstack'
 const HIDDEN = 'disable-model-invocation: true'
 const FINISHED = 'finished'
+/** Skills Boatyard shipped once and has since deleted. An older card, saved pack or template may still
+ *  name one: it is left out with a note instead of failing the rest. */
+export const RETIRED = new Set([
+  'architect', 'arena', 'correct', 'figure-it-out', 'handoff', 'house-rules', 'how', 'in-your-own-words', 'interrogate', 'model-picker', 'recall', 'reflect', 'setup-pstack', 'show-me-your-work', 'swarm', 'tdd', 'teach', 'technical-writing', 'why',
+  ...[
+    'attack-the-premise', 'boundary-discipline', 'build-the-lever', 'encode-lessons-in-structure', 'exhaust-the-design-space', 'experience-first', 'explain-the-number', 'fix-root-causes', 'foundational-thinking', 'guard-the-context-window', 'laziness-protocol', 'make-operations-idempotent',
+    'migrate-callers-then-delete-legacy-apis', 'minimize-reader-load', 'model-the-domain', 'never-block-on-the-human', 'outcome-oriented-execution', 'prove-it-works', 'redesign-from-first-principles', 'separate-before-serializing-shared-state', 'sequence-verifiable-units', 'subtract-before-you-add', 'test-behavior-not-implementation', 'type-system-discipline'
+  ].map((n) => `principle-${n}`)
+])
 // The one sentence a creation card writes (skillsLine in board/offer.mjs), ending its line.
 const CARD_LINE = /Add these skills once, before other work(?: \([a-z0-9-]+(?:, [a-z0-9-]+)*\))?: ~\/\.orca\/boatyard\/live\/add-skills((?: [a-z0-9-]+)+)\.?[ \t]*\r?$/gm
 
@@ -94,13 +103,13 @@ async function botHome(cwd, home) {
 }
 
 /** The names the bot's own instructions give this command. A bot whose instructions give none gets nothing. */
-async function named(dir, shipped) {
+async function named(dir, known) {
   const soul = await readFile(join(dir, 'SOUL.md'), 'utf8').catch(() => '')
   const out = new Set()
   for (const m of soul.matchAll(CARD_LINE)) {
     // A sentence that runs on after the command has words in it that are not skills.
     const names = m[1].trim().split(' ')
-    if (names.every((n) => shipped.includes(n) || LIST.test(n))) for (const n of names) out.add(n)
+    if (names.every((n) => known(n) || LIST.test(n))) for (const n of names) out.add(n)
   }
   return out
 }
@@ -168,17 +177,20 @@ export async function addSkills(names, { cwd = process.cwd(), home = homedir(), 
   const shipped = JSON.parse(await readFile(join(source, 'skills.json'), 'utf8'))
   const given = [...new Set(names)]
   if (!given.length) throw stop('Give the skill names your instructions list. Nothing was changed.')
-  if (!given.every((n) => shipped.names.includes(n) || LIST.test(n))) throw stop('Only skills Boatyard ships can be added, by name. Nothing was changed.')
+  const known = (n) => shipped.names.includes(n) || RETIRED.has(n)
+  if (!given.every((n) => known(n) || LIST.test(n))) throw stop('Only skills Boatyard ships can be added, by name. Nothing was changed.')
   const bot = await botHome(cwd, home)
-  const allowed = await named(bot.dir, shipped.names)
+  const allowed = await named(bot.dir, known)
   if (!given.every((n) => allowed.has(n))) throw stop('Your instructions (SOUL.md) do not ask for those skills. Nothing was changed.')
-  const listed = [...new Set((await Promise.all(given.map((n) => expand(n, source)))).flat())]
-  if (!listed.every((n) => shipped.names.includes(n))) throw stop('Only skills Boatyard ships can be added, by name. Nothing was changed.')
+  const asked = [...new Set((await Promise.all(given.map((n) => expand(n, source)))).flat())]
+  if (!asked.every(known)) throw stop('Only skills Boatyard ships can be added, by name. Nothing was changed.')
+  const listed = asked.filter((n) => shipped.names.includes(n))
+  const skipped = asked.filter((n) => !shipped.names.includes(n))
   // The marker says `finished` only once everything is in. From then on nothing is added again, so a
   // skill you remove later does not come back.
   const marker = join(bot.skills, MARKER)
   const before = await readFile(marker, 'utf8').catch(() => '')
-  if (before.split('\n').includes(FINISHED)) return { already: true, added: [], kept: [] }
+  if (before.split('\n').includes(FINISHED)) return { already: true, added: [], kept: [], skipped }
   await writeFile(marker, `${listed.join('\n')}\n`)
   const wanted = closure(listed, shipped.needs).filter((n) => shipped.names.includes(n))
   // The shared pages go in first, so no skill is ever there without them.
@@ -196,7 +208,7 @@ export async function addSkills(names, { cwd = process.cwd(), home = homedir(), 
     else kept.push(name)
   }
   await writeFile(marker, `${listed.join('\n')}\n${FINISHED}\n`)
-  return { already: false, added, kept }
+  return { already: false, added, kept, skipped }
 }
 
 const invoked = (() => {
@@ -209,7 +221,7 @@ const invoked = (() => {
 if (invoked) {
   try {
     const r = await addSkills(process.argv.slice(2))
-    console.log(r.already ? 'Skills were already added once for this bot. Nothing was changed.' : `Added: ${r.added.join(', ') || 'nothing'}.${r.kept.length ? ` Already there, left alone: ${r.kept.join(', ')}.` : ''} They are usable from your next turn.`)
+    console.log(r.already ? 'Skills were already added once for this bot. Nothing was changed.' : `Added: ${r.added.join(', ') || 'nothing'}.${r.kept.length ? ` Already there, left alone: ${r.kept.join(', ')}.` : ''}${r.skipped.length ? ` Skipped, Boatyard no longer ships them: ${r.skipped.join(', ')}.` : ''} They are usable from your next turn.`)
   } catch (e) {
     console.log(e.expected ? e.message : `The skills could not be added (${e.code ?? 'error'}). Use Add chosen skills in Boatyard, Bots.`)
     process.exitCode = 1

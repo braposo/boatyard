@@ -40,12 +40,12 @@ async function world() {
   mkdirSync(join(bot, '.claude'))
   symlinkSync(join(bot, 'skills'), join(bot, '.claude', 'skills'), 'junction')
   writeFileSync(join(bot, 'bot.json'), JSON.stringify({ id: 'id-a' }))
-  writeFileSync(join(bot, 'SOUL.md'), `- Does: ${skillsLine(['how'])}\n`)
+  writeFileSync(join(bot, 'SOUL.md'), `- Does: ${skillsLine(['blast-radius'])}\n`)
   const skills = join(bot, 'skills')
   const leftovers = () => [skills, join(bot, 'skills-disabled')].flatMap((d) => (existsSync(d) ? readdirSync(d) : [])).filter((n) => n.startsWith('.tmp-'))
-  const run = () => addSkills(['how'], { cwd: bot, home, source: defaults.paths.live })
+  const run = () => addSkills(['blast-radius'], { cwd: bot, home, source: defaults.paths.live })
   const store = createStore({ home, listBots: async () => [{ id: 'id-a', name: 'Alpha' }] })
-  const add = async () => (await store.plan({ kind: 'template.apply', bot: 'alpha', sources: ['bundled:how'] })).exec()
+  const add = async () => (await store.plan({ kind: 'template.apply', bot: 'alpha', sources: ['bundled:blast-radius'] })).exec()
   return { home, defaults, bot, skills, leftovers, run, add, done: () => (restore(), rmSync(home, { recursive: true, force: true })) }
 }
 
@@ -57,7 +57,7 @@ for (const route of ['run', 'add'] as const) {
       const left: Record<string, number> = { copyFile: 2, rename: 3 }
       const seen = disturb((op) => (left[op]-- > 0 ? code : undefined))
       await w[route]()
-      for (const n of ['how', '_pstack']) assert.ok(existsSync(join(w.skills, n)), n)
+      for (const n of ['blast-radius', 'unslop']) assert.ok(existsSync(join(w.skills, n)), n)
       assert.equal(seen.tries, 5)
       assert.deepEqual(w.leftovers(), [])
       w.done()
@@ -66,12 +66,12 @@ for (const route of ['run', 'add'] as const) {
 
   test(`${what} gives up after about two seconds and leaves nothing half written`, async () => {
     const w = await world()
-    const seen = disturb((op, to) => (op === 'rename' && to.endsWith('how') ? 'EPERM' : undefined))
+    const seen = disturb((op, to) => (op === 'rename' && to.endsWith('blast-radius') ? 'EPERM' : undefined))
     await assert.rejects(w[route]())
     const total = seen.waited.reduce((a, b) => a + b, 0)
     assert.ok(total >= 1500 && total <= 2100, `waited ${total}`)
     assert.ok(seen.waited.every((ms, i) => i === 0 || ms >= seen.waited[i - 1]), 'the waits grow')
-    assert.ok(!existsSync(join(w.skills, 'how')))
+    assert.ok(!existsSync(join(w.skills, 'blast-radius')))
     assert.deepEqual(w.leftovers(), [])
     w.done()
   })
@@ -88,13 +88,13 @@ for (const route of ['run', 'add'] as const) {
   test(`${what} never overwrites a folder that appears while it waits`, async () => {
     const w = await world()
     disturb((op, to) => {
-      if (op !== 'rename' || !to.endsWith('how') || existsSync(to)) return
+      if (op !== 'rename' || !to.endsWith('blast-radius') || existsSync(to)) return
       mkdirSync(to)
       writeFileSync(join(to, 'SKILL.md'), 'theirs')
       return 'EPERM'
     })
     await w[route]().catch(() => {})
-    assert.equal(readFileSync(join(w.skills, 'how', 'SKILL.md'), 'utf8'), 'theirs')
+    assert.equal(readFileSync(join(w.skills, 'blast-radius', 'SKILL.md'), 'utf8'), 'theirs')
     assert.deepEqual(w.leftovers(), [])
     w.done()
   })
@@ -105,7 +105,7 @@ test('the log names the system error code of a failed copy, and no path', async 
   disturb((op) => (op === 'rename' ? 'EPERM' : undefined))
   const run = async () => JSON.stringify({ ok: true, result: { bots: [{ id: 'id-a', name: 'Alpha' }] } })
   const worker: any = await mountWorker({ default: createActivate({ home: w.home, run, read: async () => { throw new Error('unused') } }) }, { host: mockHost({}) })
-  const plan: any = await worker.request('action.plan', { kind: 'template.apply', bot: 'alpha', sources: ['bundled:how'] })
+  const plan: any = await worker.request('action.plan', { kind: 'template.apply', bot: 'alpha', sources: ['bundled:blast-radius'] })
   const done: any = await worker.request('action.apply', { token: plan.token })
   assert.equal(done.ok, false)
   assert.ok(worker.logs.some((l: string) => l.includes('action.apply failed: copy_failed (EPERM)')), worker.logs.join('|'))

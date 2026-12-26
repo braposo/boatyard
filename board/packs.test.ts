@@ -5,9 +5,9 @@ import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { createActivate } from '../worker.mjs'
-import { addSkills, closure, MARKER } from '../bundled/add-skills.mjs'
-import { BUNDLED, createDefaults } from './defaults.mjs'
-import { buildCreate, buildOffer, skillsLine } from './offer.mjs'
+import { addSkills, closure, MARKER, RETIRED } from '../bundled/add-skills.mjs'
+import { BUNDLED, createDefaults, setupCard } from './defaults.mjs'
+import { buildCreate, buildOffer, skillList, skillsLine } from './offer.mjs'
 import { createStore } from './skillstore.mjs'
 
 // All names and data here are invented.
@@ -45,26 +45,90 @@ async function world(names: string[]) {
   return { home, defaults, bot, other, mkBot, run, done: () => rmSync(home, { recursive: true, force: true }) }
 }
 
-test('a new bot gets the listed skills shown, what they read hidden, and the shared pages', async () => {
-  const names = [...CORE, 'how', 'blast-radius']
+test('a new bot gets the listed skills shown and what they read hidden', async () => {
+  const names = [...CORE, 'create-verification-skill', 'blast-radius']
   const w = await world(names)
   const r = await w.run(names)
   const skills = join(w.bot, 'skills')
   for (const n of names) assert.ok(!hidden(join(skills, n)), `${n} is shown`)
-  for (const n of ['why', 'arena']) assert.ok(r.added.includes(n) && hidden(join(skills, n)), `${n} came along, hidden`)
-  assert.match(read(join(skills, 'why', 'agents', 'openai.yaml')), /allow_implicit_invocation: false/)
-  assert.ok(existsSync(join(skills, '_pstack', 'harness', 'runtime.md')))
+  const along = 'maintain-verification-skill'
+  assert.ok(r.added.includes(along) && hidden(join(skills, along)), `${along} came along, hidden`)
+  assert.match(read(join(skills, along, 'agents', 'openai.yaml')), /allow_implicit_invocation: false/)
   assert.deepEqual([...r.added].sort(), closure(names, NEEDS).sort())
   assert.ok(!readdirSync(skills).some((n) => n.startsWith('.tmp-')))
   w.done()
 })
 
-test('Codex is told to show poteto-mode when it is listed', async () => {
+test('a listed poteto-mode is shown, and nothing tells Codex to hide it', async () => {
   const w = await world(['poteto-mode'])
   await w.run(['poteto-mode'])
-  assert.match(read(join(w.bot, 'skills', 'poteto-mode', 'agents', 'openai.yaml')), /allow_implicit_invocation: true/)
-  assert.ok(hidden(join(w.bot, 'skills', 'tdd')))
+  const dir = join(w.bot, 'skills', 'poteto-mode')
+  assert.ok(!hidden(dir) && !existsSync(join(dir, 'agents', 'openai.yaml')))
+  assert.ok(hidden(join(w.bot, 'skills', 'unslop')))
   w.done()
+})
+
+test('each shipped folder that came from pstack keeps its licence', () => {
+  assert.deepEqual([...shippedNames].sort(), ['blast-radius', 'create-verification-skill', 'deep-research', 'diagnosing-bugs', 'frontend-design', 'grill-me', 'last30days', 'maintain-verification-skill', 'poteto-mode', 'sync-memory', 'unslop', 'writing-for-agents'])
+  for (const n of ['poteto-mode', 'blast-radius', 'unslop', 'create-verification-skill', 'maintain-verification-skill']) {
+    const text = read(join(SKILLS, n, 'LICENSE.txt'))
+    assert.match(text, /Copyright \(c\) 2026 Lauren Tan[^]*Copyright \(c\) 2026 Asuma Yamada/, n)
+  }
+})
+
+test('a card naming a deleted skill, or a list file with one, skips it with a note', async () => {
+  const names = ['unslop', 'tdd', 'principle-prove-it-works', 'blast-radius', 'recall']
+  const w = await world(names)
+  const r = await w.run(names)
+  assert.deepEqual([...r.added].sort(), ['blast-radius', 'unslop'])
+  assert.deepEqual([...r.skipped].sort(), ['principle-prove-it-works', 'recall', 'tdd'])
+  assert.deepEqual(readdirSync(join(w.bot, 'skills')).filter((n) => !n.startsWith('.')).sort(), ['blast-radius', 'unslop'])
+  assert.equal((await w.run(names)).already, true)
+
+  // A card too long for its names points at a list file an older Boatyard wrote.
+  const { token, file } = skillList(['unslop', 'architect'])
+  mkdirSync(join(w.defaults.paths.live, file.dir), { recursive: true })
+  writeFileSync(join(w.defaults.paths.live, file.dir, file.name), file.text)
+  const bot = w.mkBot('listed', `- Does: ${skillsLine([token])}\n`)
+  const script = join(w.defaults.paths.live, 'add-skills.mjs')
+  const out = execFileSync(process.execPath, [script, token], { cwd: bot, env: { ...process.env, HOME: w.home, USERPROFILE: w.home, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8' })
+  assert.match(out, /^Added: unslop\. Skipped, Boatyard no longer ships them: architect\./)
+  // A name Boatyard never shipped is still refused.
+  await assert.rejects(w.run(['unslop', 'no-such-skill'], w.mkBot('bad', `- Does: ${skillsLine(['unslop', 'no-such-skill'])}\n`)), (e: any) => e.expected === true)
+  w.done()
+})
+
+test('a saved pack or template naming a deleted skill still works without it', async () => {
+  const home = temp()
+  const d = createDefaults({ home, execPath: process.execPath, probe: async () => true })
+  mkdirSync(d.paths.root, { recursive: true })
+  writeFileSync(d.paths.settingsFile, JSON.stringify({ packs: { coding: ['tdd', 'poteto-mode'], coordination: ['recall'] } }))
+  const mine = join(home, '.orca', 'boatyard', 'templates', 'old')
+  mkdirSync(mine, { recursive: true })
+  writeFileSync(join(mine, 'template.json'), JSON.stringify({ name: 'Old', purpose: 'An invented old template.', packs: ['coordination', 'coding'], skills: ['architect', 'unslop'] }))
+  await d.publish()
+  assert.match(read(join(d.paths.live, 'packs.md')), /- coding \(Coding\): poteto-mode/)
+  const all: any = await createStore({ home, packs: async () => (await d.read()).packs }).readAll()
+  const skills = all.templates.find((t: any) => t.name === 'Old').skills
+  for (const n of ['tdd', 'architect']) assert.deepEqual([skills.find((s: any) => s.name === n).id, skills.find((s: any) => s.name === n).label], [null, 'No longer shipped with Boatyard, left off'], n)
+  const card: any = setupCard({ name: 'Old', purpose: 'An invented old template.', packs: ['coordination', 'coding'], skills: ['architect'] }, (await d.read()).packs, shippedNames)
+  assert.ok(card.ok && /add-skills unslop sync-memory poteto-mode\b/.test(card.command) && !/tdd|architect|recall/.test(card.command))
+  // Saving the pack again drops the old name instead of refusing the save.
+  await (await d.plan({ key: 'pack', id: 'coding', value: ['tdd', 'poteto-mode', 'blast-radius'] })).exec()
+  assert.deepEqual(json(d.paths.settingsFile).packs.coding, ['poteto-mode', 'blast-radius'])
+  rmSync(home, { recursive: true, force: true })
+})
+
+test('nothing shipped names a deleted skill', () => {
+  // Some retired names are plain words, so they count only where written as a skill's name.
+  const plain = ['architect', 'arena', 'correct', 'handoff', 'how', 'recall', 'reflect', 'swarm', 'tdd', 'teach', 'why']
+  const named = [...RETIRED].map((n) => (plain.includes(n) ? `(\\*\\*${n}\\*\\*|\`/?${n}\`|"${n}"|\\b${n} skill\\b|skills/${n}\\b)` : `\\b${n}\\b`))
+  const match = new RegExp([...named, '_pstack'].join('|'))
+  const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]))
+  const root = join(BUNDLED, '..')
+  // add-skills and the shared-folder support name these on purpose; pick.mjs is the model picker.
+  const files = [...walk(SKILLS), ...walk(join(root, 'templates')), ...['defaults.json', 'needs.json', 'coordinator.md', 'shipwright.md', 'janitor.md', 'checkup.md', 'handoffs.md'].map((f) => join(BUNDLED, f))]
+  assert.deepEqual(files.flatMap((f) => (match.exec(read(f)) ? [`${relative(root, f)}: ${match.exec(read(f))![0]}`] : [])), [])
 })
 
 test('the research pack brings its skills, shown where each provider looks for them', async () => {
@@ -197,19 +261,19 @@ test('skill packs: only a change is stored, it survives an update, and 0.14.0 se
   let view: any = await d.view()
   assert.equal(view.warning, null)
   assert.ok(view.packs.every((p: any) => !p.changed))
-  assert.ok(view.skillNames.includes('arena') && !view.skillNames.includes('_pstack'))
+  assert.ok(view.skillNames.includes('grill-me') && !view.skillNames.includes('_pstack'))
   for (const bad of [['nope'], ['../x'], 'unslop', ['_pstack']]) await assert.rejects(d.plan({ key: 'pack', id: 'core', value: bad }))
   await assert.rejects(d.plan({ key: 'pack', id: '__proto__', value: [] }))
-  await (await d.plan({ key: 'pack', id: 'review', value: ['how'] })).exec()
-  assert.deepEqual(json(d.paths.settingsFile), { privateBots: ['Invented'], rules: { chats: 'Mine.' }, packs: { review: ['how'] } })
+  await (await d.plan({ key: 'pack', id: 'review', value: ['grill-me'] })).exec()
+  assert.deepEqual(json(d.paths.settingsFile), { privateBots: ['Invented'], rules: { chats: 'Mine.' }, packs: { review: ['grill-me'] } })
 
   const shipped = temp()
   cpSync(BUNDLED, shipped, { recursive: true })
-  writeFileSync(join(shipped, 'defaults.json'), JSON.stringify({ ...DEFAULTS, packs: { ...DEFAULTS.packs, review: ['why'], design: ['blast-radius'] } }))
+  writeFileSync(join(shipped, 'defaults.json'), JSON.stringify({ ...DEFAULTS, packs: { ...DEFAULTS.packs, review: ['deep-research'], design: ['blast-radius'] } }))
   const after = createDefaults({ home, bundled: shipped, execPath: process.execPath, probe: async () => false })
   view = await after.view()
   const pack = (id: string) => view.packs.find((p: any) => p.id === id)
-  assert.deepEqual([pack('review').list, pack('review').changed], [['how'], true])
+  assert.deepEqual([pack('review').list, pack('review').changed], [['grill-me'], true])
   assert.deepEqual([pack('design').list, pack('design').changed], [['blast-radius'], false])
   await (await after.plan({ key: 'pack', id: 'review', value: null })).exec()
   assert.ok(!('packs' in json(after.paths.settingsFile)))
@@ -246,30 +310,21 @@ test('every skill a pack, template or another skill needs is shipped, and only p
   for (const n of json(join(BUNDLED, '..', 'templates', 'examples', 'bug-fixer', 'template.json')).skills) inPack.add(n)
   for (const n of closure([...inPack], NEEDS)) assert.ok(shippedNames.includes(n), n)
   for (const n of shippedNames) {
-    if (['house-rules', 'model-picker'].includes(n)) continue
     assert.equal(hidden(join(SKILLS, n)), !inPack.has(n), n)
   }
 })
 
 test('whatever a skill’s text tells the bot to read comes along with it', () => {
-  // These two only point the owner at each other; neither reads the other.
-  const mentionOnly = ['create-verification-skill>maintain-verification-skill', 'maintain-verification-skill>create-verification-skill']
+  // These two only point the owner at each other; maintain does not read create.
+  const mentionOnly = ['maintain-verification-skill>create-verification-skill']
   const walk = (dir: string): string[] => readdirSync(dir).flatMap((n) => (statSync(join(dir, n)).isDirectory() ? walk(join(dir, n)) : [join(dir, n)]))
-  const names = (other: string) => {
-    const short = other.replace(/^principle-/, '')
-    const forms = [`\\*\\*(${other}|${short})( skill)?\\*\\*`, `\`/?(${other}|${short})\``, `\\b${other} skill\\b`, `(^|[\\s("])/${other}\\b`, `\\.\\./${other}/`, `skills/${other}/`]
-    if (short !== other) forms.push(`\\b${other}\\b`, `\\b${short} (principle )?skill\\b`)
-    const exact = new RegExp(forms.join('|'), 'm')
-    // A principle is also named by its title, as in "the Laziness Protocol".
-    const title = short !== other ? new RegExp(`\\b${short.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join('[ -]')}\\b`) : null
-    return (text: string) => exact.test(text) || Boolean(title?.test(text))
-  }
+  const names = (other: string) => new RegExp([`\\*\\*${other}( skill)?\\*\\*`, `\`/?${other}\``, `\\b${other} skill\\b`, `(^|[\\s("])/${other}\\b`, `\\.\\./${other}/`, `skills/${other}/`].join('|'), 'm')
   const matchers = shippedNames.map((n) => [n, names(n)] as const)
   const missing: string[] = []
   for (const n of shippedNames) {
     const has = closure([n], NEEDS)
     const text = walk(join(SKILLS, n)).filter((f) => f.endsWith('.md')).map(read).join('\n')
-    for (const [other, match] of matchers) if (!has.includes(other) && !mentionOnly.includes(`${n}>${other}`) && match(text)) missing.push(`${n} reads ${other}`)
+    for (const [other, match] of matchers) if (!has.includes(other) && !mentionOnly.includes(`${n}>${other}`) && match.test(text)) missing.push(`${n} reads ${other}`)
   }
   assert.deepEqual(missing, [])
 })
@@ -286,7 +341,7 @@ test('adding a template’s skills by hand brings what they read, hidden', async
   assert.ok(p.summary.some((l: string) => /more that these read, kept hidden/.test(l)))
   await p.exec()
   assert.ok(!hidden(join(bot, 'skills', 'blast-radius')))
-  for (const n of ['how', 'why']) assert.ok(hidden(join(bot, 'skills', n)), n)
+  assert.ok(hidden(join(bot, 'skills', 'unslop')))
   assert.ok(!existsSync(join(bot, 'skills', MARKER)), 'adding by hand is not the one run')
   rmSync(home, { recursive: true, force: true })
 })
@@ -294,14 +349,14 @@ test('adding a template’s skills by hand brings what they read, hidden', async
 test('the Create bot builder uses the packs you saved on the Defaults screen', async () => {
   const home = temp()
   const defaults = createDefaults({ home })
-  for (const [id, value] of [['core', ['unslop']], ['coding', ['how']]] as const) await (await defaults.plan({ key: 'pack', id, value: [...value] })).exec()
+  for (const [id, value] of [['core', ['unslop']], ['coding', ['grill-me']]] as const) await (await defaults.plan({ key: 'pack', id, value: [...value] })).exec()
   const run = async () => JSON.stringify({ ok: true, result: { bots: [] } })
   const worker = await mountWorker({ default: createActivate({ home, run, defaults, read: async () => { throw new Error('unused') } }) }, { host: mockHost({}) })
   const all: any = await worker.request('skills.read')
   assert.deepEqual(all.core.map((s: any) => s.name), ['unslop'])
   const listed = (name: string) => all.templates.find((x: any) => x.name === name).skills.map((s: any) => s.name)
   assert.deepEqual(listed('Gardener'), ['unslop'])
-  assert.deepEqual(listed('Engineering Lead'), ['unslop', 'recall', 'how'])
+  assert.deepEqual(listed('Engineering Lead'), ['unslop', 'grill-me'])
   // Its own list does not follow the coding pack.
   assert.deepEqual(listed('Bug Fixer'), ['unslop', 'diagnosing-bugs', 'blast-radius', 'create-verification-skill'])
   rmSync(home, { recursive: true, force: true })
@@ -316,38 +371,53 @@ test('the command still works when it is reached through a link', async () => {
   w.done()
 })
 
-for (const gone of ['_pstack', 'why']) {
+// No shipped skill has shared pages now. A bot's own older copy of one still does, so both paths are
+// checked on an invented skill.
+function withShared(skills: string) {
+  mkdirSync(join(skills, '_pstack'), { recursive: true })
+  writeFileSync(join(skills, '_pstack', 'shared.md'), 'Invented.')
+  const file = join(skills, 'blast-radius', 'SKILL.md')
+  writeFileSync(file, `${read(file)}\nSee ../_pstack/shared.md.\n`)
+}
+
+for (const gone of ['_pstack', 'unslop']) {
   test(`a run that fails on ${gone} leaves no temp folder and can be run again`, async () => {
-    const w = await world(['how', 'why'])
+    const names = ['blast-radius', 'unslop']
+    const w = await world(names)
+    withShared(join(w.defaults.paths.live, 'skills'))
     const source = join(w.home, 'source')
     cpSync(w.defaults.paths.live, source, { recursive: true })
     rmSync(join(source, 'skills', gone), { recursive: true })
-    const run = (from: string) => addSkills(['how', 'why'], { cwd: w.bot, home: w.home, source: from })
+    const run = (from: string) => addSkills(names, { cwd: w.bot, home: w.home, source: from })
     await assert.rejects(run(source))
     const skills = join(w.bot, 'skills')
     assert.ok(!readdirSync(skills).some((n) => n.startsWith('.tmp-')))
     // The shared pages go in first, so no skill is ever there without them.
-    if (gone === '_pstack') assert.ok(!existsSync(join(skills, 'how')))
+    if (gone === '_pstack') assert.ok(!existsSync(join(skills, 'blast-radius')))
     const again = await run(w.defaults.paths.live)
     assert.equal(again.already, false)
-    for (const n of ['how', 'why', '_pstack']) assert.ok(existsSync(join(skills, n)), n)
+    for (const n of [...names, '_pstack']) assert.ok(existsSync(join(skills, n)), n)
     assert.equal((await run(w.defaults.paths.live)).already, true)
     w.done()
   })
 }
 
 test('Add chosen skills puts back missing shared pages for skills already there', async () => {
-  const w = await world(['how'])
+  const w = await world([])
+  const bundled = join(w.home, 'shipped', 'skills')
+  cpSync(SKILLS, bundled, { recursive: true })
+  withShared(bundled)
   mkdirSync(join(w.bot, '.claude'))
   symlinkSync(join(w.bot, 'skills'), join(w.bot, '.claude', 'skills'), 'junction')
-  await w.run(['how'])
+  const store = createStore({ home: w.home, bundled, listBots: async () => [{ id: 'id-newbot', name: 'Newbot' }] })
+  const plan = () => store.plan({ kind: 'template.apply', bot: 'newbot', sources: ['bundled:blast-radius'] })
+  await (await plan()).exec()
   rmSync(join(w.bot, 'skills', '_pstack'), { recursive: true })
-  const store = createStore({ home: w.home, listBots: async () => [{ id: 'id-newbot', name: 'Newbot' }] })
-  const p = await store.plan({ kind: 'template.apply', bot: 'newbot', sources: ['bundled:how'] })
+  const p = await plan()
   assert.ok(p.summary.some((l: string) => l.includes('_pstack')))
   await p.exec()
-  assert.ok(existsSync(join(w.bot, 'skills', '_pstack', 'harness', 'runtime.md')))
-  await assert.rejects(store.plan({ kind: 'template.apply', bot: 'newbot', sources: ['bundled:how'] }), /nothing/)
+  assert.ok(existsSync(join(w.bot, 'skills', '_pstack', 'shared.md')))
+  await assert.rejects(plan(), /nothing/)
   w.done()
 })
 
@@ -373,12 +443,12 @@ test('only the command line a card writes lets skills be added', async () => {
 test('shipped skills wait for the owner before merging, deploying, sending, spending or adding access', () => {
   const text = (f: string) => read(join(SKILLS, f))
   const five = /merging, deploying, sending anything outside, spending( money)?(,| and) adding access/i
-  for (const f of ['poteto-mode/worker.md', 'poteto-mode/SKILL.md', 'principle-never-block-on-the-human/SKILL.md', 'poteto-mode/playbooks/autopilot-full.md']) assert.match(text(f), five, f)
-  for (const f of ['poteto-mode/worker.md', 'poteto-mode/SKILL.md', 'poteto-mode/playbooks/autopilot-full.md']) assert.match(text(f), /one worker by default and never (use )?more than three at once/i, f)
+  for (const f of ['poteto-mode/worker.md', 'poteto-mode/SKILL.md']) assert.match(text(f), five, f)
+  for (const f of ['poteto-mode/worker.md', 'poteto-mode/SKILL.md']) assert.match(text(f), /one worker by default and never (use )?more than three at once/i, f)
   assert.doesNotMatch(text('poteto-mode/worker.md'), /Stop only for a deploy/)
-  assert.match(text('poteto-mode/playbooks/shipping.md'), /only after the operator approves it/)
-  assert.match(text('poteto-mode/playbooks/babysit.md'), /post only when the operator asked/)
-  assert.match(text('poteto-mode/playbooks/opening-a-pr.md'), /only when the operator asked for a PR or approved it/)
-  for (const f of ['swarm/SKILL.md', 'arena/SKILL.md', 'recall/SKILL.md', 'figure-it-out/SKILL.md', 'maintain-verification-skill/SKILL.md']) assert.match(text(f), /never more than three at once/i, f)
-  assert.match(text('_pstack/INSTALL.md'), /waits for the owner's approval/)
+  const prs = text('poteto-mode/pull-requests.md')
+  assert.match(prs, /only after the operator approves it/)
+  assert.match(prs, /post only when the operator asked/)
+  assert.match(prs, /only when the operator asked for a PR or approved it/)
+  assert.match(text('maintain-verification-skill/SKILL.md'), /never more than three at once/i)
 })

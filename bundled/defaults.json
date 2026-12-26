@@ -28,8 +28,7 @@
     "coding": ["poteto-mode", "blast-radius", "create-verification-skill"],
     "design": ["frontend-design"],
     "review": ["blast-radius"],
-    "research": ["why", "grill-me", "deep-research", "last30days"],
-    "coordination": ["recall"]
+    "research": ["grill-me", "deep-research", "last30days"]
   },
   "setups": [
     {

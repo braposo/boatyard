@@ -240,7 +240,7 @@ test('a card carries the rules, the proof requirement for code, and a suggestion
   assert.equal(t.argv[t.argv.indexOf('--reports') + 1], `Reports to you. ${PROOF_LINE}. ${RULES_LINE}`)
 })
 
-test('a bundled skill brings its shared pages, which never show as a skill', async () => {
+test('a bundled skill brings what it reads, hidden, and the library lists only shipped skills', async () => {
   const home = temp()
   const bot = join(home, '.orca', 'bots', 'alpha')
   mkdirSync(join(bot, 'skills'), { recursive: true })
@@ -249,19 +249,14 @@ test('a bundled skill brings its shared pages, which never show as a skill', asy
   writeFileSync(join(bot, 'bot.json'), JSON.stringify({ id: 'id-a' }))
   const store = createStore({ home, listBots: async () => [{ id: 'id-a', name: 'Alpha' }] })
   const library = (await store.readAll()).library
-  assert.ok(library.some((l: any) => l.id === 'bundled:poteto-mode'))
-  assert.ok(library.some((l: any) => l.id === 'bundled:house-rules'))
-  assert.ok(!library.some((l: any) => l.name === '_pstack'))
+  assert.deepEqual(library.filter((l: any) => l.id.startsWith('bundled:')).map((l: any) => l.name), ['blast-radius', 'create-verification-skill', 'deep-research', 'diagnosing-bugs', 'frontend-design', 'grill-me', 'last30days', 'maintain-verification-skill', 'poteto-mode', 'sync-memory', 'unslop', 'writing-for-agents'])
   const p = await store.plan({ kind: 'skill.add', bot: 'alpha', source: 'bundled:poteto-mode' })
-  assert.ok(p.summary.some((l: string) => l.includes('_pstack')))
   await p.exec()
-  assert.ok(existsSync(join(bot, 'skills', '_pstack', 'LICENSE')))
-  const on = (await store.readAll()).bots[0].on.map((s: any) => s.name)
-  assert.ok(on.includes('poteto-mode') && on.includes('principle-laziness-protocol'), 'what it reads comes along')
-  assert.match(readText(join(bot, 'skills', 'principle-laziness-protocol', 'SKILL.md')), /disable-model-invocation: true/)
-  assert.doesNotMatch(readText(join(bot, 'skills', 'poteto-mode', 'SKILL.md')), /disable-model-invocation/)
-  const lone = await store.plan({ kind: 'skill.add', bot: 'alpha', source: 'bundled:house-rules' })
-  assert.ok(!lone.summary.some((l: string) => l.includes('_pstack')))
+  const skills = join(bot, 'skills')
+  assert.deepEqual(readdirSync(skills).sort(), ['blast-radius', 'poteto-mode', 'unslop'])
+  for (const f of ['SKILL.md', 'worker.md', 'pull-requests.md', 'LICENSE.txt']) assert.ok(existsSync(join(skills, 'poteto-mode', f)), f)
+  assert.doesNotMatch(readText(join(skills, 'poteto-mode', 'SKILL.md')), /disable-model-invocation/)
+  assert.match(readText(join(skills, 'unslop', 'SKILL.md')), /disable-model-invocation: true/)
   rmSync(home, { recursive: true, force: true })
 })
 
