@@ -157,6 +157,20 @@ test('a newer chat that still loads a switched-off item is said so', async () =>
   assert.deepEqual(item(await check.read(), 'my-skill').stillLoaded, ['Alpha'])
 })
 
+test('a connector switched off stays listed as off once a newer chat no longer loads it', async () => {
+  const c = computer()
+  const check = c.make()
+  // A second bot still loads it, so the row is still there.
+  const beta = join(c.home, '.orca', 'bots', 'coder')
+  const line = (dir: string, file: string, at: number, attachment: object) => put(join(c.home, '.claude', 'projects', encodePath(dir), file), JSON.stringify({ type: 'attachment', timestamp: new Date(at).toISOString(), attachment }))
+  await (await check.plan({ kind: 'outside.off', id: 'claude:connector:claude.ai Mail' })).exec()
+  line(c.alpha, 'two.jsonl', AT + 60000, { type: 'skill_listing', names: [] })
+  const other = createOutside({ home: c.home, dataDir: join(c.home, 'orca'), env: {}, managed: [], now: () => AT, run: async (a: string[]) => (a[1] === 'list' ? JSON.stringify({ ok: true, result: { bots: [{ id: 'id-a', name: 'Alpha', agent: 'claude' }, { id: 'id-c', name: 'Coder', agent: 'claude' }] } }) : c.run(a)) })
+  put(join(c.home, '.claude', 'projects', encodePath(beta), 'one.jsonl'), [{ type: 'skill_listing', names: [] }, { type: 'deferred_tools_delta', addedNames: ['mcp__claude_ai_Mail__go'] }].map((attachment) => JSON.stringify({ type: 'attachment', timestamp: new Date(AT).toISOString(), attachment })).join('\n'))
+  const row = item(await other.read(), 'claude.ai Mail')
+  assert.deepEqual([row.reaches, row.offIn], [['Coder'], ['Alpha']])
+})
+
 test('Codex: a trusted bot folder gets a marked block, undone exactly; an untrusted one is refused', async () => {
   const c = computer()
   const config = join(c.coder, '.codex', 'config.toml')

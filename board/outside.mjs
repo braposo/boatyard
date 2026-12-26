@@ -46,6 +46,8 @@ export function rows(facts, bots, { off = () => false, changes = [] } = {}) {
     .map(({ machine, seen, ...row }) => {
       const names = new Set(seen.keys())
       if (machine) for (const b of bots) if (b.provider === row.provider) names.add(b.name)
+      // A bot it was switched off for stays on the row, also when its newer chats no longer show it.
+      for (const c of changes) if (c.id === row.id) for (const name of c.bots) if (bots.some((b) => b.name === name && off(b, row))) names.add(name)
       const offIn = []
       const reaches = []
       const stillLoaded = []
