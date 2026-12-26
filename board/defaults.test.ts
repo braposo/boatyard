@@ -320,3 +320,26 @@ test('the plugin publishes when it starts, offers Shipwright, and makes it the h
   for (const text of [JSON.stringify([all, built, later, hand, view, plan, applied]), tree(join(home, '.orca', 'boatyard'))]) assert.ok(!text.includes(SECRET))
   rmSync(home, { recursive: true, force: true })
 })
+
+test('every bot gets the handoff rules, and Boatyard\u2019s own handoffs go to a new chat', async () => {
+  const home = temp()
+  const d = createDefaults({ home, execPath: '/opt/Orca app/orca', probe: async () => true })
+  await d.publish()
+  const read = (f: string) => readText(join(d.paths.live, f))
+  const everyBot = read('rules.md').split('## Every bot')[1].split('\n## ')[0]
+  for (const rule of [
+    'Never forward a request to an older chat, only to a new one (`--chat new`).',
+    'Open your item with a worker or new chat before saying you have the work. Whoever sent it says only \u201csent\u201d until they see it running.',
+    'When you send another bot a request, have Orca wake you in 5 minutes. Running or done: do nothing. Never picked up: resend to a new chat without bothering the owner, who hears only if that fails too. Received but not started: ask that bot first, so work is not done twice. How: ~/.orca/boatyard/live/handoffs.md.'
+  ]) {
+    assert.ok(rule.length <= RULE_MAX, rule)
+    assert.ok(everyBot.includes(`\n- ${rule}\n`), rule)
+  }
+  assert.match(read('handoffs.md'), /--once --by/)
+  const sends = [read('coordinator.md'), read('setups.md'), read('handoffs.md')].join('\n').match(/orchestration send --to bot:[^`\n]*--type (handoff|question)[^`\n]*/g) ?? []
+  assert.ok(sends.length >= 4)
+  // The one question to an older chat asks whether the request there has started.
+  for (const send of sends) assert.ok(send.includes('--chat new') || send.includes('--chat <chat id> --type question'), send)
+  rmSync(home, { recursive: true, force: true })
+})
+

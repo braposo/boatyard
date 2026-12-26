@@ -35,7 +35,7 @@ Notes that every bot shares, one folder per project. Bots write these. Boatyard 
 
 ## Index
 `
-const COPIED = ['defaults.json', 'pick.mjs', 'add-skills.mjs', 'shipwright.md', 'coordinator.md', 'checkup.md']
+const COPIED = ['defaults.json', 'pick.mjs', 'add-skills.mjs', 'shipwright.md', 'coordinator.md', 'checkup.md', 'handoffs.md']
 export const PACK_LABELS = { core: 'Core, every bot', coding: 'Coding', design: 'Design', review: 'Review', research: 'Research and writing', coordination: 'Coordination' }
 const NAME_RE = /^[A-Za-z0-9._:/-]{1,100}$/
 const refuse = (userMessage) => Object.assign(new Error('refused'), { code: 'refused', userMessage })
