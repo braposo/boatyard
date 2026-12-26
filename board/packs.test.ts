@@ -90,6 +90,24 @@ test('the research pack brings its skills, shown where each provider looks for t
   w.done()
 })
 
+test('the packs bring the other mattpocock skills, shown, with their files', async () => {
+  const added = { coding: 'diagnosing-bugs', coordination: 'handoff', research: 'writing-for-agents' }
+  for (const [pack, n] of Object.entries(added)) assert.ok(DEFAULTS.packs[pack].includes(n), `${n} is in ${pack}`)
+  const names = Object.values(added)
+  const w = await world(names)
+  await w.run(names)
+  const skills = join(w.bot, 'skills')
+  for (const n of names) {
+    assert.match(read(join(skills, n, 'SKILL.md')), new RegExp(`^---\r?\nname: ${n}\r?\ndescription: `))
+    assert.ok(!hidden(join(skills, n)), `${n} is shown`)
+    assert.ok(!existsSync(join(skills, n, 'agents', 'openai.yaml')), 'nothing tells Codex to hide it')
+    assert.match(read(join(skills, n, 'LICENSE.txt')), /Copyright \(c\) 2026 Matt Pocock/)
+  }
+  assert.ok(existsSync(join(skills, 'diagnosing-bugs', 'scripts', 'hitl-loop.template.sh')))
+  assert.ok(existsSync(join(skills, 'writing-for-agents', 'SKILL-MECHANICS.md')))
+  w.done()
+})
+
 test('it runs once per bot, so a removed skill stays removed', async () => {
   const w = await world(CORE)
   await w.run(CORE)

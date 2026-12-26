@@ -30,9 +30,11 @@ test('every bot in a setup gets a card with the rules, the chart and all its ski
     mkdirSync(join(dir, 'skills'), { recursive: true })
     writeFileSync(join(dir, 'bot.json'), JSON.stringify({ id: `id-${bot.template}` }))
     writeFileSync(join(dir, 'SOUL.md'), `- Does: ${arg('--does')}\n`)
-    const listed = /add-skills ([a-z0-9 -]+)/.exec(read(join(dir, 'SOUL.md')))![1].trim().split(' ')
+    const given = /add-skills ([a-z0-9 -]+)/.exec(read(join(dir, 'SOUL.md')))![1].trim().split(' ')
+    // A card too short for every name gives one list file's name instead.
+    const listed = given.flatMap((n) => (n.startsWith('list-') ? read(join(defaults.paths.live, 'lists', `${n}.txt`)).trim().split('\n') : [n]))
     for (const core of DEFAULTS.packs.core) assert.ok(listed.includes(core), `${t.name}: ${core}`)
-    await addSkills(listed, { cwd: dir, home, source: defaults.paths.live })
+    await addSkills(given, { cwd: dir, home, source: defaults.paths.live })
     for (const n of listed) assert.ok(existsSync(join(dir, 'skills', n, 'SKILL.md')), `${t.name}: ${n}`)
   }
   const md = read(join(defaults.paths.live, 'setups.md'))

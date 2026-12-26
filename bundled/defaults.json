@@ -26,11 +26,11 @@
   ],
   "packs": {
     "core": ["in-your-own-words", "principle-prove-it-works", "unslop", "reflect", "sync-memory"],
-    "coding": ["poteto-mode", "how", "architect", "blast-radius", "create-verification-skill"],
+    "coding": ["poteto-mode", "how", "architect", "blast-radius", "create-verification-skill", "diagnosing-bugs"],
     "design": ["principle-experience-first", "principle-exhaust-the-design-space", "frontend-design"],
     "review": ["how", "why", "blast-radius"],
-    "research": ["why", "teach", "technical-writing", "grill-me", "deep-research", "last30days"],
-    "coordination": ["recall", "figure-it-out", "show-me-your-work"]
+    "research": ["why", "teach", "technical-writing", "grill-me", "deep-research", "last30days", "writing-for-agents"],
+    "coordination": ["recall", "figure-it-out", "show-me-your-work", "handoff"]
   },
   "setups": [
     {
