@@ -144,7 +144,7 @@ export function createMemory(home) {
     load,
     keep: (id, keep, at) => change((s) => void (keep ? (s.kept[id] = at) : delete s.kept[id])),
     alerted: (ids) => change((s) => void (s.alerted = [...new Set([...s.alerted, ...ids])])),
-    apply: (id, name, bots, ops, at) =>
+    apply: ({ id, name, provider, kind, why, ref, sources, workers }, bots, ops, at) =>
       change(async (s) => {
         const done = []
         try {
@@ -157,7 +157,7 @@ export function createMemory(home) {
           throw e
         }
         if (!done.length) return 0
-        s.changes.push({ key: `${at}-${s.changes.length}`, id, name, bots, at, ops: done })
+        s.changes.push({ key: `${at}-${s.changes.length}`, id, name, bots, at, ops: done, item: { provider, kind, why, ref, sources, workers } })
         delete s.kept[id]
         return done.length
       }),

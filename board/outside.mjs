@@ -29,18 +29,33 @@ export const itemId = (f) => `${f.provider}:${f.kind}:${f.name}`
  *  `off(bot, row)` says a bot's own folder already switches it off. */
 export function rows(facts, bots, { off = () => false, changes = [] } = {}) {
   const byId = new Map()
-  for (const f of facts) {
-    const id = itemId(f)
+  const rowOf = (id, f) => {
     let row = byId.get(id)
-    if (!row) byId.set(id, (row = { id, provider: f.provider, kind: f.kind, name: f.name, why: why(f), sources: [], machine: false, seen: new Map(), ref: {}, managed: false, workers: false }))
-    if (f.source && !row.sources.includes(f.source)) row.sources.push(f.source)
-    for (const [k, v] of Object.entries(f.ref ?? {})) row.ref[k] = [...new Set([...(row.ref[k] ?? []), ...[v].flat()])]
+    if (!row) byId.set(id, (row = { id, provider: f.provider, kind: f.kind, name: f.name, why: f.why ?? why(f), sources: [], machine: false, seen: new Map(), ref: {}, managed: false, workers: false }))
+    return row
+  }
+  const merge = (row, sources, ref = {}) => {
+    for (const s of sources) if (s && !row.sources.includes(s)) row.sources.push(s)
+    for (const [k, v] of Object.entries(ref)) row.ref[k] = [...new Set([...(row.ref[k] ?? []), ...[v].flat()])]
+  }
+  for (const f of facts) {
+    const row = rowOf(itemId(f), f)
+    merge(row, [f.source], f.ref)
     if (f.managed) row.managed = true
     if (f.shipped) row.why = why(f)
     // A connector or account skill is tied to the sign-in, so workers get it too.
     if (f.bot === null || f.account) row.workers = true
     if (f.bot === null) row.machine = true
     else row.seen.set(f.bot, Math.max(row.seen.get(f.bot) ?? 0, f.chatAt ?? 0))
+  }
+  // Some things are known only from chats, and a switch that works takes them out of every chat. The
+  // change remembers what it switched off, so the row and who still gets it stay. A move turns a thing
+  // off for everyone, so it leaves no row.
+  for (const c of changes) {
+    if (!c.item || c.ops.some((o) => o.op === 'move')) continue
+    const row = rowOf(c.id, { ...c.item, name: c.name })
+    merge(row, c.item.sources, c.item.ref)
+    if (c.item.workers) row.workers = true
   }
   return [...byId.values()]
     .map(({ machine, seen, ...row }) => {

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
@@ -170,6 +170,47 @@ test('a connector switched off stays listed as off once a newer chat no longer l
   put(join(c.home, '.claude', 'projects', encodePath(beta), 'one.jsonl'), [{ type: 'skill_listing', names: [] }, { type: 'deferred_tools_delta', addedNames: ['mcp__claude_ai_Mail__go'] }].map((attachment) => JSON.stringify({ type: 'attachment', timestamp: new Date(AT).toISOString(), attachment })).join('\n'))
   const row = item(await other.read(), 'claude.ai Mail')
   assert.deepEqual([row.reaches, row.offIn], [['Coder'], ['Alpha']])
+})
+
+// Each of these is known only from chat records, so once the switch works no chat shows it any more.
+const newerChat = (c: ReturnType<typeof computer>, attachment: object = { type: 'skill_listing', names: [] }) => {
+  const log = join(c.home, '.claude', 'projects', encodePath(c.alpha), 'newer.jsonl')
+  put(log, JSON.stringify({ type: 'attachment', timestamp: new Date(AT + 60000).toISOString(), attachment }))
+  utimesSync(log, new Date(Date.now() + 60000), new Date(Date.now() + 60000))
+}
+
+for (const [id, name, workers] of [
+  ['claude:connector:claude.ai Mail', 'claude.ai Mail', true],
+  ['claude:skill:mystery', 'mystery', false]
+] as const)
+  test(`switched off and gone from every chat, ${name} stays listed with what still gets it`, async () => {
+    const c = computer()
+    const check = c.make()
+    await (await check.plan({ kind: 'outside.off', id })).exec()
+    newerChat(c)
+    const row = item(await c.make().read(), name)
+    assert.ok(row, 'still listed')
+    assert.deepEqual([row.offIn, row.reaches, row.workers], [['Alpha'], [], workers])
+    // Undone before another chat shows it, it is no longer called switched off.
+    const view = await check.read()
+    await (await check.plan({ kind: 'outside.undo', key: view.changes[0].key })).exec()
+    assert.deepEqual(item(await check.read(), name)?.offIn ?? [], [])
+  })
+
+test('a Codex account plugin, seen only in a chat, stays listed after it is switched off', async () => {
+  const c = computer()
+  const rollout = (name: string, at: number, skills: string) =>
+    put(join(c.home, '.codex', 'sessions', name), [
+      JSON.stringify({ type: 'session_meta', payload: { cwd: c.coder } }),
+      JSON.stringify({ type: 'response_item', timestamp: new Date(at).toISOString(), payload: { content: [{ text: `<skills_instructions>\n- \`r0\` = \`/x/plugins/cache/remote\`\n${skills}` }] } })
+    ].join('\n'))
+  rollout('rollout-2026-01-02a.jsonl', AT, '- mail:send: Sends. (file: r0/mail/1/skills/send/SKILL.md)')
+  const check = c.make()
+  await (await check.plan({ kind: 'outside.off', id: 'codex:plugin:mail' })).exec()
+  rollout('rollout-2026-01-02b.jsonl', AT + 60000, '')
+  const row = item(await c.make().read(), 'mail', 'Codex')
+  assert.ok(row, 'still listed')
+  assert.deepEqual([row.offIn, row.reaches, row.workers], [['Coder'], [], true])
 })
 
 test('Codex: a trusted bot folder gets a marked block, undone exactly; an untrusted one is refused', async () => {

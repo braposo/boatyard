@@ -144,7 +144,7 @@ export function createOutside({ home = homedir(), run = runCli, now = () => Date
       return {
         summary: fix.lines,
         exec: async () => {
-          const n = await memory.apply(row.id, row.name, fix.bots, fix.ops, now())
+          const n = await memory.apply(row, fix.bots, fix.ops, now())
           return n ? `Switched off ${row.name}. Start a new chat and check again to confirm.` : 'It was already switched off.'
         }
       }
