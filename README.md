@@ -18,7 +18,7 @@ orca://plugins/braposo.boatyard?catalog=community
 
 See Boatyard's board, bot setup and decision workflow in a 1:31 walkthrough with captions.
 
-<!-- BOATYARD_DEMO_ATTACHMENT_URL: Replace this entire comment with the bare GitHub video attachment URL. -->
+https://github.com/user-attachments/assets/10054d33-1fd5-4f38-b6ee-2ac2afaef6d2
 
 ## What you can do with it
 
