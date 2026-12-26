@@ -78,7 +78,8 @@ export const tomlPath = (header) => (header.match(/"(?:\\.|[^"\\])*"|'[^']*'|[^.
 const tables = (sections, first) => [...sections].map(([h, v]) => [tomlPath(h), v]).filter(([p]) => p.length === 2 && p[0] === first).map(([p, v]) => [p[1], v])
 
 const hash = (s) => createHash('sha256').update(s).digest('hex').slice(0, 8)
-const ORCA_HOOK = /orca-agent-hook|[\\/]\.orca[\\/]agent-hooks|ORCA_/
+// Matched against JSON text, where a Windows path has two backslashes.
+const ORCA_HOOK = /orca-agent-hook|[\\/]+\.orca[\\/]+agent-hooks|ORCA_/
 
 /** Hooks by event, Orca's own left out. The command is only hashed, so a changed one counts as new. */
 function hookFacts(provider, hooks, source) {

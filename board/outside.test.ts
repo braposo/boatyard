@@ -37,6 +37,7 @@ function computer({ privateBots = ['Quill'] } = {}) {
       PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: 'curl -H sk-never-shown' }] }]
     }
   })
+  put(join(home, '.gemini', 'config', 'hooks.json'), { 'orca-status': { Stop: [{ command: 'cmd /c C:\\Users\\x\\.orca\\agent-hooks\\antigravity-stop.cmd' }] } })
   put(join(home, '.claude.json'), { mcpServers: { notes: { command: 'run', env: { KEY: 'sk-never-shown' } } } })
   put(join(home, '.codex', 'config.toml'), `[plugins."draw@market"]\nenabled = true\n[mcp_servers.repl]\ncommand = 'x'\n[mcp_servers.repl.env]\nKEY = "sk-never-shown"\n[projects.'${coder}']\ntrust_level = "trusted"\n`)
   put(join(home, '.codex', 'AGENTS.md'), 'Codex rules.')
@@ -78,7 +79,7 @@ test('lists what is outside, with where it reaches, and leaves out Boatyard’s,
   assert.deepEqual(item(view, 'my-skill').reaches, ['Alpha'])
   assert.equal(item(view, 'my-skill').workers, true)
   assert.equal(found.filter((f: string) => f.startsWith('Claude Hook PreToolUse')).length, 1)
-  assert.ok(!found.some((f: string) => f.includes('Hook Stop')), 'Orca’s own hook is not listed')
+  assert.ok(!found.some((f: string) => f.includes('Hook Stop') || f.includes('orca-status')), 'Orca’s own hooks are not listed')
   assert.ok(!JSON.stringify(view).includes('sk-never-shown'), 'no secret value or hook command')
   assert.ok(!JSON.stringify(view).includes('Quill') && !c.asked.includes('Quill'))
   assert.ok(view.unknown.some((u: string) => u.startsWith('Coder: no Codex chat record')))
