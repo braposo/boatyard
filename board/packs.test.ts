@@ -91,9 +91,11 @@ test('the research pack brings its skills, shown where each provider looks for t
 })
 
 test('the packs bring the other mattpocock skills, shown, with their files', async () => {
-  const added = { coding: 'diagnosing-bugs', coordination: 'handoff', research: 'writing-for-agents' }
+  const added = { coordination: 'handoff', research: 'writing-for-agents' }
   for (const [pack, n] of Object.entries(added)) assert.ok(DEFAULTS.packs[pack].includes(n), `${n} is in ${pack}`)
-  const names = Object.values(added)
+  const bugFixer = json(join(BUNDLED, '..', 'templates', 'examples', 'bug-fixer', 'template.json'))
+  assert.ok(bugFixer.skills.includes('diagnosing-bugs') && !DEFAULTS.packs.coding.includes('diagnosing-bugs'))
+  const names = ['diagnosing-bugs', ...Object.values(added)]
   const w = await world(names)
   await w.run(names)
   const skills = join(w.bot, 'skills')
@@ -122,11 +124,11 @@ test('it never overwrites, and leaves a turned off skill off', async () => {
   const w = await world(CORE)
   mkdirSync(join(w.bot, 'skills', 'unslop'))
   writeFileSync(join(w.bot, 'skills', 'unslop', 'SKILL.md'), 'mine')
-  mkdirSync(join(w.bot, 'skills-disabled', 'reflect'), { recursive: true })
+  mkdirSync(join(w.bot, 'skills-disabled', 'sync-memory'), { recursive: true })
   const r = await w.run(CORE)
   assert.equal(read(join(w.bot, 'skills', 'unslop', 'SKILL.md')), 'mine')
-  assert.ok(!existsSync(join(w.bot, 'skills', 'reflect')))
-  assert.deepEqual([...r.kept].sort(), ['reflect', 'unslop'])
+  assert.ok(!existsSync(join(w.bot, 'skills', 'sync-memory')))
+  assert.deepEqual([...r.kept].sort(), ['sync-memory', 'unslop'])
   w.done()
 })
 
@@ -167,7 +169,7 @@ test('the published command runs from a bot folder and says what it did', async 
   const w = await world(CORE)
   const script = join(w.defaults.paths.live, 'add-skills.mjs')
   const run = () => execFileSync(process.execPath, [script, ...CORE], { cwd: w.bot, env: { ...process.env, HOME: w.home, USERPROFILE: w.home, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8' })
-  assert.match(run(), /^Added: in-your-own-words/)
+  assert.match(run(), /^Added: unslop/)
   assert.match(run(), /already added once/)
   assert.match(read(join(w.defaults.paths.live, 'add-skills')), /add-skills\.mjs" "\$@"/)
   w.done()
@@ -178,10 +180,13 @@ test('the house rules tell only a bot whose instructions name the command to run
   const rules = read(join(w.defaults.paths.live, 'rules.md'))
   assert.match(rules, /## Adding skills, only if your own SOUL\.md gives an add-skills command\n\nIgnore this section otherwise\./)
   assert.match(rules, /Add chosen skills[^\n]*Do not try another way\./)
-  assert.match(rules, /## Core skills, if you have them\n\nWhen a line applies[^\n]*\n\n- At the start/)
+  assert.match(rules, /## Core skills, if you have them\n\nWhen a line applies[^\n]*\n\n- Before you send/)
   assert.match(rules, /## Every bot\n\n- These house rules override any skill/)
+  const every = rules.slice(rules.indexOf('## Every bot'), rules.indexOf('## Core skills'))
+  assert.match(every, /restate the goal and the problem first[^]*check the real thing, not a proxy or a self-report/)
+  assert.doesNotMatch(rules, /in-your-own-words|principle-prove-it-works|reflect/)
   for (const n of CORE) assert.ok(rules.includes(n), n)
-  assert.match(read(join(w.defaults.paths.live, 'packs.md')), /- core \(Core, every bot\): in-your-own-words principle-prove-it-works unslop reflect/)
+  assert.match(read(join(w.defaults.paths.live, 'packs.md')), /- core \(Core, every bot\): unslop sync-memory/)
   w.done()
 })
 
@@ -236,8 +241,10 @@ test('what a card lists is what the new bot can add, and it fits Orca’s limit'
   assert.ok(custom.command.includes(`add-skills ${CORE.join(' ')}`))
 })
 
-test('every skill a pack or another skill needs is shipped, and only pack skills are unhidden', () => {
+test('every skill a pack, template or another skill needs is shipped, and only pack and template skills are unhidden', () => {
   const inPack = new Set(Object.values(DEFAULTS.packs).flat() as string[])
+  // The Bug Fixer template keeps its own list.
+  for (const n of json(join(BUNDLED, '..', 'templates', 'examples', 'bug-fixer', 'template.json')).skills) inPack.add(n)
   for (const n of closure([...inPack], NEEDS)) assert.ok(shippedNames.includes(n), n)
   for (const n of shippedNames) {
     if (['house-rules', 'model-picker', 'setup-pstack'].includes(n)) continue
@@ -293,7 +300,10 @@ test('the Create bot builder uses the packs you saved on the Defaults screen', a
   const worker = await mountWorker({ default: createActivate({ home, run, defaults, read: async () => { throw new Error('unused') } }) }, { host: mockHost({}) })
   const all: any = await worker.request('skills.read')
   assert.deepEqual(all.core.map((s: any) => s.name), ['unslop'])
-  assert.deepEqual(all.templates.find((x: any) => x.name === 'Bug Fixer').skills.map((s: any) => s.name), ['unslop', 'how'])
+  const listed = (name: string) => all.templates.find((x: any) => x.name === name).skills.map((s: any) => s.name)
+  assert.deepEqual(listed('Gardener'), ['unslop', 'how'])
+  // Its own list does not follow the coding pack.
+  assert.deepEqual(listed('Bug Fixer'), ['unslop', 'diagnosing-bugs', 'how', 'architect', 'blast-radius', 'create-verification-skill'])
   rmSync(home, { recursive: true, force: true })
 })
 
@@ -302,7 +312,7 @@ test('the command still works when it is reached through a link', async () => {
   const link = join(w.home, 'live-link')
   symlinkSync(w.defaults.paths.live, link, 'junction')
   const out = execFileSync(process.execPath, [join(link, 'add-skills.mjs'), ...CORE], { cwd: w.bot, env: { ...process.env, HOME: w.home, USERPROFILE: w.home, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8' })
-  assert.match(out, /^Added: in-your-own-words/)
+  assert.match(out, /^Added: unslop/)
   w.done()
 })
 

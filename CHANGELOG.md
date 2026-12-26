@@ -4,6 +4,13 @@
 
 No new permissions.
 
+### Fewer default skills
+
+- New bots get `unslop` and `sync-memory` as their core skills, no longer `in-your-own-words`, `principle-prove-it-works` or `reflect`. All three still ship, and a skill that reads one still brings it along.
+- Two house rules replace the load lines, for every bot: restate the goal and the problem first on a big or unclear request, and check the real thing before saying work is done. The rule about loading `reflect` is removed; the skill itself still says to use it only when you ask.
+- The **Bug Fixer** template lists `diagnosing-bugs` instead of `poteto-mode`, in a list of its own beside `how`, `architect`, `blast-radius` and `create-verification-skill`.
+- Bots you already have keep their skills. If you changed the core or coding pack in Defaults, yours stays as it is.
+
 ### Three more skills
 
 - `grill-me` interviews you about a plan or design, one decision at a time, until nothing is left assumed. It asks one question at a time, each with a recommended answer. It challenges vague or conflicting terms, points out where what you say does not match the code, and at the end offers to write the decisions down, writing nothing to your project without your yes. It is adapted from Matt Pocock's `grilling` skill in [mattpocock/skills](https://github.com/mattpocock/skills), under the MIT License.
@@ -13,10 +20,10 @@ No new permissions.
 
 ### Debugging, handoff and writing skills
 
-- `diagnosing-bugs` works a hard bug or slowdown in order: a command that fails on it, a minimal repro, ranked causes, then the fix and a regression test. It is in the **Coding** pack.
+- `diagnosing-bugs` works a hard bug or slowdown in order: a command that fails on it, a minimal repro, ranked causes, then the fix and a regression test. The **Bug Fixer** template lists it.
 - `handoff` writes a conversation up as a document in your temporary folder, for a fresh agent or new chat to continue from. It does not send another bot a request. It is in the **Coordination** pack, and unlike the original a bot can load it itself.
 - `writing-for-agents` is a reference for writing skills, `AGENTS.md` and other files agents read. It is in the **Research and writing** pack.
-- All three are adapted from Matt Pocock's [mattpocock/skills](https://github.com/mattpocock/skills), under the MIT License. New bots from those packs list them, including Bug Fixer and Gardener, which use the Coding pack. Bots you already have are not changed: add them under the bot's **Setup**. If you changed a pack in Defaults, yours stays as it is.
+- All three are adapted from Matt Pocock's [mattpocock/skills](https://github.com/mattpocock/skills), under the MIT License. New bots from those packs or that template list them. Bots you already have are not changed: add them under the bot's **Setup**. If you changed a pack in Defaults, yours stays as it is.
 
 ## 0.19.2
 
