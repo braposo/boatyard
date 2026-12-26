@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.19.1
+
+No new permissions.
+
+### House rules
+
+- Two new rules for every bot: when you confirm or correct how a bot understood a request, that wording passes to the bot doing the work even if it has already started; and results start by saying anything removed or changed beyond what was asked.
+- Existing installs receive both rules automatically unless `settings.json` could not be read, and you can edit or clear either rule under **Bots**, **Defaults**.
+
 ## 0.19.0
 
 No new permissions. The Janitor's collector script now reads one more thing from Orca's database: the tool calls of Antigravity chats, to count skill loads ([what it reads](docs/privacy.md#files-read-and-written)).
