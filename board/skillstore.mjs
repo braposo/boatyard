@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto'
 import { buildCreate } from './offer.mjs'
 import { writeWhole } from './write.mjs'
 import { BUILTIN_TEMPLATES } from './templates.mjs'
-import { closure, copyInto, moveInto, RM, setListed } from '../bundled/add-skills.mjs'
+import { closure, copyInto, moveInto, RETIRED, RM, setListed } from '../bundled/add-skills.mjs'
 
 export const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 export const isName = (s) => typeof s === 'string' && NAME_RE.test(s) && !s.includes('..')
@@ -24,6 +24,7 @@ const BUNDLED_SKILLS = fileURLToPath(new URL('../bundled/skills', import.meta.ur
 // The folder some skills share. Its name is not a skill name, so it never shows as a skill switch.
 const SHARED = '_pstack'
 
+const unfound = (name) => (RETIRED.has(name) ? 'No longer shipped with Boatyard, left off' : 'Not found on this computer')
 const refuse = (code, message) => Object.assign(new Error(code), { code, userMessage: message })
 const is = async (p, kind) => {
   try {
@@ -212,7 +213,7 @@ export function createStore({ home = homedir(), examples = EXAMPLES, bundled = B
   /** A skill of a pack is always Boatyard's own copy. */
   const packRow = (library, name) => {
     const hit = library.find((l) => l.id === `bundled:${name}`)
-    return { name, id: hit?.id ?? null, description: hit?.description ?? '', label: hit ? 'Bundled with Boatyard' : 'Not found on this computer' }
+    return { name, id: hit?.id ?? null, description: hit?.description ?? '', label: hit ? 'Bundled with Boatyard' : unfound(name) }
   }
 
   async function readTemplates(library, all_ = {}) {
@@ -237,7 +238,7 @@ export function createStore({ home = homedir(), examples = EXAMPLES, bundled = B
           const hit = (t.source === 'example' && library.find((l) => l.id === `bundled:${n}`)) || library.find((l) => l.name === n)
           if (hit) ({ id, description, label } = hit)
         }
-        skills.push({ name: n, id, description, label: label || 'Not found on this computer' })
+        skills.push({ name: n, id, description, label: label || unfound(n) })
       }
       const { root, skillNames, ...pub } = t
       out.push({ ...pub, skills })

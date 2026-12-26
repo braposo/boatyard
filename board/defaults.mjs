@@ -11,8 +11,10 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { TYPES, effective, isRoute, parseModel, pick, projectNames, readSettings, renderRules, resolveRoute, unbacked } from '../bundled/pick.mjs'
+import { RETIRED } from '../bundled/add-skills.mjs'
 import { buildCreate, skillList } from './offer.mjs'
 import { resourceDirs } from './orcapath.mjs'
+import { prune } from './prune.mjs'
 import { writeWhole } from './write.mjs'
 
 export const BUNDLED = fileURLToPath(new URL('../bundled', import.meta.url))
@@ -36,7 +38,7 @@ Notes that every bot shares, one folder per project. Bots write these. Boatyard 
 ## Index
 `
 const COPIED = ['defaults.json', 'pick.mjs', 'add-skills.mjs', 'shipwright.md', 'coordinator.md', 'checkup.md', 'handoffs.md']
-export const PACK_LABELS = { core: 'Core, every bot', coding: 'Coding', design: 'Design', review: 'Review', research: 'Research and writing', coordination: 'Coordination' }
+export const PACK_LABELS = { core: 'Core, every bot', coding: 'Coding', design: 'Design', review: 'Review', research: 'Research and writing' }
 const NAME_RE = /^[A-Za-z0-9._:/-]{1,100}$/
 const refuse = (userMessage) => Object.assign(new Error('refused'), { code: 'refused', userMessage })
 const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i])
@@ -138,6 +140,11 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
     const names = await skillNames()
     if (!names.length) return
     await copyFiles(join(bundled, 'skills'), join(live, 'skills'))
+    // What an earlier version published and this one no longer ships is taken out again.
+    const record = join(live, 'published-skills.json')
+    const read = (file) => json(file).catch(() => ({}))
+    const published = await prune(join(bundled, 'skills'), join(live, 'skills'), await read(join(bundled, 'retired-files.json')), await read(record))
+    await put(record, JSON.stringify(published) + '\n')
     const needs = JSON.parse(await readFile(join(bundled, 'needs.json'), 'utf8'))
     await put(join(live, 'skills.json'), JSON.stringify({ names, needs }, null, 2) + '\n')
     const rows = []
@@ -351,7 +358,8 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
     } else if (key === 'pack') {
       if (!Object.hasOwn(d.packs, id)) throw refuse('That skill pack does not exist.')
       what = `the ${id} skill pack`
-      const v = back ? d.packs[id] : Array.isArray(value) ? [...new Set(value.map((x) => String(x)))] : null
+      // A saved pack may still name a skill that no longer ships: it is dropped, not refused.
+      const v = back ? d.packs[id] : Array.isArray(value) ? [...new Set(value.map((x) => String(x)))].filter((x) => known.includes(x) || !RETIRED.has(x)) : null
       if (!v || v.length > 30 || !v.every((x) => known.includes(x))) throw refuse('Choose skills from the list.')
       apply = (next) => inside(next, 'packs', id, v, sameList(v, d.packs[id]))
       text = v.join(', ') || '(empty)'

@@ -112,7 +112,7 @@ test('a skill list that changed after the card was approved adds nothing', async
   const home = temp()
   const defaults = createDefaults({ home, execPath: process.execPath, probe: async () => true })
   await defaults.publish()
-  const card: any = setupCard(TEMPLATES.find((t) => t.id === 'bug-fixer'), PACKS.huge, SHIPPED)
+  const card: any = setupCard({ ...TEMPLATES.find((t) => t.id === 'bug-fixer'), does: 'x'.repeat(200) }, PACKS.huge, SHIPPED)
   await defaults.keep(card.files)
   const list = card.files.find((f: any) => f.dir === 'lists')
   const dir = join(home, '.orca', 'bots', 'fixer')

@@ -3,8 +3,6 @@ name: unslop
 description: "Use on anything people will read, to cut AI-sounding writing."
 ---
 
-Before following this file, read [the runtime adapter](../_pstack/harness/runtime.md). Apply its mappings to host-specific tools, models and paths; retain the remaining workflow.
-
 # Unslop
 
 Edit text to remove AI patterns. Scan for the patterns below, then rewrite. Preserve meaning and match the intended tone.

@@ -19,7 +19,7 @@ test('the Coordinator card names its limits and its instructions, which are publ
   const home = temp()
   const d = await start(home)
   const t = json(join(EXAMPLES, 'coordinator', 'template.json'))
-  const card: any = setupCard(t, DEFAULTS.packs, ['recall', 'figure-it-out', 'show-me-your-work', ...DEFAULTS.packs.core])
+  const card: any = setupCard(t, DEFAULTS.packs, [...DEFAULTS.packs.core])
   assert.ok(card.ok && card.skillsOnCard)
   const does = card.argv[card.argv.indexOf('--does') + 1]
   for (const words of ['never does it', 'merge or deploy without your yes', 'live/coordinator.md']) assert.ok(does.includes(words), words)

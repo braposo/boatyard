@@ -252,7 +252,7 @@ test('handler bot: defaults to the only bot, otherwise must be chosen, and is re
 test('Bug Fixer, Verifier and Gardener ship with their bundled skills, the default rules and proof where they write code', async () => {
   const home = mkdtempSync(join(tmpdir(), 'boatyard-'))
   // A bot with a skill of the same name must not replace the bundled one.
-  skill(join(home, '.orca', 'bots', 'alpha', 'skills'), 'principle-prove-it-works')
+  skill(join(home, '.orca', 'bots', 'alpha', 'skills'), 'blast-radius')
   writeFileSync(join(home, '.orca', 'bots', 'alpha', 'bot.json'), JSON.stringify({ id: 'id-a' }))
   const store = createStore({ home, listBots: async () => [{ id: 'id-a', name: 'Alpha' }] })
   const all: any = await store.readAll()
