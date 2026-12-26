@@ -14,6 +14,12 @@ orca://plugins/braposo.boatyard?catalog=community
 
 <sub>The pictures use made-up data. They show Boatyard's screens, some cropped or framed with artwork. The Janitor's chat report and the status bar item are drawn to match what the code writes, because Orca draws those itself.</sub>
 
+## Demo
+
+See Boatyard's board, bot setup and decision workflow in a 1:31 walkthrough with captions.
+
+https://github.com/user-attachments/assets/10054d33-1fd5-4f38-b6ee-2ac2afaef6d2
+
 ## What you can do with it
 
 - **[See every bot's work on one board](#every-bots-work-on-one-board)**, with an alert when something needs you.
