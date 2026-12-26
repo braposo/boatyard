@@ -28,10 +28,14 @@ test('publishing writes the live files; nothing is stored until you change somet
   const chatsRule = 'Keep your Home Chat for questions, routing and status. Give each new piece of work its own short chat with one deliverable (send it to yourself with --chat new). Hand it a short summary of what it needs instead of carrying on in a long chat. Fixes to the same deliverable stay with it. Stay quiet when there is nothing to report.'
   const contextRule = "Context isn't a task. Do what was asked. If you're not sure something is part of it, leave it out and say so."
   const roleRule = 'Stick to your role. If part of a request belongs to another role, do your part and pass the rest back.'
+  const confirmedWordingRule = 'Confirmed wording travels with the work. When the owner confirms or corrects how a bot understood a request, pass that wording to the bot doing the work, even if it has already started.'
+  const removalsRule = 'Report removals first. Start a result by saying anything removed or changed beyond what was asked.'
   assert.ok(everyBot.includes(`\n- ${needsYouRule}\n`), 'needsYou rule in Every bot')
   assert.ok(everyBot.includes(`\n- ${chatsRule}\n`), 'chats rule in Every bot')
   assert.ok(everyBot.includes(`\n- ${contextRule}\n`), 'context rule in Every bot')
   assert.ok(everyBot.includes(`\n- ${roleRule}\n`), 'role rule in Every bot')
+  assert.ok(everyBot.includes(`\n- ${confirmedWordingRule}\n`), 'confirmedWording rule in Every bot')
+  assert.ok(everyBot.includes(`\n- ${removalsRule}\n`), 'removals rule in Every bot')
   assert.doesNotMatch(everyBot, /\*\*/)
   assert.match(readText(join(live, 'pick')), /ELECTRON_RUN_AS_NODE=1 exec '\/opt\/Orca app\/orca'/)
   assert.ok(!existsSync(d.paths.settingsFile))
@@ -41,6 +45,8 @@ test('publishing writes the live files; nothing is stored until you change somet
   assert.equal(view.rules.find((r: any) => r.id === 'chats')?.text, chatsRule)
   assert.equal(view.rules.find((r: any) => r.id === 'context')?.text, contextRule)
   assert.equal(view.rules.find((r: any) => r.id === 'role')?.text, roleRule)
+  assert.equal(view.rules.find((r: any) => r.id === 'confirmedWording')?.text, confirmedWordingRule)
+  assert.equal(view.rules.find((r: any) => r.id === 'removals')?.text, removalsRule)
   rmSync(home, { recursive: true, force: true })
 })
 
@@ -142,6 +148,40 @@ test('customised rules from an earlier version receive the new needsYou rule on 
   assert.ok(rules.includes('My custom ask rule.'))
   assert.ok(rules.includes('My custom small rule.'))
   assert.ok(rules.includes(`\n- ${expected}\n`))
+  rmSync(home, { recursive: true, force: true })
+  rmSync(shipped, { recursive: true, force: true })
+})
+
+test('customised rules from an earlier version receive confirmedWording and removals on update', async () => {
+  const home = temp()
+  const shipped = temp()
+  cpSync(BUNDLED, shipped, { recursive: true, filter: (p) => !/[\\/]bundled[\\/]skills($|[\\/])/.test(p) })
+  const oldShipped = JSON.parse(readText(join(shipped, 'defaults.json')))
+  oldShipped.rules = oldShipped.rules.filter((r: any) => r.id !== 'confirmedWording' && r.id !== 'removals')
+  writeFileSync(join(shipped, 'defaults.json'), JSON.stringify(oldShipped))
+
+  const before = createDefaults({ home, bundled: shipped })
+  await before.publish()
+  await (await before.plan({ key: 'rule', id: 'chats', value: 'My custom chat rule.' })).exec()
+
+  cpSync(join(BUNDLED, 'defaults.json'), join(shipped, 'defaults.json'))
+  const after = createDefaults({ home, bundled: shipped })
+  await after.publish()
+  const view: any = await after.view()
+  const rule = (id: string) => view.rules.find((r: any) => r.id === id)
+  const expectedConfirmed = 'Confirmed wording travels with the work. When the owner confirms or corrects how a bot understood a request, pass that wording to the bot doing the work, even if it has already started.'
+  const expectedRemovals = 'Report removals first. Start a result by saying anything removed or changed beyond what was asked.'
+  assert.equal(rule('chats').text, 'My custom chat rule.')
+  assert.equal(rule('chats').changed, true)
+  assert.equal(rule('confirmedWording').text, expectedConfirmed)
+  assert.equal(rule('confirmedWording').changed, false)
+  assert.equal(rule('removals').text, expectedRemovals)
+  assert.equal(rule('removals').changed, false)
+
+  const everyBot = readText(join(after.paths.live, 'rules.md')).split('## Every bot')[1].split('\n## ')[0]
+  assert.ok(everyBot.includes('My custom chat rule.'))
+  assert.ok(everyBot.includes(`\n- ${expectedConfirmed}\n`))
+  assert.ok(everyBot.includes(`\n- ${expectedRemovals}\n`))
   rmSync(home, { recursive: true, force: true })
   rmSync(shipped, { recursive: true, force: true })
 })

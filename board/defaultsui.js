@@ -11,7 +11,7 @@ const el = (tag, cls, text) => {
 }
 
 // ---- names people know ----
-const RULE_NAMES = { override: 'Rules come first', small: 'Small choices', restate: 'Restate the goal', done: 'Prove it works', unslop: 'Plain writing', reflect: 'Learning from a chat', ask: 'Ask first', needsYou: 'Ask in Needs you', proof: 'Prove coding work', workers: 'How many workers', review: 'Review before a release', media: 'Audio, video and PDF', chats: 'Short, quiet chats', context: "Context isn't a task", memory: 'Memory and project notes', sync: 'Memory sync', role: 'Stick to your role' }
+const RULE_NAMES = { override: 'Rules come first', small: 'Small choices', restate: 'Restate the goal', done: 'Prove it works', unslop: 'Plain writing', reflect: 'Learning from a chat', ask: 'Ask first', needsYou: 'Ask in Needs you', proof: 'Prove coding work', workers: 'How many workers', review: 'Review before a release', media: 'Audio, video and PDF', chats: 'Short, quiet chats', context: "Context isn't a task", memory: 'Memory and project notes', sync: 'Memory sync', role: 'Stick to your role', confirmedWording: 'Confirmed wording', removals: 'Report removals first' }
 const TYPE_LABELS = { small: 'Small work', normal: 'Normal work', complex: 'Complex work', hard: 'Hard decisions', review: 'Review' }
 const AGENTS = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', cursor: 'Cursor', grok: 'Grok' }
 // family -> [maker's name for it, the agent that is that maker's own]

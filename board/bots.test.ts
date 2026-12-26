@@ -366,11 +366,15 @@ test('the Defaults screen shows both new house rules for every bot', async () =>
   assert.ok(heads.includes('Ask in Needs you'), `got heads: ${heads.join(', ')}`)
   assert.ok(heads.includes("Context isn't a task"), `got heads: ${heads.join(', ')} (${root.textContent})`)
   assert.ok(heads.includes('Stick to your role'), `got heads: ${heads.join(', ')}`)
+  assert.ok(heads.includes('Confirmed wording'), `got heads: ${heads.join(', ')}`)
+  assert.ok(heads.includes('Report removals first'), `got heads: ${heads.join(', ')}`)
   const vals = root.all((n) => n.className === 'default-value').map((n) => n.textContent)
   const needsYouRule = 'Put important questions, blockers and approvals (merge, deploy, release, update, spend, send outside, add access) on a Needs you item, not only in chat. Reuse an open item where one fits; if closed, reopen (--status in-progress) first or add a new item. Never close an item while a question about that work is open.'
   assert.ok(vals.includes(needsYouRule))
   assert.ok(vals.includes("Context isn't a task. Do what was asked. If you're not sure something is part of it, leave it out and say so."))
   assert.ok(vals.includes('Stick to your role. If part of a request belongs to another role, do your part and pass the rest back.'))
+  assert.ok(vals.includes('Confirmed wording travels with the work. When the owner confirms or corrects how a bot understood a request, pass that wording to the bot doing the work, even if it has already started.'))
+  assert.ok(vals.includes('Report removals first. Start a result by saying anything removed or changed beyond what was asked.'))
   const chatsRule = 'Keep your Home Chat for questions, routing and status. Give each new piece of work its own short chat with one deliverable (send it to yourself with --chat new). Hand it a short summary of what it needs instead of carrying on in a long chat. Fixes to the same deliverable stay with it. Stay quiet when there is nothing to report.'
   assert.ok(vals.includes(chatsRule))
   root.find((n) => n.tag === 'button' && n.attrs['aria-label'] === 'Edit Short, quiet chats')!.fire('click')
