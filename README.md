@@ -147,7 +147,7 @@ For models, each type of work has its own order to try, and the model picker tak
 
 ## Will my limits last?
 
-Each provider has a card showing how much of its session and week is left and how long until each resets. Boatyard compares your recent pace with the reset time and warns you if you will run out first. Click a card for its history.
+Each provider has a card showing how much of its session and week is used and how long until each resets. Boatyard compares your recent pace with the reset time and warns you if you will run out first. Click a card for its history.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/usage-phone-dark.png">
