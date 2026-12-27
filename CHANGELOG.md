@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+No new permissions.
+
+### Model picker
+
+- When every usable provider is ahead of the clock, the picker now takes one with at least 20 points more of its week left than your first choice. With a smaller gap your order decides, as before. Reviews are unchanged.
+
 ## 0.20.3
 
 No new permissions.

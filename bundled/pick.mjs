@@ -199,8 +199,11 @@ export function standing(candidate, usage, eff, now) {
   if (!long) return { known: true, saved: false, waitMs: 0, note: `session ${Math.round(windows[0].used)}% used` }
   // Saved for later: used more than `aheadPoints` ahead of the share of the window already gone.
   const saved = lead(long) > eff.aheadPoints
-  return { known: true, saved, waitMs: 0, note: `${long.group === 'fable' ? 'Fable ' : ''}${long.kind} ${Math.round(long.used)}% used${long.resetsAt === null ? '' : `, resets in ${inHours(long.resetsAt - now)}`}` }
+  return { known: true, saved, waitMs: 0, weekLeft: long.kind === 'weekly' ? 100 - long.used : null, note: `${long.group === 'fable' ? 'Fable ' : ''}${long.kind} ${Math.round(long.used)}% used${long.resetsAt === null ? '' : `, resets in ${inHours(long.resetsAt - now)}`}` }
 }
+
+/** When every usable choice is ahead of the clock, this much more of a week left beats the order. */
+export const WEEK_LEFT_GAP = 20
 
 /** Only some Claude plans include Fable; on the others each request bills usage credits. So it is
  *  picked only while Orca reports a Fable window for this account. */
@@ -264,7 +267,18 @@ export function pick({ type, models, usage, eff, now, author = null, current = n
   }
   // Ready first, then saved for later, then a short wait; the route order decides within each.
   const tier = (c) => (c.s.waitMs > limitMs ? 3 : c.s.waitMs > 0 ? 2 : c.s.saved ? 1 : 0)
-  const best = [...pool].sort((a, b) => tier(a) - tier(b) || a.order - b.order)[0]
+  const ordered = [...pool].sort((a, b) => tier(a) - tier(b) || a.order - b.order)
+  let best = ordered[0]
+  // Nothing is ready and everything is ahead: the order alone would ignore how much each has left.
+  let roomier = false
+  if (type !== 'review' && best && tier(best) === 1 && best.s.weekLeft != null) {
+    const ahead = ordered.filter((c) => tier(c) === 1 && c.s.weekLeft != null)
+    const most = Math.max(...ahead.map((c) => c.s.weekLeft))
+    if (most - best.s.weekLeft >= WEEK_LEFT_GAP) {
+      best = ahead.find((c) => most - c.s.weekLeft < WEEK_LEFT_GAP)
+      roomier = true
+    }
+  }
 
   const skipped = []
   for (const agent of [...new Set(rated.map((c) => c.agent))]) {
@@ -288,7 +302,7 @@ export function pick({ type, models, usage, eff, now, author = null, current = n
   }
   const notes = [
     best.outside ? 'not in your model order, so its own default, untested' : `first fit for ${TYPE_NAMES[type]}`,
-    `${best.agent} ${best.s.note}${best.s.saved ? ', ahead of the clock but nothing better is usable' : ''}`,
+    `${best.agent} ${best.s.note}${roomier ? ', ahead of the clock like the rest but with more of its week left' : best.s.saved ? ', ahead of the clock but nothing better is usable' : ''}`,
     best.untested ? 'untested provider' : '',
     label,
     best.s.waitMs > 0 ? `wait ${inHours(best.s.waitMs)} first` : '',

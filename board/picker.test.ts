@@ -196,3 +196,36 @@ test('no email, id or organisation name from the account list reaches any output
   }
   rmSync(dir, { recursive: true, force: true })
 })
+
+test('with every provider ahead of the clock, much more of the week left beats the order', () => {
+  const models = readModels([CLAUDE, CODEX])
+  // Both are over ten points ahead: claude 60% of the way through its week, codex 4% through.
+  const both = (claude: number, codex: number) => usageOf({ claude: limits('claude', { weekly: weekly(claude, 3 * DAY - 5 * H) }), codex: limits('codex', { weekly: weekly(codex, 7 * DAY - 7 * H) }) })
+
+  const wide: any = ask('complex', { models, usage: both(74, 17) })
+  assert.equal(short(wide), 'codex:gpt-6.2-sol@high')
+  assert.match(wide.reason, /more of its week left/)
+  assert.match(wide.reason, /skipped claude: weekly 74% used.*saved for later/)
+
+  // 19 points apart keeps the order, 20 does not.
+  assert.equal((ask('complex', { models, usage: both(74, 55) }) as any).agent, 'claude')
+  assert.equal((ask('complex', { models, usage: both(74, 54) }) as any).agent, 'codex')
+  // The order still wins when it is the one with more left.
+  assert.equal((ask('normal', { models, usage: both(74, 17) }) as any).agent, 'codex')
+
+  // One provider at its limit is not a choice, however the other stands.
+  assert.equal((ask('complex', { models, usage: both(74, 100) }) as any).agent, 'claude')
+  // One provider on track: it is ready, and no comparison is made.
+  assert.equal((ask('complex', { models, usage: both(65, 5) }) as any).agent, 'claude')
+})
+
+test('the week-left rule leaves reviews in their order', () => {
+  const models = readModels([CLAUDE, CODEX, AG])
+  const usage = usageOf({
+    codex: limits('codex', { weekly: weekly(80, 6 * DAY) }),
+    claude: limits('claude', { weekly: weekly(20, 7 * DAY - 7 * H) }),
+    antigravity: limits('antigravity', { weekly: weekly(100, DAY) })
+  })
+  assert.equal((ask('review', { models, usage }) as any).agent, 'codex')
+  assert.equal((ask('complex', { models, usage }) as any).agent, 'claude')
+})
