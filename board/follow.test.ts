@@ -67,6 +67,6 @@ test('no usage data or a failed listing changes nothing', () => {
   assert.equal(ask({ usage: {}, model: null }).change, false)
   assert.match(ask({ models: {} }).note, /no models/)
   assert.match(ask({ models: readModels([row('codex', ['gpt-6.2-sol'])]), usage: usage(30, 10) }).note, /did not list the models of claude/)
-  assert.match(ask({ usage: usage(100, 100) }).note, /nothing to offer/)
+  assert.match(ask({ usage: usage(100, 100) }).note, /no model is available/)
   assert.equal(ask({ agent: null }).change, false)
 })

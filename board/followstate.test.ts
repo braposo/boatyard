@@ -205,9 +205,9 @@ test('in the plugin: a click turns it on, a change by hand or Private turns it o
     return { plan, done: await ask('action.apply', { token: plan.token }) }
   }
   const on = await apply({ kind: 'follow.on', bot: 'Alpha', type: 'complex' })
-  assert.match(on.plan.summary.join('\n'), /A change of provider moves only the Home Chat and new chats/)
+  assert.match(on.plan.summary.join('\n'), /A new provider reaches only the Home Chat and new chats/)
   assert.match(on.plan.summary.join('\n'), /Now: change to codex/)
-  assert.match(on.done.message, /Following the picker\. Changed to codex/)
+  assert.match(on.done.message, /Switch model by usage is on\. Changed to codex/)
   const view = await ask('bot.follow', { bot: 'Alpha' })
   assert.deepEqual([view.on, view.before, view.beforeModels], [true, 'claude', [{ id: 'claude-sonnet-5-6', efforts: ['medium'] }]])
 

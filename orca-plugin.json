@@ -42,7 +42,7 @@
       "caption": "The Janitor’s short daily report"
     }
   ],
-  "description": "A control center for building products in Orca. Set up your team of bots, their rules and models, track work and decisions, and watch workers, limits and proof. Runs locally; changes wait for your confirmation, except model changes for bots you set to follow the picker.",
+  "description": "A control center for building products in Orca. Set up your team of bots, their rules and models, track work and decisions, and watch workers, limits and proof. Runs locally; changes wait for your confirmation, except model changes for bots with Switch model by usage on.",
   "engines": {
     "orca": ">=1.4.291"
   },

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+No new permissions.
+
+### Switch model by usage
+
+- **Follow the picker** is now called **Switch model by usage**. Bots that have it on keep it.
+- Its page, confirm boxes and messages now say in plain words when it changes a model, which chats move and how to undo it.
+
 ## 0.21.1
 
 No new permissions.

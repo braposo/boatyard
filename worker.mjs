@@ -2,9 +2,9 @@
 // an item or a bot's chat, keep a supervised worker open, and (each only after an explicit confirm) stop a worker, close a
 // finished terminal, copy or move a skill inside a bot's skills folders, save a template, or change a bot's
 // default agent, model or effort, or switch off something from your own setup (and undo it). For a bot you turned
-// "Follow the picker" on for, and no other, it also changes that default by itself. The only things stored are
+// "Switch model by usage" on for, and no other, it also changes that default by itself. The only things stored are
 // the bot you chose to handle create requests, usage history, the last version whose update check ran, and what the
-// outside check remembers (kept, already alerted, changes made) and which bots follow the picker.
+// outside check remembers (kept, already alerted, changes made) and which bots have Switch model by usage on.
 // Nothing is logged or polled. Reads come from an open panel or editor, or from Orca's own events
 // (agent status, workspace created or removed), at most once every 5 seconds, to keep the status bar
 // count and the "needs you" alerts current. Alerts and the Workers preview stay on this computer.
@@ -649,7 +649,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       summary.push(switched
         ? 'It applies to the Home Chat, new chats and automations. Other open chats of this bot keep their provider and model.'
         : 'It applies to future chats and automations. Open chats of this bot on this provider move to it on their next turn, also ones where you chose a model.')
-      if (await follower.has(bot.id)) summary.push('Following the picker is turned off for this bot.')
+      if (await follower.has(bot.id)) summary.push('Switch model by usage is turned off for this bot.')
       // A change by hand turns following off, before Orca is asked, so no check can undo it.
       return {
         summary,
@@ -661,7 +661,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       }
     }
 
-    // ---- Follow the picker: off for every bot until you turn it on for one. ----
+    // ---- Switch model by usage: off for every bot until you turn it on for one. ----
     orca.panels.handle('bot.follow', async (input) => {
       try {
         const bot = await namedBot(input)
@@ -675,7 +675,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     })
     async function planFollow(input) {
       if (input.kind === 'follow.offAll') {
-        return { summary: ['Stop following the picker for every bot.', 'Each bot keeps the default it has now.'], exec: async () => (await follower.off(), 'Off for every bot.') }
+        return { summary: ['Turn off Switch model by usage for every bot.', 'Each bot keeps the model it has now.'], exec: async () => (await follower.off(), 'Off for every bot.') }
       }
       const bot = await namedBot(input)
       if (input.kind === 'follow.on') {
@@ -683,24 +683,24 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
         const { preview, exec } = await follower.planOn(bot.name, input.type)
         return {
           summary: [
-            `Follow the picker for ${bot.name}, as ${TYPE_NAMES[input.type]}.`,
-            'Boatyard then changes this bot’s default agent, model and effort without asking again, and says why here.',
-            `It changes provider only when the current one is at its limit or signed out, or another has at least ${SWITCH_GAP} points more of its week left. Then it holds for 6 hours unless a limit is hit.`,
-            'A new model from the same provider reaches every open chat of this bot on it, also ones where you chose a model. A change of provider moves only the Home Chat and new chats.',
-            preview.change ? `Now: change to ${preview.agent}, ${preview.model}, because ${preview.why}.` : `Now: nothing changes, because ${preview.note}.`,
-            'A model you set in Orca’s own settings for the same provider cannot be seen, and a later change overwrites it.'
+            `Switch model by usage: ${bot.name}, ${TYPE_NAMES[input.type]}.`,
+            `Boatyard changes this bot’s model and effort without asking, using your list for ${TYPE_NAMES[input.type]} under Defaults. It overwrites a model you set for the same provider in Orca’s settings.`,
+            `It changes provider only at a limit, on sign-out, or when another has ${SWITCH_GAP} points more of its week left. Then it waits 6 hours, unless a limit or sign-out comes first.`,
+            'A new model reaches every open chat on that provider, also ones where you chose a model. A new provider reaches only the Home Chat and new chats.',
+            preview.change ? `Now: change to ${preview.agent}, ${preview.model}, because ${preview.why}.` : `Now: no change, because ${preview.note}.`,
+            'To undo, turn it off and put the old provider and model back. Note the bot’s effort first, because Boatyard cannot read it.'
           ],
           exec
         }
       }
       // Off. `restore` is the model to put back with the agent the bot had before, or nothing.
       const view = await follower.view(bot.name)
-      if (!view.on) throw Object.assign(new Error('refused'), { code: 'refused', userMessage: 'This bot is not following the picker.' })
+      if (!view.on) throw Object.assign(new Error('refused'), { code: 'refused', userMessage: 'Switch model by usage is already off for this bot.' })
       // Orca does not report a saved effort, so the owner names it, as with the model.
       if (typeof input.restore === 'string' && input.restore) return planDefault({ bot: bot.name, agent: view.before, model: input.restore, effort: typeof input.effort === 'string' ? input.effort : '' })
       return {
-        summary: [`Stop following the picker for ${bot.name}.`, 'The default stays as it is now.'],
-        exec: async () => (await follower.off(bot.id), 'Off. The default stays as it is now.')
+        summary: [`Turn off Switch model by usage for ${bot.name}.`, 'The bot keeps its current model.'],
+        exec: async () => (await follower.off(bot.id), 'Off. The bot keeps its current model.')
       }
     }
 

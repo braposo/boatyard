@@ -1,4 +1,4 @@
-# Follow the picker
+# Switch model by usage
 
 One switch per bot that lets Boatyard change the bot's default model by itself.
 

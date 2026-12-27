@@ -1,4 +1,4 @@
-// "Follow the picker": whether an opted-in bot's default should change now. Decisions only, no Orca
+// "Switch model by usage": whether an opted-in bot's default should change now. Decisions only, no Orca
 // calls. Anything that cannot be known keeps the bot as it is.
 import { TYPE_NAMES, avoided, parseModel, pick, resolveRoute, standing } from '../bundled/pick.mjs'
 
@@ -38,7 +38,7 @@ const keep = (note) => ({ change: false, note })
  * -> { change: false, note } | { change: true, agent, model, effort, why }
  */
 export function decide({ type, agent, model = null, switchedAt = null, models, usage, eff, now }) {
-  if (!FOLLOW_TYPES.includes(type)) return keep('its type of work is not one the picker knows')
+  if (!FOLLOW_TYPES.includes(type)) return keep('its type of work is not recognised')
   if (!agent) return keep('Orca does not report its agent')
   if (!Object.keys(models).length) return keep('Orca listed no models')
   const signedOut = usage[agent]?.signedOut === true
@@ -46,8 +46,8 @@ export function decide({ type, agent, model = null, switchedAt = null, models, u
   if (!signedOut && !models[agent]) return keep(`Orca did not list the models of ${agent}`)
 
   const best = pick({ type, models, usage, eff, now })
-  if (!best.ok) return keep('the picker has nothing to offer')
-  if (best.waitUntil) return keep('the picker’s choice is at its limit')
+  if (!best.ok) return keep('no model is available for this type of work')
+  if (best.waitUntil) return keep('the model it would switch to is at its limit')
   const theirs = standing({ agent: best.agent, model: best.model, ...parseModel(best.model) }, usage, eff, now)
   if (!theirs.known) return keep(`there is no current usage data for ${best.agent}`)
 
@@ -73,10 +73,10 @@ export function decide({ type, agent, model = null, switchedAt = null, models, u
   }
 
   // The same provider. A newer or different model alone is never a reason.
-  if (!model) return change(`it is the picker’s choice for ${TYPE_NAMES[type]}`)
-  if (best.model === model) return keep('the picker still chooses its model')
-  if (!models[agent].some((m) => m.id === model)) return change(`${model} is no longer listed`)
+  if (!model) return change(`your Defaults list puts it first for ${TYPE_NAMES[type]}`)
+  if (best.model === model) return keep('its model is still the one for this work')
+  if (!models[agent].some((m) => m.id === model)) return change(`Orca no longer lists ${model}`)
   if (avoided(running, eff.avoid)) return change(`you set ${model} never to be used`)
   if (atLimit) return change(`${model} is ${mine.note}`)
-  return keep(`it stays on ${model}: a different model of the same provider is no reason to change`)
+  return keep(`it stays on ${model}, because a different model alone is not a reason to change`)
 }

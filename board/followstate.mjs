@@ -1,4 +1,4 @@
-// Which bots follow the picker, and the changes made for them: <home>/.orca/boatyard/follow.json.
+// Which bots have "Switch model by usage" on, and the changes made for them: <home>/.orca/boatyard/follow.json.
 // The only file that makes Boatyard change a bot without a click, so anything unreadable, here or in
 // settings.json, changes no bot.
 import { readFile, readdir, mkdir } from 'node:fs/promises'
@@ -125,8 +125,8 @@ export function createFollower({ own, home, run, now = () => Date.now(), notify 
     if (bot.agent !== entry.agent) {
       entry.stopped = { at: now(), agent: bot.agent }
       await save(state)
-      notify({ title: 'Boatyard stopped following the picker', body: `${bot.name} was changed to ${bot.agent} outside Boatyard, so it is left alone.` })
-      return 'Stopped: its agent was changed outside Boatyard.'
+      notify({ title: 'Switch model by usage stopped', body: `${bot.name} was changed to ${bot.agent} outside Boatyard, so it is left alone.` })
+      return 'Stopped: its provider was changed outside Boatyard.'
     }
     const d = decideFor(entry, bot, lists, eff)
     if (!d.change) {
@@ -154,7 +154,7 @@ export function createFollower({ own, home, run, now = () => Date.now(), notify 
     delete entry.pending
     applied(entry, change)
     await save(state)
-    if (switched) notify({ title: `${bot.name} now uses ${d.agent}`, body: `Following the picker: ${d.why}.` })
+    if (switched) notify({ title: `${bot.name} now uses ${d.agent}`, body: `Switch model by usage: ${d.why}.` })
     return `Changed to ${d.agent}, ${d.model}, because ${d.why}.`
   }
   function applied(entry, change) {
@@ -211,8 +211,8 @@ export function createFollower({ own, home, run, now = () => Date.now(), notify 
       const listed = await listBots()
       const bot = listed.find((b) => b.name === name)
       const { eff, hidden } = await rules(listed)
-      if (!bot || bot.name.startsWith('-') || hidden.has(bot.id) || roleType(bot.name) === null) throw refuse('This bot cannot follow the picker.')
-      if (!bot.agent) throw refuse('Orca does not report this bot’s agent, so it cannot follow the picker.')
+      if (!bot || bot.name.startsWith('-') || hidden.has(bot.id) || roleType(bot.name) === null) throw refuse('Switch model by usage is not available for this bot.')
+      if (!bot.agent) throw refuse('Orca does not report this bot’s provider, so Switch model by usage cannot be turned on.')
       const state = await load()
       if (!state) throw refuse(UNREADABLE.state)
       const old = state.bots[bot.id]
@@ -233,7 +233,7 @@ export function createFollower({ own, home, run, now = () => Date.now(), notify 
             next.bots[bot.id] = start()
             await save(next)
             const said = await follow(bot.id, await pickerLists())
-            return `Following the picker. ${said ?? ''}`.trim()
+            return `Switch model by usage is on. ${said ?? ''}`.trim()
           })
       }
     },

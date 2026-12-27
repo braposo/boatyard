@@ -16,6 +16,6 @@ Do Launch and Doctor from [the skill](../SKILL.md) first. Each file says how to 
 | Defaults | [defaults.md](defaults.md) | No, unless you press Confirm |
 | Shipwright and card contents | [shipwright.md](shipwright.md) | No. Cards are never sent. |
 | Model picker | [model-picker.md](model-picker.md) | No |
-| Follow the picker | [follow-picker.md](follow-picker.md) | Yes after Confirm, then by itself. Throwaway bots only. |
+| Switch model by usage | [follow-picker.md](follow-picker.md) | Yes after Confirm, then by itself. Throwaway bots only. |
 | Usage history | [usage-history.md](usage-history.md) | No beyond the Board read |
 | Live refresh | [live-refresh.md](live-refresh.md) | No |
