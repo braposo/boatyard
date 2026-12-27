@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.21.1
 
 No new permissions.
 
@@ -9,6 +9,10 @@ No new permissions.
 - Turning it off can put back the effort the bot had, which you choose beside the model.
 - Turning it on no longer clears a saved effort when the provider stays the same and the picker names no effort.
 - The confirm boxes now say which open chats move: all of them on the same provider, also ones where you chose a model, and only the Home Chat when the provider changes.
+
+### Usage
+
+- The usage cards show how much of each limit is used, not how much is left. A used-up limit reads 100% with a full red bar.
 
 ## 0.21.0
 
