@@ -13,6 +13,14 @@ const temp = () => mkdtempSync(join(tmpdir(), 'bj-'))
 const read = (p: string) => readFileSync(p, 'utf8').replaceAll('\r\n', '\n')
 const DEFAULTS = JSON.parse(read(join(BUNDLED, 'defaults.json')))
 const SHIPPED = readdirSync(join(BUNDLED, 'skills')).filter((n) => !n.startsWith('_'))
+const inOrder = (part: string, markers: string[]) => {
+  let at = -1
+  for (const m of markers) {
+    const next = part.indexOf(m, at + 1)
+    assert.ok(next > at, `missing or out of order: ${m}`)
+    at = next
+  }
+}
 const start = async (home: string, works = true) => {
   const d = createDefaults({ home, execPath: process.execPath, probe: async () => works })
   await d.publish()
@@ -36,6 +44,21 @@ test('the Janitor’s instructions and scripts are published, and the published 
   const live = d.paths.live
   const text = read(join(live, 'janitor.md'))
   assert.ok(text.startsWith(read(join(BUNDLED, 'janitor.md'))))
+  const [, daily] = text.split('## The daily run\n')
+  assert.match(daily.split('\n## ')[0], /Tidy project notes.*once/)
+  const tidy = text.split('## Project notes\n')[1].split('\n## ')[0]
+  inOrder(tidy, [
+    "only if they gave it for this morning tidy",
+    "says to change nothing without the owner's yes is satisfied for this step alone",
+    'Leave every bot',
+    'at or below both 30 lines and 4,096 bytes alone',
+    'A project over either limit qualifies',
+    'you cannot tell whether an entry is a decision or is still in force',
+    'Before any edit, append a copy',
+    'Re-read the index just before editing',
+    'targeted edits to exact lines',
+    'skip that edit'
+  ])
   for (const name of ['janitor-collect', 'janitor-digest']) {
     assert.ok(text.includes(`~/.orca/boatyard/live/${name} --since <start> --self "<your bot name>"`), name)
     const script = /\$\(dirname "\$0"\)\/([^"]+)"/.exec(read(join(live, name)))![1]
@@ -129,14 +152,6 @@ test('the cleanup result is attached to its item, since it can be longer than a 
 
 test('the daily report is a short message in the chat, with the full record on a closed item', () => {
   const text = read(join(BUNDLED, 'janitor.md'))
-  const inOrder = (part: string, markers: string[]) => {
-    let at = -1
-    for (const m of markers) {
-      const next = part.indexOf(m, at + 1)
-      assert.ok(next > at, `missing or out of order: ${m}`)
-      at = next
-    }
-  }
   const short = text.slice(text.indexOf('## The short report'), text.indexOf('## The full record'))
   inOrder(short, ['**Verdict:**', '**Health:**', '**Decisions:**', '**Bots:**', 'the columns Bot, Done, Waiting on you, Tokens', '[Full record](item:N)'])
   const record = text.slice(text.indexOf('## The full record'), text.indexOf('## Summaries'))

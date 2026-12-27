@@ -63,6 +63,7 @@ test('every bot gets the memory rule, short enough to edit', async () => {
   const d = await start(home)
   const rule = DEFAULTS.rules.find((r: any) => r.id === 'memory')
   assert.ok(rule.text.length <= 300 && !rule.coding && !rule.skill)
+  assert.match(rule.text, /only if it would help on a different task.*Update a line on that subject first.*Task history stays on the item/)
   assert.ok(read(join(d.paths.live, 'rules.md')).split('## Every bot')[1].split('\n## ')[0].includes(`- ${rule.text}\n`))
   rmSync(home, { recursive: true, force: true })
 })
@@ -75,6 +76,9 @@ test('the sync rule is short, names a published skill, and new bots get the skil
   const path = /~\/\.orca\/boatyard\/(live\/\S+SKILL\.md)/.exec(rule.text)![1]
   const skill = read(join(d.paths.root, path))
   for (const words of ['at most 30 lines and 4 KB', 'orca bot memory forget --fact', 'archive.md', 'before changing or dropping a decision']) assert.ok(skill.includes(words), words)
+  assert.match(skill, /A close-time sync is personal only/)
+  assert.match(skill, /A personal sync skips every project step/)
+  assert.match(skill, /expressly authorized manual project work/)
   assert.ok(read(join(d.paths.live, 'coordinator.md')).includes(path))
   assert.ok(DEFAULTS.packs.core.includes('sync-memory'))
   rmSync(home, { recursive: true, force: true })

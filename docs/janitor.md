@@ -1,6 +1,6 @@
 # Janitor
 
-A bot that reviews how your bots are doing. Each daily run posts a short report in the Janitor's chat (health, the decisions waiting for you and a table of bots), keeps the full record on a closed item that the report links to, and puts up to three suggested changes in Needs you. You can also ask it for a live report. It changes nothing without your yes.
+A bot that reviews how your bots are doing. Each daily run posts a short report in the Janitor's chat (health, the decisions waiting for you and a table of bots), keeps the full record on a closed item that the report links to, and puts up to three suggested changes in Needs you. You can also ask it for a live report. With your standing approval, the daily run also tidies shared project indexes over 30 lines or 4,096 bytes.
 
 Its ultimate aim is the best system: quality work, fast and cheap, with quality that keeps improving. On every daily run it asks itself how your bots can work faster, use fewer tokens, and do both while doing better work. You only hear what is worth acting on, as one of the suggested changes, which says any trade-off plainly. The full record notes the three answers in a collapsed section.
 
@@ -9,10 +9,16 @@ Speed comes from turn times. Tokens are measured for Claude only. Nothing measur
 Its instructions are `bundled/janitor.md`, published with this computer's commands to `~/.orca/boatyard/live/janitor.md`. To create it, ask a bot to run this and accept the card:
 
 ```sh
-orca bot create --offer --name Janitor --purpose 'Aims to make my bots the best system: quality work, fast and cheap. Reviews how they are doing and suggests changes' --agent claude --model claude-sonnet-5-6 --effort medium --watches 'Bot items, runs, usage and the messages I type to active items' --does 'Before any work, reads ~/.orca/boatyard/live/janitor.md and follows it. Never: change anything without my yes. Reads ~/.orca/boatyard/live/rules.md before starting any work, and follows it. Add these skills once, before other work (core): ~/.orca/boatyard/live/add-skills unslop sync-memory' --reports 'One daily report and at most three action items a day'
+orca bot create --offer --name Janitor --purpose 'Aims to make my bots the best system: quality work, fast and cheap. Reviews how they are doing and suggests changes' --agent claude --model claude-sonnet-5-6 --effort medium --watches 'Bot items, runs, usage and the messages I type to active items' --does 'Before any work, reads ~/.orca/boatyard/live/janitor.md and follows it. My standing yes can cover only the morning project notes tidy in that guide. Ask before any other change. Reads ~/.orca/boatyard/live/rules.md before starting any work, and follows it. Add these skills once, before other work (core): ~/.orca/boatyard/live/add-skills unslop sync-memory' --reports 'One daily report and at most three action items a day'
 ```
 
 It is also preselected in the Software factory setup, so Shipwright offers it with that team. Nothing schedules the daily run yet, so ask the bot for it. It keeps a ledger of patterns in `~/.orca/boatyard/janitor/`, run through `live/janitor-ledger`: the script dates and counts them, holds the limits on suggestions, and refuses text that names a private bot, looks like a secret or copies six words in a row from your messages. It also keeps internal daily, weekly, monthly, quarterly and yearly summaries there, at most 4 KB each, run through `live/janitor-memory`: the script sets the period to cover after missed runs, says which summaries are due, and applies the same checks (plus the 20,000-character item description limit on reports) to every summary and report. They are never shown to you.
+
+## Updating an existing installation
+
+Boatyard republishes the guide, house rules and shared skill on startup. An existing Janitor that already reads the guide and needs your yes for changes can use your standing approval for the tidy. Make sure its morning instruction points to `live/janitor.md` and tells it where to find your approval. If you added a read-only instruction that forbids the tidy, narrow it to allow the approved morning step. Keep the daily schedule you already use.
+
+Your edited or disabled house rules survive an update. In Bots, Defaults, check your memory and sync rules and any own rules for older close-time directions. Restore the new defaults or carry the new wording into your custom rules. Copied skills in a bot's own folder keep their old text. The close rule points to the current shared skill and governs close-time sync. If a bot uses an older installed copy for manual syncs, refresh that copy with the current skill while preserving any local changes.
 
 ## Collector script
 

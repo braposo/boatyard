@@ -2,7 +2,9 @@ import { DatabaseSync } from 'node:sqlite'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { assert, test } from 'orca/testing'
+import { createDefaults } from './defaults.mjs'
 import { janitorMemory } from './janitormemory.mjs'
 import { REPORT_MAX_CHARS, due, endOf, parentOf, partsOf, runPeriod, stamp, weekOf } from './summaries.mjs'
 
@@ -77,18 +79,27 @@ function computer() {
   db('bot-items.sqlite', `insert into items values ('u1',1,null,'b-j','needs_you',null,0,'Daily report, x'); insert into item_events(item_uid,kind,actor,data,created_at) values ('u1','commented','{"kind":"owner"}','{"text":"why is the weekly total so much higher now"}',0)`)
   const run = async () => JSON.stringify({ ok: true, result: { bots: [{ id: 'b-j', name: 'Janitor' }, { id: 'b-q', name: 'Quill' }] } })
   const go = (now: number, ...argv: string[]) => janitorMemory([...argv, '--self', 'Janitor'], { now, run, home, dataDir }) as any
+  const publishedStart = async (now: number) => {
+    const defaults = createDefaults({ home, execPath: process.execPath, probe: async () => true })
+    const live = await defaults.publish()
+    const script = pathToFileURL(join(live, 'janitor', 'board', 'janitormemory.mjs')).href
+    const published = await import(script)
+    return published.janitorMemory(['start', '--self', 'Janitor'], { now, run, home, dataDir })
+  }
   const text = (t: string) => {
     const f = join(home, 'text.md')
     writeFileSync(f, t)
     return f
   }
   const save = (day: string, body: string) => go(at(day), 'save', '--level', 'daily', '--until', stamp(at(day)), '--file', text(body))
-  return { dir, go, text, save, clean: () => rmSync(home, { recursive: true, force: true }) }
+  return { dir, go, publishedStart, text, save, clean: () => rmSync(home, { recursive: true, force: true }) }
 }
 
 test('saving: size and content checks, weekly after its week, and loading only the latest of each', async () => {
   const c = computer()
   try {
+    const first = await c.publishedStart(at('2027-01-04'))
+    assert.deepEqual([first.period.since, first.summaries], ['2027-01-03T07:00', []])
     for (const [body, why] of [['x '.repeat(2100), /Too long/], ['Quill was busy', /private bot/], ['api key: abc123xyz789', /secret/], ['Asked why is the weekly total so much higher', /copies/]] as const) {
       await assert.rejects(c.save('2027-01-04', body), why)
     }
@@ -104,7 +115,7 @@ test('saving: size and content checks, weekly after its week, and loading only t
     assert.match(readFileSync(join(c.dir, 'daily', '2027-01-06.md'), 'utf8'), /^Period: 2027-01-04T07:00 to 2027-01-06T07:00\n\nThird day\n$/)
     const weekly = () => c.go(at('2027-01-11'), 'save', '--level', 'weekly', '--period', '2027-W01', '--file', c.text('The week'))
     await assert.rejects(c.go(at('2027-01-10'), 'save', '--level', 'weekly', '--period', '2027-W01', '--file', c.text('Early')), /not due/)
-    const start = await c.go(at('2027-01-11'), 'start')
+    const start = await c.publishedStart(at('2027-01-11'))
     assert.deepEqual([start.period.since, start.due[0].period], ['2027-01-06T07:00', '2027-W01'])
     assert.deepEqual((await c.go(at('2027-01-11'), 'sources', '--period', '2027-W01')).sources.map((s: any) => s.name), ['2027-01-04', '2027-01-06'])
     await weekly()

@@ -50,7 +50,7 @@ export function janitorCard(packs, shipped) {
     name: 'Janitor',
     purpose: 'Aims to make my bots the best system: quality work, fast and cheap. Reviews how they are doing and suggests changes',
     watches: 'Bot items, runs, usage and the messages I type to active items',
-    does: 'Before any work, reads ~/.orca/boatyard/live/janitor.md and follows it. Never: change anything without my yes',
+    does: 'Before any work, reads ~/.orca/boatyard/live/janitor.md and follows it. My standing yes can cover only the morning project notes tidy in that guide. Ask before any other change',
     reports: 'One daily report and at most three action items a day'
   }
   const skills = (packs.core ?? []).filter((n) => shipped.includes(n))

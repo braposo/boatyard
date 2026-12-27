@@ -60,14 +60,22 @@ test('a changed default survives a plugin update, and an unchanged one takes the
   const home = temp()
   const shipped = temp()
   cpSync(BUNDLED, shipped, { recursive: true, filter: (p) => !/[\\/]bundled[\\/]skills($|[\\/])/.test(p) })
+  const defaultsPath = join(shipped, 'defaults.json')
+  const updated = readText(defaultsPath)
+  const old = JSON.parse(updated)
+  old.rules.find((r: any) => r.id === 'sync').text = 'Tidy the project index when it is over the limit.'
+  writeFileSync(defaultsPath, JSON.stringify(old))
   const before = createDefaults({ home, bundled: shipped })
   await before.publish()
+  assert.match(readText(join(before.paths.live, 'rules.md')), /Tidy the project index when it is over the limit/)
   await (await before.plan({ key: 'rule', id: 'chats', value: 'My own chat rule.' })).exec()
+  await (await before.plan({ key: 'rule', id: 'memory', value: 'My own memory rule.' })).exec()
   await (await before.plan({ key: 'route', id: 'small', value: ['claude:haiku'] })).exec()
-  assert.deepEqual(JSON.parse(readText(before.paths.settingsFile)), { rules: { chats: 'My own chat rule.' }, routes: { small: ['claude:haiku'] } })
+  const settings = readText(before.paths.settingsFile)
+  assert.deepEqual(JSON.parse(settings), { rules: { chats: 'My own chat rule.', memory: 'My own memory rule.' }, routes: { small: ['claude:haiku'] } })
 
   // The update: new text for two rules and two orders.
-  const next = JSON.parse(readText(join(shipped, 'defaults.json')))
+  const next = JSON.parse(updated)
   for (const r of next.rules) if (r.id === 'chats' || r.id === 'ask') r.text = `Improved ${r.id}.`
   next.routes.small = ['codex:luna']
   next.routes.normal = ['claude:sonnet']
@@ -86,6 +94,10 @@ test('a changed default survives a plugin update, and an unchanged one takes the
   // An existing bot reads this file, so it has the new rule and keeps yours.
   const rules = readText(join(after.paths.live, 'rules.md'))
   assert.ok(rules.includes('Improved ask.') && rules.includes('My own chat rule.') && !rules.includes('Improved chats.'))
+  assert.match(rules, /My own memory rule/)
+  assert.match(rules, /personal memory only.*7 or more days ago or is missing.*Project size never triggers a close sync/)
+  assert.doesNotMatch(rules, /Tidy the project index when it is over the limit/)
+  assert.equal(readText(after.paths.settingsFile), settings)
   // Put back: the change is forgotten and the shipped value returns.
   await (await after.plan({ key: 'rule', id: 'chats', value: null })).exec()
   assert.equal((await after.view()).rules.find((r: any) => r.id === 'chats').text, 'Improved chats.')

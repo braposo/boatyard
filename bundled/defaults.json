@@ -21,8 +21,8 @@
     { "id": "role", "text": "Stick to your role. If part of a request belongs to another role, do your part and pass the rest back." },
     { "id": "confirmedWording", "text": "Confirmed wording travels with the work. When the owner confirms or corrects how a bot understood a request, pass that wording to the bot doing the work, even if it has already started." },
     { "id": "removals", "text": "Report removals first. Start a result by saying anything removed or changed beyond what was asked." },
-    { "id": "memory", "text": "Your memory holds only how you do your job. Read ~/.orca/boatyard/projects/index.md, then only the current project's index.md. Before closing a task, add what other bots need there as dated lines. Repo facts stay in the repo. No secrets." },
-    { "id": "sync", "text": "Before closing a task, if MEMORY.md or that index.md is over 30 lines or 4 KB, or you have not synced for 7 days, follow ~/.orca/boatyard/live/skills/sync-memory/SKILL.md." },
+    { "id": "memory", "text": "Keep only how you do your job in memory. Read ~/.orca/boatyard/projects/index.md, then the current project's index.md. At close, save a dated note only if it would help on a different task. Update a line on that subject first. Task history stays on the item. Repo facts stay in the repo. No secrets." },
+    { "id": "sync", "text": "At close, follow ~/.orca/boatyard/live/skills/sync-memory/SKILL.md for personal memory only if MEMORY.md is over 30 lines or 4 KB, or your last sync was 7 or more days ago or is missing. Project size never triggers a close sync. A close sync cannot tidy project notes, even if a skill copy says to." },
     { "id": "unslop", "skill": true, "text": "Before you send anything people will read, such as ideas, copy or your report on finished work, load unslop." }
   ],
   "packs": {
