@@ -356,9 +356,21 @@ function followInto(host, a, ctx) {
     }
     box.append(note('Boatyard cannot see a model set in Orca’s own settings for the same provider, so a later change overwrites it.'))
     box.append(type.node, button(a.stopped ? 'Turn on again' : 'Change type', 'btn', () => confirm({ kind: 'follow.on', type: type.input.value })))
-    const restore = select('When turned off', [['', 'Keep the default it has now'], ['default', `Put back ${a.before}, default model`], ...a.beforeModels.map((m) => [m, `Put back ${a.before}, ${friendlyModel(a.before, m)}`])], '')
-    restore.input.addEventListener('change', () => confirmHost.replaceChildren())
-    box.append(restore.node, button('Turn off', 'btn', () => confirm({ kind: 'follow.off', restore: restore.input.value })))
+    const restore = select('When turned off', [['', 'Keep the default it has now'], ['default', `Put back ${a.before}, default model`], ...a.beforeModels.map((m) => [m.id, `Put back ${a.before}, ${friendlyModel(a.before, m.id)}`])], '')
+    const efforts = () => {
+      const picked = a.beforeModels.find((m) => m.id === restore.input.value)
+      const list = [...new Set((picked ? [picked] : a.beforeModels).flatMap((m) => m.efforts))]
+      return [['', 'Leave effort as it is'], ['default', 'Default effort'], ...list.map((e) => [e, `${e} effort`])]
+    }
+    const effort = select('Effort to put back', efforts(), '')
+    effort.node.hidden = true
+    restore.input.addEventListener('change', () => {
+      confirmHost.replaceChildren()
+      effort.fill(efforts(), '')
+      effort.node.hidden = !restore.input.value
+    })
+    effort.input.addEventListener('change', () => confirmHost.replaceChildren())
+    box.append(restore.node, effort.node, note('Orca does not tell plugins a saved effort, so choose it here if the bot had one.'), button('Turn off', 'btn', () => confirm({ kind: 'follow.off', restore: restore.input.value, effort: restore.input.value ? effort.input.value : '' })))
   }
   if (a.others) box.append(button('Turn off for every bot', 'btn btn-quiet', () => confirm({ kind: 'follow.offAll' })))
   box.append(confirmHost)

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+No new permissions.
+
+### Follow the picker
+
+- Turning it off can put back the effort the bot had, which you choose beside the model.
+- Turning it on no longer clears a saved effort when the provider stays the same and the picker names no effort.
+- The confirm boxes now say which open chats move: all of them on the same provider, also ones where you chose a model, and only the Home Chat when the provider changes.
+
 ## 0.21.0
 
 No new permissions. One new behaviour you have to turn on: for a bot that follows the picker, Boatyard changes its default model without asking again ([what it does](docs/privacy.md#changes-without-a-click-follow-the-picker)).

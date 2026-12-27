@@ -140,8 +140,9 @@ export function createFollower({ own, home, run, now = () => Date.now(), notify 
     entry.pending = change
     await save(state)
     try {
-      // A change of agent already clears the old effort.
-      const effort = d.effort ?? (switched ? null : 'default')
+      // With none to name, clear only an effort Boatyard set itself: the owner's saved one stays.
+      // A change of agent already clears it.
+      const effort = d.effort ?? (!switched && entry.effort ? 'default' : null)
       const saved = (await result(['bot', 'set', '--bot', bot.name, ...(switched ? ['--agent', d.agent] : []), '--model', d.model, ...(effort ? ['--effort', effort] : []), '--json'])).bot
       if (saved && saved.agent !== d.agent) throw new Error('other agent')
     } catch (e) {

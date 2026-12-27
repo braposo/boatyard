@@ -646,7 +646,9 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       if (switched) summary.push(`Agent: ${agent.agent}${bot.agent ? ` (now ${bot.agent})` : ''}.${model ? '' : ' Orca clears the old agent’s model and effort.'}`)
       if (model) summary.push(model === 'default' ? 'Model: back to the default. This also clears saved options.' : `Model: ${model}.`)
       if (effort) summary.push(effort === 'default' ? 'Effort: back to the default.' : `Effort: ${effort}.`)
-      summary.push('It applies to future chats and automations. Open chats that use the bot’s default may switch on their next turn.')
+      summary.push(switched
+        ? 'It applies to the Home Chat, new chats and automations. Other open chats of this bot keep their provider and model.'
+        : 'It applies to future chats and automations. Open chats of this bot on this provider move to it on their next turn, also ones where you chose a model.')
       if (await follower.has(bot.id)) summary.push('Following the picker is turned off for this bot.')
       // A change by hand turns following off, before Orca is asked, so no check can undo it.
       return {
@@ -666,7 +668,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
         const view = await follower.view(bot.name)
         if (!view.offered) return { ok: true, ...view }
         const before = view.on ? (await choices()).find((a) => a.agent === view.before) : null
-        return { ok: true, ...view, types: FOLLOW_TYPES.map((t) => [t, TYPE_NAMES[t]]), beforeModels: before ? before.models.map((m) => m.id) : [] }
+        return { ok: true, ...view, types: FOLLOW_TYPES.map((t) => [t, TYPE_NAMES[t]]), beforeModels: before ? before.models : [] }
       } catch (e) {
         return fail('bot.follow', e)
       }
@@ -684,7 +686,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
             `Follow the picker for ${bot.name}, as ${TYPE_NAMES[input.type]}.`,
             'Boatyard then changes this bot’s default agent, model and effort without asking again, and says why here.',
             `It changes provider only when the current one is at its limit or signed out, or another has at least ${SWITCH_GAP} points more of its week left. Then it holds for 6 hours unless a limit is hit.`,
-            'Open chats that use the default may switch on their next turn, and the Home Chat changes provider too.',
+            'A new model from the same provider reaches every open chat of this bot on it, also ones where you chose a model. A change of provider moves only the Home Chat and new chats.',
             preview.change ? `Now: change to ${preview.agent}, ${preview.model}, because ${preview.why}.` : `Now: nothing changes, because ${preview.note}.`,
             'A model you set in Orca’s own settings for the same provider cannot be seen, and a later change overwrites it.'
           ],
@@ -694,7 +696,8 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       // Off. `restore` is the model to put back with the agent the bot had before, or nothing.
       const view = await follower.view(bot.name)
       if (!view.on) throw Object.assign(new Error('refused'), { code: 'refused', userMessage: 'This bot is not following the picker.' })
-      if (typeof input.restore === 'string' && input.restore) return planDefault({ bot: bot.name, agent: view.before, model: input.restore, effort: '' })
+      // Orca does not report a saved effort, so the owner names it, as with the model.
+      if (typeof input.restore === 'string' && input.restore) return planDefault({ bot: bot.name, agent: view.before, model: input.restore, effort: typeof input.effort === 'string' ? input.effort : '' })
       return {
         summary: [`Stop following the picker for ${bot.name}.`, 'The default stays as it is now.'],
         exec: async () => (await follower.off(bot.id), 'Off. The default stays as it is now.')

@@ -30,7 +30,7 @@ function computer({ settings = undefined as any } = {}) {
   const run = async (args: string[]) => {
     world.calls.push(args)
     if (args[0] === 'bot' && args[1] === 'list') return ok({ bots: world.bots })
-    if (args[0] === 'agent') return ok([{ agent: 'claude', error: null, models: [{ id: 'claude-sonnet-5-6', isDefault: true, efforts: [] }] }, { agent: 'codex', error: null, models: [{ id: 'gpt-6.2-sol', isDefault: true, efforts: [{ value: 'high' }] }] }])
+    if (args[0] === 'agent') return ok([{ agent: 'claude', error: null, models: [{ id: 'claude-sonnet-5-6', isDefault: true, efforts: [{ value: 'medium' }] }] }, { agent: 'codex', error: null, models: [{ id: 'gpt-6.2-sol', isDefault: true, efforts: [{ value: 'high' }] }] }])
     if (args[0] === 'account') {
       if (!world.accounts) throw new Error('down')
       return ok({ rateLimits: Object.fromEntries(Object.entries(world.used).map(([p, used]) => [p, { provider: p, status: 'ok', updatedAt: world.now, weekly: { usedPercent: used, resetsAt: world.now + 84 * H, windowMinutes: 10080 } }])) })
@@ -83,6 +83,14 @@ test('turning it on changes that bot only, says why, and later holds', async () 
   await c.later(6 * H)
   assert.equal(c.sets().length, 2)
   assert.equal(c.world.bots[0].agent, 'claude')
+  c.done()
+})
+
+test('a saved effort is left alone unless Boatyard set it', async () => {
+  const c = computer()
+  c.world.used = { claude: 10, codex: 10 }
+  await c.turnOn('Alpha') // the same provider, and the picker names no effort
+  assert.deepEqual(c.sets().at(-1), ['bot', 'set', '--bot', 'Alpha', '--model', 'claude-sonnet-5-6', '--json'])
   c.done()
 })
 
@@ -197,16 +205,16 @@ test('in the plugin: a click turns it on, a change by hand or Private turns it o
     return { plan, done: await ask('action.apply', { token: plan.token }) }
   }
   const on = await apply({ kind: 'follow.on', bot: 'Alpha', type: 'complex' })
-  assert.match(on.plan.summary.join('\n'), /Home Chat changes provider too/)
+  assert.match(on.plan.summary.join('\n'), /A change of provider moves only the Home Chat and new chats/)
   assert.match(on.plan.summary.join('\n'), /Now: change to codex/)
   assert.match(on.done.message, /Following the picker\. Changed to codex/)
   const view = await ask('bot.follow', { bot: 'Alpha' })
-  assert.deepEqual([view.on, view.before, view.beforeModels], [true, 'claude', ['claude-sonnet-5-6']])
+  assert.deepEqual([view.on, view.before, view.beforeModels], [true, 'claude', [{ id: 'claude-sonnet-5-6', efforts: ['medium'] }]])
 
   // Off, putting back the agent it had with a model the owner names.
-  const back = await apply({ kind: 'follow.off', bot: 'Alpha', restore: 'claude-sonnet-5-6' })
+  const back = await apply({ kind: 'follow.off', bot: 'Alpha', restore: 'claude-sonnet-5-6', effort: 'medium' })
   assert.match(back.plan.summary.join('\n'), /turned off/)
-  assert.deepEqual(c.sets().at(-1), ['bot', 'set', '--bot', 'Alpha', '--agent', 'claude', '--model', 'claude-sonnet-5-6', '--json'])
+  assert.deepEqual(c.sets().at(-1), ['bot', 'set', '--bot', 'Alpha', '--agent', 'claude', '--model', 'claude-sonnet-5-6', '--effort', 'medium', '--json'])
   assert.deepEqual(c.state(), {})
 
   // The model form on the bot page.
