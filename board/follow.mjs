@@ -73,7 +73,7 @@ export function decide({ type, agent, model = null, switchedAt = null, models, u
   }
 
   // The same provider. A newer or different model alone is never a reason.
-  if (!model) return change(`your Defaults list puts it first for ${TYPE_NAMES[type]}`)
+  if (!model) return change(`it is the model to use for ${TYPE_NAMES[type]} right now, from your Defaults list`)
   if (best.model === model) return keep('its model is still the one for this work')
   if (!models[agent].some((m) => m.id === model)) return change(`Orca no longer lists ${model}`)
   if (avoided(running, eff.avoid)) return change(`you set ${model} never to be used`)
