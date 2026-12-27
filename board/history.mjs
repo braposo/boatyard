@@ -8,6 +8,8 @@ export const HOUR_MS = 3600000
 export const KEEP_MS = 14 * DAY_MS
 export const MIN_GAP_MS = 60 * 1000 // a second read inside this gap adds no sample
 export const MAX_SAMPLES = 1500 // per provider, a hard ceiling on what is stored
+export const MAX_STORAGE_BYTES = 262144 // Orca's per-value plugin storage limit
+const STORAGE_HEADROOM_BYTES = 1024 // leave room for serialization differences on the next save
 const CYCLE_TOL_MS = 10 * 60 * 1000 // reset times within this are the same window
 const DROP_TOL = 0.5 // a fall bigger than this inside a window means a new window began
 export const MIN_READINGS = 3
@@ -55,6 +57,25 @@ export function addSnapshot(history, usage, now) {
     if (last && now - last.t < MIN_GAP_MS) continue
     rows.push(row)
     next[u.provider] = rows.length > MAX_SAMPLES ? rows.slice(rows.length - MAX_SAMPLES) : rows
+  }
+  // Keep the actual serialized value below the host limit, preserving the newest samples across
+  // providers. Provider names and sample values are ASCII, but measure UTF-8 bytes explicitly.
+  const maxBytes = MAX_STORAGE_BYTES - STORAGE_HEADROOM_BYTES
+  let bytes = new TextEncoder().encode(JSON.stringify(toStored(next))).length
+  while (bytes > maxBytes) {
+    const oldest = Object.entries(next)
+      .flatMap(([provider, rows]) => rows.map((row, index) => ({ provider, index, t: row.t })))
+      .sort((a, b) => a.t - b.t || a.provider.localeCompare(b.provider))
+    if (!oldest.length) break
+    const removeCount = Math.max(1, Math.ceil((bytes - maxBytes) / 64))
+    const removals = new Map()
+    for (const sample of oldest.slice(0, removeCount)) removals.set(sample.provider, (removals.get(sample.provider) ?? 0) + 1)
+    for (const [provider, count] of removals) {
+      const rows = next[provider].slice(count)
+      if (rows.length) next[provider] = rows
+      else delete next[provider]
+    }
+    bytes = new TextEncoder().encode(JSON.stringify(toStored(next))).length
   }
   return next
 }

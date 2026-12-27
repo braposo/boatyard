@@ -35,6 +35,30 @@ test('the per-provider list is capped', () => {
   assert.equal(h.claude[MAX_SAMPLES - 1].s, 2)
 })
 
+test('a snapshot keeps the stored history under the plugin value cap and retains the newest reading', () => {
+  const history: Record<string, any[]> = {}
+  for (const provider of ['claude', 'codex', 'grok']) {
+    history[provider] = Array.from({ length: 1245 }, (_, i) => ({
+      t: T0 + i * 60000,
+      s: 1,
+      sr: T0 + 7 * HOUR_MS,
+      w: 2,
+      wr: T0 + 7 * DAY_MS
+    }))
+  }
+  const beforeBytes = new TextEncoder().encode(JSON.stringify(toStored(history))).length
+  assert.ok(beforeBytes < 262144)
+  assert.ok(beforeBytes >= 262144 - 1024)
+  const now = T0 + 1245 * 60000
+  const next = addSnapshot(history, [use([3, T0 + 7 * HOUR_MS], [4, T0 + 7 * DAY_MS]), use([5, T0 + 7 * HOUR_MS], [6, T0 + 7 * DAY_MS], 'codex'), use([7, T0 + 7 * HOUR_MS], [8, T0 + 7 * DAY_MS], 'grok')], now)
+  const bytes = new TextEncoder().encode(JSON.stringify(toStored(next))).length
+  assert.ok(bytes <= 262144)
+  assert.ok(bytes <= 262144 - 1024)
+  assert.equal(next.claude[next.claude.length - 1].s, 3)
+  assert.equal(next.codex[next.codex.length - 1].s, 5)
+  assert.equal(next.grok[next.grok.length - 1].s, 7)
+})
+
 test('stored data is sanitised: odd providers, values and shapes are dropped', () => {
   const h = sanitize({ v: 1, providers: { claude: [{ t: T0 + 2, s: 5, sr: 1, w: 120, wr: 'x' }, { t: 'bad', s: 1 }, null, { t: T0, s: 4, sr: 1, w: null, wr: null }], 'Bad Name': [{ t: T0, s: 1 }], x: 'no' } })
   assert.deepEqual(Object.keys(h), ['claude'])
@@ -127,6 +151,27 @@ test('board.read stores one snapshot per read in the plugin storage and returns 
   await worker.request('board.read')
   assert.equal((host.data().storage[HISTORY_KEY] as any).providers.claude.length, 2)
   assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('a failed history save still returns the trend from saved readings', async () => {
+  const rows = Array.from({ length: 13 }, (_, i) => ({
+    t: T0 + i * 30 * 60000,
+    s: 20 + i,
+    sr: T0 + 8 * HOUR_MS,
+    w: 40 + i,
+    wr: T0 + 7 * DAY_MS
+  }))
+  const host = mockHost({
+    storage: { [HISTORY_KEY]: { v: 1, providers: { claude: rows } } },
+    results: { 'storage.set': () => { throw new Error('storage full') } }
+  })
+  const worker = await mountWorker({ default: createActivate({ read: async () => board, now: () => T0 + 6 * HOUR_MS }) }, { host })
+  const out: any = await worker.request('board.read')
+  assert.equal(out.ok, true)
+  assert.equal(out.usageTrend[0].provider, 'claude')
+  assert.equal(out.usageTrend[0].weekly.readings, 1)
+  assert.equal(out.usageTrend[0].weekly.bars[13], 52)
   await worker.deactivate()
 })
 

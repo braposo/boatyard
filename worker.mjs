@@ -86,7 +86,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     const follower = createFollower({ own, home: home ?? homedir(), run, now, notify: (n) => void notify(n), log: (m) => orca.log(m) })
 
     // Usage history: each board read that has usage records one snapshot per provider in the plugin's
-    // own storage (14 days kept) and returns the trend. A storage failure only leaves the trend out.
+    // own storage (14 days kept) and returns the trend. A storage failure does not hide saved data.
     async function usageTrend(usage, at) {
       try {
         let raw = null
@@ -94,7 +94,9 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
           raw = await orca.storage.get(HISTORY_KEY)
         } catch {}
         const history = addSnapshot(sanitize(raw), usage, at)
-        await orca.storage.set(HISTORY_KEY, toStored(history))
+        try {
+          await orca.storage.set(HISTORY_KEY, toStored(history))
+        } catch {}
         return analyzeUsage(history, usage, at)
       } catch {
         return null
