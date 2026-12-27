@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { effective, readModels, readUsage } from '../bundled/pick.mjs'
-import { HOLD_MS, decide, privateIds, roleType } from './follow.mjs'
+import { decide, privateIds, roleType } from './follow.mjs'
 
 // All data here is invented.
 const eff = effective(JSON.parse(readFileSync(new URL('../bundled/defaults.json', import.meta.url), 'utf8')), {})
@@ -43,10 +43,10 @@ test('provider changes only for a limit, a sign-out or 20 points more of the wee
   assert.equal(ask({ usage: short }).change, false)
 })
 
-test('after a change of provider it holds for 6 hours, unless a limit is hit', () => {
-  const recent = { switchedAt: NOW - HOLD_MS + 1 }
-  assert.match(ask({ usage: saved(10), ...recent }).note, /less than 6 hours ago/)
-  assert.equal(ask({ usage: saved(10), switchedAt: NOW - HOLD_MS }).change, true)
+test('a recent provider change still switches when another has 20 points more of the week', () => {
+  const recent = { switchedAt: NOW - 1 }
+  assert.equal(ask({ usage: saved(10), ...recent }).change, true)
+  assert.equal(ask({ usage: saved(46), ...recent }).change, false)
   assert.equal(ask({ usage: usage(100, 90), ...recent }).change, true)
 })
 
