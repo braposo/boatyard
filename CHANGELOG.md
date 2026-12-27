@@ -2,7 +2,13 @@
 
 ## Unreleased
 
-No new permissions.
+No new permissions. One new behaviour you have to turn on: for a bot that follows the picker, Boatyard changes its default model without asking again ([what it does](docs/privacy.md#changes-without-a-click-follow-the-picker)).
+
+### Follow the picker
+
+- A new switch on each bot's page, under **Setup**, off for every bot. The page shows the model, since when, why, and the last changes.
+- It changes provider only when the current one is at its limit or signed out, or another has 20 points more of its week left, then holds for 6 hours. A newer model alone changes nothing, and neither does missing usage data.
+- Changing the model by hand on the page, or marking the bot private, turns it off.
 
 ### Model picker
 

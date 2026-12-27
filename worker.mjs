@@ -1,9 +1,10 @@
 // Boatyard worker: read-only handlers, a pure form check (offer.build), and click-only actions: show a workspace,
 // an item or a bot's chat, keep a supervised worker open, and (each only after an explicit confirm) stop a worker, close a
 // finished terminal, copy or move a skill inside a bot's skills folders, save a template, or change a bot's
-// default agent, model or effort, or switch off something from your own setup (and undo it). The only things stored are
+// default agent, model or effort, or switch off something from your own setup (and undo it). For a bot you turned
+// "Follow the picker" on for, and no other, it also changes that default by itself. The only things stored are
 // the bot you chose to handle create requests, usage history, the last version whose update check ran, and what the
-// outside check remembers (kept, already alerted, changes made).
+// outside check remembers (kept, already alerted, changes made) and which bots follow the picker.
 // Nothing is logged or polled. Reads come from an open panel or editor, or from Orca's own events
 // (agent status, workspace created or removed), at most once every 5 seconds, to keep the status bar
 // count and the "needs you" alerts current. Alerts and the Workers preview stay on this computer.
@@ -24,7 +25,9 @@ import { join } from 'node:path'
 import { buildOffer, buildCreate } from './board/offer.mjs'
 import { createDefaults } from './board/defaults.mjs'
 import { updateCheck } from './board/updatecheck.mjs'
-import { pick, readModels, readUsage } from './bundled/pick.mjs'
+import { TYPE_NAMES, pick, readModels, readUsage } from './bundled/pick.mjs'
+import { FOLLOW_TYPES, SWITCH_GAP } from './board/follow.mjs'
+import { createFollower } from './board/followstate.mjs'
 import { BUILTIN_TEMPLATES } from './board/templates.mjs'
 import { HISTORY_KEY, addSnapshot, analyzeUsage, sanitize, toStored } from './board/history.mjs'
 import { OUTPUT_LINES, buildWorkers, cleanOutput, createAgentAlerts, createThrottle, diffNeedsYou, needsYouNotice, readAgents, statusBarState, MAX_WORKERS } from './board/live.mjs'
@@ -48,7 +51,7 @@ const FAIL = { cli_missing: MESSAGES.cli_missing, timeout: 'The Orca command lin
 const KEY_RE = /^[A-Za-z0-9._-]{1,80}$/
 const AGENT_RE = /^[a-z0-9][a-z0-9._-]{0,39}$/
 
-export function createActivate({ read = readBoard, readOne = readItem, now = () => Date.now(), run = runCli, home, examples, agents = readAgents, timers, defaults, openUrl = openLink, outside } = {}) {
+export function createActivate({ read = readBoard, readOne = readItem, now = () => Date.now(), run = runCli, home, examples, agents = readAgents, timers, defaults, openUrl = openLink, outside, follow = false } = {}) {
   return function activate(orca) {
     // Only the real plugin is given `defaults`, so only it writes the live files when it starts.
     const own = defaults ?? createDefaults({ home })
@@ -80,6 +83,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     }
     const store = createStore({ home, examples, listBots, getHandler: async () => (await handlerState()).chosen, packs: async () => (await own.read()).packs })
     const pending = new Map() // token -> { exec, at }; one use, memory only, five minutes
+    const follower = createFollower({ own, home: home ?? homedir(), run, now, notify: (n) => void notify(n), log: (m) => orca.log(m) })
 
     // Usage history: each board read that has usage records one snapshot per provider in the plugin's
     // own storage (14 days kept) and returns the trend. A storage failure only leaves the trend out.
@@ -185,6 +189,8 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       now,
       ...(timers ?? {}),
       task: async () => {
+        // Only the real plugin is given `follow`, so only it changes a bot by itself. Not awaited.
+        if (follow) void follower.tick()
         await readCached()
         // The open panels re-read through board.read, which answers from the read just made.
         orca.panels.post('board.changed', { at: now() })
@@ -641,13 +647,57 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       if (model) summary.push(model === 'default' ? 'Model: back to the default. This also clears saved options.' : `Model: ${model}.`)
       if (effort) summary.push(effort === 'default' ? 'Effort: back to the default.' : `Effort: ${effort}.`)
       summary.push('It applies to future chats and automations. Open chats that use the bot’s default may switch on their next turn.')
+      if (await follower.has(bot.id)) summary.push('Following the picker is turned off for this bot.')
+      // A change by hand turns following off, before Orca is asked, so no check can undo it.
       return {
         summary,
-        exec: async () => {
+        exec: () => follower.off(bot.id, async () => {
           const saved = (await command(args, 'Orca did not confirm the change. Check the bot in Orca.')).bot
           if (!saved || typeof saved.agent !== 'string') return 'Saved.'
           return `Saved. Orca now has ${saved.agent}, ${saved.launch?.model ?? 'the default model'}, ${saved.launch?.options?.effort ? `${saved.launch.options.effort} effort` : 'default effort'}.`
+        })
+      }
+    }
+
+    // ---- Follow the picker: off for every bot until you turn it on for one. ----
+    orca.panels.handle('bot.follow', async (input) => {
+      try {
+        const bot = await namedBot(input)
+        const view = await follower.view(bot.name)
+        if (!view.offered) return { ok: true, ...view }
+        const before = view.on ? (await choices()).find((a) => a.agent === view.before) : null
+        return { ok: true, ...view, types: FOLLOW_TYPES.map((t) => [t, TYPE_NAMES[t]]), beforeModels: before ? before.models.map((m) => m.id) : [] }
+      } catch (e) {
+        return fail('bot.follow', e)
+      }
+    })
+    async function planFollow(input) {
+      if (input.kind === 'follow.offAll') {
+        return { summary: ['Stop following the picker for every bot.', 'Each bot keeps the default it has now.'], exec: async () => (await follower.off(), 'Off for every bot.') }
+      }
+      const bot = await namedBot(input)
+      if (input.kind === 'follow.on') {
+        if (!FOLLOW_TYPES.includes(input.type)) throw Object.assign(new Error('refused'), { code: 'refused', userMessage: 'Choose a type of work.' })
+        const { preview, exec } = await follower.planOn(bot.name, input.type)
+        return {
+          summary: [
+            `Follow the picker for ${bot.name}, as ${TYPE_NAMES[input.type]}.`,
+            'Boatyard then changes this bot’s default agent, model and effort without asking again, and says why here.',
+            `It changes provider only when the current one is at its limit or signed out, or another has at least ${SWITCH_GAP} points more of its week left. Then it holds for 6 hours unless a limit is hit.`,
+            'Open chats that use the default may switch on their next turn, and the Home Chat changes provider too.',
+            preview.change ? `Now: change to ${preview.agent}, ${preview.model}, because ${preview.why}.` : `Now: nothing changes, because ${preview.note}.`,
+            'A model you set in Orca’s own settings for the same provider cannot be seen, and a later change overwrites it.'
+          ],
+          exec
         }
+      }
+      // Off. `restore` is the model to put back with the agent the bot had before, or nothing.
+      const view = await follower.view(bot.name)
+      if (!view.on) throw Object.assign(new Error('refused'), { code: 'refused', userMessage: 'This bot is not following the picker.' })
+      if (typeof input.restore === 'string' && input.restore) return planDefault({ bot: bot.name, agent: view.before, model: input.restore, effort: '' })
+      return {
+        summary: [`Stop following the picker for ${bot.name}.`, 'The default stays as it is now.'],
+        exec: async () => (await follower.off(bot.id), 'Off. The default stays as it is now.')
       }
     }
 
@@ -777,7 +827,17 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
         const kind = input && typeof input.kind === 'string' ? input.kind : ''
         const p = kind.startsWith('outside.')
           ? await check.plan(input)
+          : kind.startsWith('follow.') ? await planFollow(input)
           : kind === 'bot.default' ? await planDefault(input) : kind === 'setting' ? await own.plan(input, (await listBots()).map((b) => b.name)) : await store.plan(input)
+        // Marking a bot private turns its following off.
+        if (kind === 'setting' && input.key === 'privateBots') {
+          const { exec } = p
+          p.exec = async () => {
+            const said = await exec()
+            await follower.forgetPrivate()
+            return said
+          }
+        }
         listed = null
         return { ok: true, token: addPending(p.exec), summary: p.summary }
       } catch (e) {
@@ -820,4 +880,4 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
   }
 }
 
-export default createActivate({ defaults: createDefaults(), outside: createOutside() })
+export default createActivate({ defaults: createDefaults(), outside: createOutside(), follow: true })

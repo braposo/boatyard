@@ -15,11 +15,26 @@ Orca's sandboxed panel views cannot run the `orca` CLI. Boatyard uses a `trusted
 | `storage:own` | Stores three values in plugin storage: your chosen create-request bot id (`handlerBot`), the version whose update check last ran (`updateCheckVersion`) and provider usage snapshots (`usageHistory`, kept for 14 days, max 1 snapshot per minute and 1,500 per provider). |
 | `agent:read` | Reads active agents (`agents.list`) and listens to `agent.status.changed` to update the Workers view, status bar count, and alerts. |
 | `terminal:read` | Reads the last 20 lines of a terminal (`terminal.read`) only when you click **Output**. Output stays in memory only and is never saved or logged. |
-| `notifications:show` | Shows desktop notifications when an item newly enters Needs you, an agent becomes blocked or waiting, or something new from your own setup reaches your bots. |
+| `notifications:show` | Shows desktop notifications when an item newly enters Needs you, an agent becomes blocked or waiting, something new from your own setup reaches your bots, or a bot that follows the picker changes provider or is stopped. |
 
 Boatyard does **not** request `terminal:send` and never sends keystrokes or text to any terminal.
 
 When you click **Open in Orca**, the worker also runs your system's link opener (`rundll32`, `open` or `xdg-open`, no shell) with one `orca://` item link.
+
+## Changes without a click: follow the picker
+
+Every other change waits for your **Confirm**. There is one exception, which is off for every bot until you turn it on for that bot, on its page under **Setup**. For a bot that follows the picker, Boatyard runs `orca bot set` on its own to change its default agent, model and effort.
+
+It looks when Boatyard starts and then on the Orca events it already receives, at most every half hour. Each look runs `orca bot list`, `orca agent models` and `orca account list`, and reads the `bot.json` of your bot folders only when you have private bots. With no bot following, it runs nothing.
+
+- It changes provider only when the current one is at its limit or signed out, or another has at least 20 points more of its week left. It then holds for 6 hours unless a limit is hit.
+- It never changes a model only because a newer one appeared.
+- With no current usage data, a failed picker or an unreadable `settings.json` or `follow.json`, it changes nothing.
+- A private bot is never offered the switch, given to the picker or changed. Marking a bot private turns it off.
+- Changing a bot's model on its page turns it off. If the bot's agent was changed somewhere else, Boatyard stops and tells you.
+- It cannot see a model you set in Orca's own settings for the same provider, so a later change overwrites it.
+
+Orca applies a new default to open chats that use the bot's default on their next turn, and a change of provider reaches the Home Chat too.
 
 ## The update check
 
@@ -34,6 +49,7 @@ If you make an Orca automation named exactly `Boatyard update check` and leave i
 - **Read and written only by the message digest script, when you or the Janitor run it:** the same databases, and the text of the messages you typed in active item chats, written to one temporary file.
 - **Read and written only by the cleanup scripts, when the Janitor or you run them:** Orca's lists and the same databases, your repositories through read-only `git` and `gh` commands, and your replies on cleanup cards. The keep list and cards are saved in `<home>/.orca/boatyard/janitor/`, with the title of each listed chat; cards go after 60 days. The apply script changes only the rows you said yes to.
 - **Written automatically on start:** helper scripts (the Janitor's collector and digest among them), house rules, the handoff check commands, setup charts, and bundled skills under `<home>/.orca/boatyard/live/` (a skill file an earlier version published there and this one no longer ships is removed, if its content is still what Boatyard wrote), plus `<home>/.orca/boatyard/projects/index.md` once if missing (never overwritten).
+- **Written for follow the picker:** `<home>/.orca/boatyard/follow.json`: for each bot you turned it on for, its id and name, type of work, agent before, the agent, model and effort last set, the times, the last five changes and the reason for each (usage percentages and reset times, no account data). Written when you turn it on or off and after each look.
 - **Written on first Full view click:** `<home>/.orca/boatyard/Boatyard/Board.boatyard.json` (never overwritten).
 - **Written only after you click Confirm under Bots, Outside:** a bot's own `.claude/settings.local.json`, `.codex/config.toml` or `.agents/skills.json` and `plugins.json`; or, where there is no per-bot switch and after it says so, one of your own rule files or Codex skill folders renamed or moved aside. **Undo** reverses it.
 - **Written only after you click Confirm:** changes and your own rules in `<home>/.orca/boatyard/settings.json`, user templates, copying or moving skills inside a bot's `skills/` or `skills-disabled/` folder, and updating a bot's default agent, model, or effort via `orca bot set`. Confirmation tokens work once and expire after 5 minutes. (A newly created bot whose own `SOUL.md` includes Boatyard's `add-skills` line can also run `live/add-skills` once into its own `skills/` folder.)

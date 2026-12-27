@@ -407,5 +407,5 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
     }
   }
 
-  return { publish, keep, view, plan, read, projects: () => projectNames(settings().value), skillNames, paths: { root, live, settingsFile } }
+  return { publish, keep, view, plan, read, settingsBroken: () => settings().broken, projects: () => projectNames(settings().value), skillNames, paths: { root, live, settingsFile } }
 }

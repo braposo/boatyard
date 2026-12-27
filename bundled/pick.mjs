@@ -212,7 +212,7 @@ export const unbacked = (c, usage, now) =>
 
 const resolveId = (agent, x) => ({ agent, model: x.id, effort: null, ...parseModel(x.id), untested: agent === 'cursor' || agent === 'grok' })
 
-const avoided = (c, avoid) => avoid.some((a) => a === c.agent || a === c.model || a === `${c.agent}:${c.family}`)
+export const avoided = (c, avoid) => avoid.some((a) => a === c.agent || a === c.model || a === `${c.agent}:${c.family}`)
 
 /**
  * input: { type, models (readModels), usage (readUsage), eff (effective), now,

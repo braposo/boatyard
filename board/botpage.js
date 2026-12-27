@@ -275,7 +275,7 @@ function select(label, options, value) {
   return { node: wrap, input: s, fill }
 }
 
-function modelInto(host, a, { page, request }) {
+function modelInto(host, a, { page, request, reload }) {
   if (!a.ok || !Array.isArray(a.agents)) return host.replaceChildren(empty(a.message || 'The model choices could not be read.'))
   const box = el('div', 'bp-box')
   box.append(el('p', 'bp-box-title', a.agent ? `Agent: ${a.agent}` : 'Agent not reported'), note('Orca does not tell plugins the saved model or effort, so they are not shown here.'))
@@ -306,7 +306,9 @@ function modelInto(host, a, { page, request }) {
     confirmFlow({ request, input: { kind: 'bot.default', bot: page.bot, agent: agent.input.value, model: model.input.value, effort: effort.input.value }, host: confirmHost, note: status, done: (message) => {
       page.saved = message
       delete page.cache.setup
+      delete page.cache.follow
       load(host, { page, request })
+      reload?.()
     } })
   )
   form.append(agent.node, model.node, effort.node, review, confirmHost)
@@ -317,17 +319,77 @@ function modelInto(host, a, { page, request }) {
   change.setAttribute('aria-expanded', 'false')
   box.append(change, form)
 }
+// ---- Follow the picker ----
+const when = (ms) => new Date(ms).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+
+function followInto(host, a, ctx) {
+  const { page, request, changed } = ctx
+  if (!a.ok) return host.replaceChildren(empty(a.message || 'Whether this bot follows the picker could not be read.'))
+  // A private bot is offered nothing and told nothing.
+  if (!a.offered) return host.replaceChildren(...(a.message ? [note(a.message)] : []))
+  const box = el('div', 'bp-box')
+  const status = el('p', 'form-status')
+  status.setAttribute('role', 'status')
+  status.textContent = page.followed ?? ''
+  const confirmHost = el('div', 'confirm-host')
+  const confirm = (input) =>
+    confirmFlow({ request, input: { bot: page.bot, ...input }, host: confirmHost, note: status, done: (message) => {
+      page.followed = message
+      changed()
+    } })
+  const type = select('Type of work', a.types, a.type)
+  type.input.addEventListener('change', () => confirmHost.replaceChildren())
+  if (!a.on) {
+    box.append(el('p', 'bp-box-title', 'Off'), note('Boatyard changes nothing by itself. Turned on, it keeps this bot’s default on the model the picker chooses.'))
+    box.append(type.node, button('Turn on', 'btn', () => confirm({ kind: 'follow.on', type: type.input.value })))
+  } else {
+    if (a.stopped) {
+      box.append(el('p', 'bp-box-title', 'Stopped'), note(`Its agent was changed to ${a.stopped.agent} outside Boatyard on ${when(a.stopped.at)}, so it is left alone.`))
+    } else {
+      box.append(el('p', 'bp-box-title', a.since ? `Following the picker: ${friendlyModel(a.agent, a.model)}, since ${when(a.since)}, because ${a.reason}.` : 'Following the picker. Nothing changed yet.'))
+      if (a.note) box.append(note(`Last check${a.checkedAt ? `, ${when(a.checkedAt)}` : ''}: ${a.note}.`))
+    }
+    if (a.changes.length) {
+      const list = el('ul', 'bp-changes')
+      for (const c of a.changes) list.append(el('li', 'field-hint', `${when(c.at)}: ${c.agent}, ${friendlyModel(c.agent, c.model)}, because ${c.why}.`))
+      box.append(el('p', 'field-label', 'Recent changes'), list)
+    }
+    box.append(note('Boatyard cannot see a model set in Orca’s own settings for the same provider, so a later change overwrites it.'))
+    box.append(type.node, button(a.stopped ? 'Turn on again' : 'Change type', 'btn', () => confirm({ kind: 'follow.on', type: type.input.value })))
+    const restore = select('When turned off', [['', 'Keep the default it has now'], ['default', `Put back ${a.before}, default model`], ...a.beforeModels.map((m) => [m, `Put back ${a.before}, ${friendlyModel(a.before, m)}`])], '')
+    restore.input.addEventListener('change', () => confirmHost.replaceChildren())
+    box.append(restore.node, button('Turn off', 'btn', () => confirm({ kind: 'follow.off', restore: restore.input.value })))
+  }
+  if (a.others) box.append(button('Turn off for every bot', 'btn btn-quiet', () => confirm({ kind: 'follow.offAll' })))
+  box.append(confirmHost)
+  host.replaceChildren(box, status)
+}
+
 const load = (host, ctx) => ask(ctx.page, 'setup', ctx.request, 'bot.setup', { bot: ctx.page.bot }).then((a) => modelInto(host, a, ctx))
 
 function setupTab({ page, request }) {
   const box = el('div', 'bp-two bp-setup')
   const skills = el('div', 'bp-skills')
   skills.append(empty('Reading skills…'))
+  const follow = block('Follow the picker')
+  const followHost = el('div', 'bp-host')
+  followHost.append(empty('Reading…'))
+  follow.append(followHost)
   const model = block('Default model')
   const modelHost = el('div', 'bp-host')
   modelHost.append(empty('Reading model choices…'))
   model.append(modelHost)
-  box.append(skills, model)
+  const right = el('div', 'bp-stack')
+  right.append(follow, model)
+  box.append(skills, right)
+  const followed = () =>
+    ask(page, 'follow', request, 'bot.follow', { bot: page.bot }).then((a) => followInto(followHost, a, { page, request, changed: () => {
+      // The default model may have changed with it.
+      delete page.cache.follow
+      delete page.cache.setup
+      followed()
+      load(modelHost, { page, request, reload: followed })
+    } }))
   let said = ''
   const read = () =>
     ask(page, 'skills', request, 'skills.read', {}).then((r) => {
@@ -339,7 +401,8 @@ function setupTab({ page, request }) {
       } }))
     })
   read()
-  load(modelHost, { page, request })
+  followed()
+  load(modelHost, { page, request, reload: followed })
   return box
 }
 
