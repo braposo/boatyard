@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.21.3
+
+No new permissions.
 
 ### Switch model by usage
 
