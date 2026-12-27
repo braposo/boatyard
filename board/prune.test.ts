@@ -42,6 +42,8 @@ function oldBundled() {
 test('publishing over an older version leaves a new bot with only what ships now', async () => {
   const home = temp()
   const old = oldBundled()
+  // This test uses the current publisher to simulate the old skill set.
+  cpSync(join(BUNDLED, 'verifier.md'), join(old, 'verifier.md'))
   await publish(home, old)
   const live = join(home, '.orca', 'boatyard', 'live')
   const skills = join(live, 'skills')
