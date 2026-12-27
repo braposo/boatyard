@@ -34,7 +34,7 @@ It looks when Boatyard starts and then on the Orca events it already receives, a
 - Changing a bot's model on its page turns it off. If the bot's agent was changed somewhere else, Boatyard stops and tells you.
 - It cannot see a model you set in Orca's own settings for the same provider, so a later change overwrites it.
 
-Orca applies a new default to open chats that use the bot's default on their next turn, and a change of provider reaches the Home Chat too.
+Orca applies a new default to open chats on their next turn. In a trial with Orca 1.4.323 every open chat of the bot moved, the Home Chat, an older work chat and a chat with a hand-picked model included.
 
 ## The update check
 
