@@ -189,15 +189,17 @@ function usageCard(u, tr, open, ticks, now) {
     const row = el('span', `usage-line${out ? ' is-out' : runsOut ? ' is-warn' : ''}`)
     const track = el('span', 'meter-track')
     track.setAttribute('role', 'meter')
-    track.setAttribute('aria-label', `${u.provider} ${label.toLowerCase()} left`)
+    // A used-up window reads "100% used": the word keeps it apart from 100% left in this "% left" card.
+    const [shown, word] = out ? [100, 'used'] : [left, 'left']
+    track.setAttribute('aria-label', `${u.provider} ${label.toLowerCase()} ${word}`)
     track.setAttribute('aria-valuemin', '0')
     track.setAttribute('aria-valuemax', '100')
-    track.setAttribute('aria-valuenow', String(left))
+    track.setAttribute('aria-valuenow', String(shown))
     const fill = el('span', 'meter-fill')
-    fill.style.setProperty('--pct', String(left))
+    fill.style.setProperty('--pct', String(shown))
     track.append(fill)
     const reset = el('span', 'usage-reset')
-    row.append(el('span', 'usage-window', label), track, el('span', 'usage-left', `${left}%`), reset)
+    row.append(el('span', 'usage-window', label), track, el('span', 'usage-left', out ? '100% used' : `${left}%`), reset)
     summary.append(row)
     if (w.resetsAt) {
       reset.title = `Resets ${exact(w.resetsAt)}`
@@ -207,7 +209,7 @@ function usageCard(u, tr, open, ticks, now) {
       reset.append(icon, el('span', 'sr-only', 'resets '), time)
       ticks.push(() => (time.textContent = until(w.resetsAt, now())))
     }
-    said.push(() => `${label} ${left}% left${w.resetsAt ? `, resets ${until(w.resetsAt, now())}, ${exact(w.resetsAt)}` : ''}`)
+    said.push(() => `${label} ${shown}% ${word}${w.resetsAt ? `, resets ${until(w.resetsAt, now())}, ${exact(w.resetsAt)}` : ''}`)
     if (out || runsOut) {
       const alert = el('span', `usage-alert${out ? ' is-out' : ''}`)
       const at = out ? w.resetsAt : runsOut

@@ -80,7 +80,7 @@ test('the real worker answer renders four lanes, the Done list and usage, with n
   assert.equal(all(root, (n) => n.attrs.role === 'tab').length, 4)
   // Usage: one card per provider Orca reports, tied to no item, showing what is left.
   const usage = root.find((n) => n.className === 'usage')!.textContent
-  assert.ok(usage.includes('claude') && usage.includes('Session  64%') && usage.includes('Week  49%') && usage.includes('codex') && usage.includes('Session  0%') && usage.includes('resets'))
+  assert.ok(usage.includes('claude') && usage.includes('Session  64%') && usage.includes('Week  49%') && usage.includes('codex') && usage.includes('Session  100% used') && usage.includes('resets'))
   assert.ok(!usage.includes('gemini'))
   // Nothing Orca does not provide is shown.
   for (const t of ['unknown', 'Unknown', 'Tokens', 'Cost', 'Quota', 'No linked workers', 'Type', 'model model-a']) assert.ok(!text.includes(t), t)
@@ -408,6 +408,11 @@ test('the usage card warns only when used up, counts down while open, and keeps 
   // 92% used is not a warning by itself; 100% is.
   assert.deepEqual(alerts(), ['✕ Week used up, back in 4d'])
   assert.ok(summary().textContent.includes('in 3h 10m') && summary().textContent.includes('8%'))
+  // The used-up line reads as 100% used with a full bar; the other stays "% left".
+  const texts = (cls: string) => all(root, (n) => n.className === cls)
+  assert.deepEqual(texts('usage-left').map((n) => n.textContent), ['8%', '100% used'])
+  assert.deepEqual(texts('meter-track').map((n) => [n.attrs['aria-label'], n.attrs['aria-valuenow']]), [['codex session left', '8'], ['codex week used', '100']])
+  assert.ok(summary().attrs['aria-label'].includes('Week 100% used, resets '))
   assert.ok(summary().attrs['aria-label'].startsWith('codex. Session 8% left, resets in 3h 10m, '))
   assert.ok(all(root, (n) => n.title.startsWith('Resets ')).length === 3) // two times and the warning carry the date
   now += 11 * M
