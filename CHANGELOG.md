@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.20.3
+
+No new permissions.
+
+### Verifier
+
+- New Verifiers set up through Boatyard read a role card that tells them to run checks that may take over 2 minutes in the background and continue when told they finished, with no sleep loops.
+- An update publishes the card. To use it with an existing Verifier, add this line to its SOUL.md: Before any request, read ~/.orca/boatyard/live/verifier.md and follow it.
+
 ## 0.20.2
 
 No new permissions.
