@@ -687,7 +687,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
           summary: [
             `Switch model by usage: ${bot.name}, ${TYPE_NAMES[input.type]}.`,
             `Boatyard changes this bot’s model and effort without asking, using your list for ${TYPE_NAMES[input.type]} under Defaults. It overwrites a model you set for the same provider in Orca’s settings.`,
-            `It changes provider only at a limit, on sign-out, or when another has ${SWITCH_GAP} points more of its week left. Then it waits 6 hours, unless a limit or sign-out comes first.`,
+            `It changes provider only at a limit, on sign-out, or when another has ${SWITCH_GAP} points more of its week left. A newer model alone changes nothing, and neither does missing usage data.`,
             'A new model reaches every open chat on that provider, also ones where you chose a model. A new provider reaches only the Home Chat and new chats.',
             preview.change ? `Now: change to ${preview.agent}, ${preview.model}, because ${preview.why}.` : `Now: no change, because ${preview.note}.`,
             'To undo, turn it off and put the old provider and model back. Note the bot’s effort first, because Boatyard cannot read it.'

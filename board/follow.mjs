@@ -4,7 +4,6 @@ import { TYPE_NAMES, avoided, parseModel, pick, resolveRoute, standing } from '.
 
 export const FOLLOW_TYPES = ['small', 'normal', 'complex', 'hard']
 export const SWITCH_GAP = 20
-export const HOLD_MS = 6 * 60 * 60 * 1000
 
 /** The roles Boatyard ships that do the heavier work. The Janitor's card fixes its own model. */
 const COMPLEX_ROLES = ['engineering lead', 'bug fixer', 'shipwright']
@@ -68,7 +67,6 @@ export function decide({ type, agent, model = null, switchedAt = null, models, u
     if (atLimit) return change(`${agent} is ${mine.note}`)
     const gap = theirs.weekLeft != null && mine.weekLeft != null ? theirs.weekLeft - mine.weekLeft : null
     if (gap === null || gap < SWITCH_GAP) return keep(`${best.agent} does not have ${SWITCH_GAP} points more of its week left than ${agent}`)
-    if (switchedAt !== null && now - switchedAt < HOLD_MS) return keep('it changed provider less than 6 hours ago')
     return change(`${best.agent} has ${Math.floor(gap)} points more of its week left than ${agent}`)
   }
 

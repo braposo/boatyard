@@ -29,7 +29,7 @@ Every other change waits for your **Confirm**. There is one exception, which is 
 
 It looks when Boatyard starts and then on the Orca events it already receives, at most every half hour. Each look runs `orca bot list`, `orca agent models` and `orca account list`, and reads the `bot.json` of your bot folders only when you have private bots. With it off for every bot, it runs nothing.
 
-- It changes provider only when the current one is at its limit or signed out, or another has at least 20 points more of its week left. It then waits 6 hours, unless a limit or sign-out comes first.
+- It changes provider only when the current one is at its limit or signed out, or another has at least 20 points more of its week left.
 - It never changes a model only because a newer one appeared.
 - With no current usage data, no available model or an unreadable `settings.json` or `follow.json`, it changes nothing.
 - A private bot is never offered the switch or changed. Marking a bot private turns it off.

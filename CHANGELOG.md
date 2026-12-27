@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.21.3
+
+No new permissions.
+
+### Switch model by usage
+
+- Removed the 6 hour wait after a provider change; a 20 point weekly usage gap can switch providers on the next check.
+
 ## 0.21.2
 
 No new permissions.

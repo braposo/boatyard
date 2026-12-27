@@ -61,7 +61,7 @@ test('off for every bot: a check runs nothing and writes nothing', async () => {
   c.done()
 })
 
-test('turning it on changes that bot only, says why, and later holds', async () => {
+test('turning it on changes that bot only, says why, and switches back on the next check', async () => {
   const c = computer()
   const plan = await c.follower.planOn('Alpha', 'complex')
   assert.equal(plan.preview.change, true)
@@ -75,12 +75,9 @@ test('turning it on changes that bot only, says why, and later holds', async () 
   assert.equal(c.world.notes.length, 1)
   assert.equal(c.world.bots[1].agent, 'claude')
 
-  // Back the other way: held for 6 hours, then moved.
+  // Back the other way: the usage gap moves it on the next check.
   c.world.used = { claude: 10, codex: 80 }
   await c.later()
-  assert.equal(c.sets().length, 1)
-  assert.match(c.state().b1.note, /less than 6 hours ago/)
-  await c.later(6 * H)
   assert.equal(c.sets().length, 2)
   assert.equal(c.world.bots[0].agent, 'claude')
   c.done()
