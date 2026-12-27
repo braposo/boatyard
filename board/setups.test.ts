@@ -42,6 +42,9 @@ test('every bot in a setup gets a card with the rules, the chart and all its ski
   assert.ok(md.includes(FACTORY.chart))
   assert.match(md, /Preselected: Coordinator, Engineering Lead, Verifier, Janitor\. Can be added later: Bug Fixer, Gardener\./)
   assert.equal(md.match(/orca bot create --offer/g)!.length, 6)
+  const verifier = md.split('### Verifier\n')[1].split('\n### ')[0]
+  assert.match(verifier, /orca bot create --offer .*--does '[^']*reads ~\/\.orca\/boatyard\/live\/verifier\.md and follows it/)
+  assert.equal(read(join(defaults.paths.live, 'verifier.md')).replaceAll('\r\n', '\n'), '# Verifier\n\nRun checks that may take over 2 minutes in the background and continue when told they finished, with no sleep loops.\n')
   // The Janitor's card is the approved one, and Shipwright adds no model to it.
   const janitor: any = janitorCard(DEFAULTS.packs, SHIPPED)
   assert.ok(md.includes(`### Janitor\n\nThe model is on the command: run it as it is, without the picker.\n\n\`\`\`sh\n${janitor.command}\n\`\`\``))
