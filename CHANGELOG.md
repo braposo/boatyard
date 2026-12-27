@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.20.2
+
+No new permissions.
+
+### House rules
+
+- One new rule for every bot: when you update a preview, push the branch and open or update a pull request. Never merge without the owner's yes. Keep private material out.
+- Existing installs receive the rule automatically unless `settings.json` could not be read, and you can edit or clear it under **Bots**, **Defaults**.
+
 ## 0.20.1
 
 No new permissions.
