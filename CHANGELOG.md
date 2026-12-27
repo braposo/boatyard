@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.21.0
 
 No new permissions. One new behaviour you have to turn on: for a bot that follows the picker, Boatyard changes its default model without asking again ([what it does](docs/privacy.md#changes-without-a-click-follow-the-picker)).
 
