@@ -132,25 +132,23 @@ body {
 .usage-list, .archive-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .usage .usage-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 8px; align-items: start; }
 .usage-row { min-width: 0; background: var(--orca-card, #fff); color: var(--orca-card-foreground, inherit); border: 1px solid var(--by-line); border-radius: var(--by-radius); }
-/* The columns belong to the card, so a longer value such as "100% used" widens them for every line. */
-.usage-summary { display: grid; grid-template-columns: 50px minmax(12px, 1fr) max-content minmax(max-content, 78px); column-gap: 8px; padding: 10px 12px; border-radius: var(--by-radius); list-style: none; cursor: pointer; }
+.usage-summary { display: flex; flex-direction: column; padding: 10px 12px; border-radius: var(--by-radius); list-style: none; cursor: pointer; }
 .usage-summary::-webkit-details-marker { display: none; }
-.usage-summary > * { grid-column: 1 / -1; }
 .usage-top { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .usage-name { font-size: 13px; font-weight: 600; text-transform: capitalize; }
 .usage-chev { color: var(--by-dim); }
 .usage-chev::before { content: '▾'; }
 .usage-more[open] .usage-chev::before { content: '▴'; }
-.usage-line { display: grid; grid-template-columns: subgrid; align-items: center; min-height: 20px; font-size: 12px; }
-.usage-left, .usage-reset { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.usage-left { min-width: 36px; font-weight: 600; }
+.usage-line { display: grid; grid-template-columns: 50px minmax(24px, 1fr) 36px 78px; gap: 8px; align-items: center; min-height: 20px; font-size: 12px; }
+.usage-used, .usage-reset { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.usage-used { font-weight: 600; }
 .usage-reset { font-size: 11px; color: var(--by-dim); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .meter-track { display: block; height: 6px; overflow: hidden; border-radius: 999px; background: var(--orca-muted, #e5e5e5); box-shadow: inset 0 0 0 1px var(--by-line); }
 .meter-fill { display: block; height: 100%; width: calc(var(--pct, 0) * 1%); border-radius: inherit; background: var(--orca-foreground, #1a1a1a); }
 .is-warn .meter-fill { background: var(--by-warn); }
-.is-warn .usage-left { color: var(--by-warn); }
-.is-out .usage-left { color: var(--by-danger); }
+.is-warn .usage-used { color: var(--by-warn); }
+.is-out .usage-used { color: var(--by-danger); }
 .is-out .meter-fill { background: var(--by-danger); }
 .is-out .meter-track { box-shadow: inset 0 0 0 1px var(--by-danger); }
 .usage-alert { margin-top: 6px; padding: 4px 8px; border: 1px solid var(--by-warn-line); border-radius: 6px; background: var(--by-warn-bg); color: var(--by-warn); font-size: 12px; font-weight: 600; }

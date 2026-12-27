@@ -162,7 +162,7 @@ function trendBlock(name, label, t, perDay) {
   return box
 }
 
-/** One provider's card: a line per window with what is left and when it resets, and a warning only
+/** One provider's card: a line per window with how much is used and when it resets, and a warning only
  *  when a window is used up or will run out first. The whole card opens its history. `ticks` collects
  *  the functions that rewrite the relative times. */
 function usageCard(u, tr, open, ticks, now) {
@@ -183,23 +183,21 @@ function usageCard(u, tr, open, ticks, now) {
   for (const [key, label, w] of [['session', 'Session', u.session], ['weekly', 'Week', u.weekly]]) {
     if (!w) continue
     const t = tr ? tr[key] : null
-    const left = 100 - percent(w)
-    const out = left === 0
+    const used = percent(w)
+    const out = used === 100
     const runsOut = !out && t && t.verdict === 'runs-out' && t.runsOutAt ? t.runsOutAt : null
     const row = el('span', `usage-line${out ? ' is-out' : runsOut ? ' is-warn' : ''}`)
     const track = el('span', 'meter-track')
     track.setAttribute('role', 'meter')
-    // A used-up window reads "100% used": the word keeps it apart from 100% left in this "% left" card.
-    const [shown, word] = out ? [100, 'used'] : [left, 'left']
-    track.setAttribute('aria-label', `${u.provider} ${label.toLowerCase()} ${word}`)
+    track.setAttribute('aria-label', `${u.provider} ${label.toLowerCase()} used`)
     track.setAttribute('aria-valuemin', '0')
     track.setAttribute('aria-valuemax', '100')
-    track.setAttribute('aria-valuenow', String(shown))
+    track.setAttribute('aria-valuenow', String(used))
     const fill = el('span', 'meter-fill')
-    fill.style.setProperty('--pct', String(shown))
+    fill.style.setProperty('--pct', String(used))
     track.append(fill)
     const reset = el('span', 'usage-reset')
-    row.append(el('span', 'usage-window', label), track, el('span', 'usage-left', out ? '100% used' : `${left}%`), reset)
+    row.append(el('span', 'usage-window', label), track, el('span', 'usage-used', `${used}%`), reset)
     summary.append(row)
     if (w.resetsAt) {
       reset.title = `Resets ${exact(w.resetsAt)}`
@@ -209,7 +207,7 @@ function usageCard(u, tr, open, ticks, now) {
       reset.append(icon, el('span', 'sr-only', 'resets '), time)
       ticks.push(() => (time.textContent = until(w.resetsAt, now())))
     }
-    said.push(() => `${label} ${shown}% ${word}${w.resetsAt ? `, resets ${until(w.resetsAt, now())}, ${exact(w.resetsAt)}` : ''}`)
+    said.push(() => `${label} ${used}% used${w.resetsAt ? `, resets ${until(w.resetsAt, now())}, ${exact(w.resetsAt)}` : ''}`)
     if (out || runsOut) {
       const alert = el('span', `usage-alert${out ? ' is-out' : ''}`)
       const at = out ? w.resetsAt : runsOut
@@ -239,7 +237,7 @@ function usageSection(usage, trend = [], open, now) {
   sec.setAttribute('aria-labelledby', 'usage-head')
   const h = el('h2', 'section-head', 'Usage')
   h.id = 'usage-head'
-  const key = el('span', 'usage-key', '% left · ↻ resets')
+  const key = el('span', 'usage-key', '% used · ↻ resets')
   key.setAttribute('aria-hidden', 'true')
   const head = el('div', 'usage-head')
   head.append(h, key)

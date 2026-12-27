@@ -78,9 +78,9 @@ test('the real worker answer renders four lanes, the Done list and usage, with n
   assert.ok(!text.includes('Synthetic title 7') && !text.includes('Synthetic title 8'))
   assert.equal(root.find((n) => n.id === 'tab-done'), null)
   assert.equal(all(root, (n) => n.attrs.role === 'tab').length, 4)
-  // Usage: one card per provider Orca reports, tied to no item, showing what is left.
+  // Usage: one card per provider Orca reports, tied to no item, showing what is used.
   const usage = root.find((n) => n.className === 'usage')!.textContent
-  assert.ok(usage.includes('claude') && usage.includes('Session  64%') && usage.includes('Week  49%') && usage.includes('codex') && usage.includes('Session  100% used') && usage.includes('resets'))
+  assert.ok(usage.includes('claude') && usage.includes('Session  36%') && usage.includes('Week  51%') && usage.includes('codex') && usage.includes('Session  100%') && usage.includes('resets'))
   assert.ok(!usage.includes('gemini'))
   // Nothing Orca does not provide is shown.
   for (const t of ['unknown', 'Unknown', 'Tokens', 'Cost', 'Quota', 'No linked workers', 'Type', 'model model-a']) assert.ok(!text.includes(t), t)
@@ -407,13 +407,14 @@ test('the usage card warns only when used up, counts down while open, and keeps 
   const alerts = () => all(root, (n) => n.className.startsWith('usage-alert')).map((n) => n.textContent)
   // 92% used is not a warning by itself; 100% is.
   assert.deepEqual(alerts(), ['✕ Week used up, back in 4d'])
-  assert.ok(summary().textContent.includes('in 3h 10m') && summary().textContent.includes('8%'))
-  // The used-up line reads as 100% used with a full bar; the other stays "% left".
+  assert.ok(summary().textContent.includes('in 3h 10m') && summary().textContent.includes('92%'))
+  // Every line shows what is used: the figure, the bar and its spoken name.
   const texts = (cls: string) => all(root, (n) => n.className === cls)
-  assert.deepEqual(texts('usage-left').map((n) => n.textContent), ['8%', '100% used'])
-  assert.deepEqual(texts('meter-track').map((n) => [n.attrs['aria-label'], n.attrs['aria-valuenow']]), [['codex session left', '8'], ['codex week used', '100']])
+  assert.deepEqual(texts('usage-used').map((n) => n.textContent), ['92%', '100%'])
+  assert.equal(root.find((n) => n.className === 'usage-key')!.textContent, '% used · ↻ resets')
+  assert.deepEqual(texts('meter-track').map((n) => [n.attrs['aria-label'], n.attrs['aria-valuenow']]), [['codex session used', '92'], ['codex week used', '100']])
   assert.ok(summary().attrs['aria-label'].includes('Week 100% used, resets '))
-  assert.ok(summary().attrs['aria-label'].startsWith('codex. Session 8% left, resets in 3h 10m, '))
+  assert.ok(summary().attrs['aria-label'].startsWith('codex. Session 92% used, resets in 3h 10m, '))
   assert.ok(all(root, (n) => n.title.startsWith('Resets ')).length === 3) // two times and the warning carry the date
   now += 11 * M
   ticks.forEach((f) => f())
