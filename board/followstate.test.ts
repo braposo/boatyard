@@ -152,6 +152,14 @@ test('an agent changed outside Boatyard stops it, and it says so', async () => {
   assert.equal(c.sets().length, count)
   assert.equal(c.state().b1.stopped.agent, 'codex')
   assert.equal(c.world.notes.length, 1)
+
+  // Confirming again starts over, also when no check has seen the change yet.
+  c.world.used = { claude: 10, codex: 10 }
+  await c.turnOn('Alpha')
+  c.world.bots[0].agent = 'claude'
+  await c.turnOn('Alpha')
+  assert.equal(c.state().b1.stopped, undefined)
+  assert.equal(c.state().b1.before, 'claude')
   c.done()
 })
 

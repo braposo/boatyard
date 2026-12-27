@@ -215,7 +215,8 @@ export function createFollower({ own, home, run, now = () => Date.now(), notify 
       const state = await load()
       if (!state) throw refuse(UNREADABLE.state)
       const old = state.bots[bot.id]
-      const fresh = !old || old.stopped
+      // Changed elsewhere, even if no check has seen it yet: this confirm starts over from what it is now.
+      const fresh = !old || old.stopped || (old.agent !== bot.agent && old.pending?.agent !== bot.agent)
       const start = () => (fresh ? { name: bot.name, type, before: bot.agent, agent: bot.agent, model: null, changes: [] } : { ...old, type, model: old.type === type ? old.model : null })
       const d = decideFor(start(), bot, await pickerLists(), eff)
       return {
