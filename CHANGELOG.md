@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+No new permissions.
+
+### Home Chat cleanup
+
+- New bots get `home-chat-cleanup` in the core skill pack. It puts open and promised work on items, saves lasting facts, says what it recorded, then starts a fresh Home Chat. Bots you already have do not get it.
+- The Janitor's figures mark heavy chats that are a bot's Home Chat. It asks you on a Needs you item whether to clean one up, and passes your yes into that Home Chat.
+
 ## 0.22.1
 
 No new permissions.

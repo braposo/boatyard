@@ -7,7 +7,7 @@ import { createStore, isName } from './skillstore.mjs'
 import { createActivate } from '../worker.mjs'
 
 // Everything here is synthetic: a temp "home" with invented bots and skills.
-const CORE = ['unslop', 'sync-memory']
+const CORE = ['unslop', 'sync-memory', 'home-chat-cleanup']
 const skill = (dir: string, name: string, desc = 'A made-up skill.') => {
   mkdirSync(join(dir, name), { recursive: true })
   writeFileSync(join(dir, name, 'SKILL.md'), `---\nname: ${name}\ndescription: ${desc}\n---\n\nBody.\n`)
