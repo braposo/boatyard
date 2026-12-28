@@ -158,7 +158,7 @@ test('an item carries the providers of its workers, running first, each once', (
 })
 
 // Status read with Open (public) and Quill (private), one made-up answer at a time.
-async function statusOf({ worktrees = [] as object[], agents = [] as object[], supervised = [] as object[], work = [] as object[], panes = [] as object[] }) {
+async function statusOf({ worktrees = [] as object[], agents = [] as object[], supervised = [] as object[], work = [] as object[], panes = [] as object[], shown = false }) {
   const run = async (args: string[]) => {
     const k = args.join(' ')
     const bot = (id: string, name: string) => ({ id, name, agent: 'claude', paused: false, linked: [], chats: { count: 1, home: true } })
@@ -168,7 +168,8 @@ async function statusOf({ worktrees = [] as object[], agents = [] as object[], s
     if (k === 'orchestration worker-list --json') return ok({ workers: supervised })
     if (k === 'agent list --json') return ok({ agents })
     if (k.startsWith('worktree ps ')) return ok({ worktrees })
-    // worker-show fails too.
+    // worker-show fails too, unless `shown`: then it answers and names no chat.
+    if (shown && k.startsWith('orchestration worker-show ')) return ok({ dispatch: { id: args[3], assigneePaneKey: null } })
     throw Object.assign(new Error('unexpected'), { code: 'cli_failed' })
   }
   const space = { id: 'folder:q', kind: 'folder', name: 'q', path: '/x/q', branch: null, hostId: 'local', status: { state: 'working', unread: false, terminalCount: 1, lastActivityAt: 1 } }
@@ -207,6 +208,8 @@ test('a private bot\u2019s worker whose session cannot be read does not show as 
   const work = [{ dispatchId: 'ctx_q', title: 'Secret work', state: 'working', agent: 'claude', workspace: 'o', startedAt: 5 }]
   const supervised = [{ dispatchId: 'ctx_q', taskId: 't_q', state: 'ready', liveness: 'live', agent: 'claude', terminal: 'sw_q', terminalState: 'active', workspace: 'folder:o' }]
   counted(await statusOf({ worktrees, agents, work, supervised }))
+  // The same when worker-show answers but names no chat.
+  counted(await statusOf({ worktrees, agents, work, supervised, shown: true }))
   // With no such worker the same chat is the folder's.
   const r = await statusOf({ worktrees, agents })
   assert.deepEqual(r.chats.map((c: any) => c.bot), ['Open'])
@@ -219,4 +222,9 @@ test('an unlisted chat shows only in a bot\u2019s own folder, though \u2018bot\u
   const agents = normalizeAgents({ ok: true, result: { agents: [running(OPEN_SPAWN, 'r::/o'), running(SECRET_CHAT, 'r::/h')] } })
   const out = buildChats({ agents, chatsByBot: new Map(), tree, ownerOf, strict: true, hiddenBots: ['Hidden'], names: projectNamer(), now: 1 })
   assert.deepEqual([out.running, out.omitted.running], [[], 0])
+})
+
+test('a chat with a session row but no listed workspace is only counted while a bot is hidden', async () => {
+  const worktrees = [WS('r::/a', 'a', { agents: [{ orcaSessionId: OPEN_SPAWN }] })]
+  for (const worktreeId of ['', 'r::/gone']) counted(await statusOf({ worktrees, agents: [running(OPEN_SPAWN, worktreeId)] }))
 })

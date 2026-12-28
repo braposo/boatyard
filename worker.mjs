@@ -420,7 +420,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       // Where a worker that may be a hidden bot's has a session nothing could read.
       const unreadWorkerPlaces = new Set()
       for (const row of asked) {
-        if (!row.dispatchId || sessions.has(row.dispatchId)) continue
+        if (!row.dispatchId || sessions.get(row.dispatchId)?.sessionId) continue
         const at = place(row)
         if (!at.show) unreadWorkerPlaces.add(at.worktreeId)
       }

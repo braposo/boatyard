@@ -197,7 +197,7 @@ export function buildChats({ agents, chatsByBot, tree, ownerOf, strict, skippedB
       // A session another chat started is not listed as a chat. A bot that was not read may own an
       // unlisted one. While a bot is hidden, so may a chat with no session row yet (a helper that began
       // between the two reads), or one beside a worker whose session could not be read.
-      const doubtful = strict && Boolean(tree) && !s?.parent && (!s || unreadWorkerPlaces.has(a.worktreeId))
+      const doubtful = strict && Boolean(tree) && !s?.parent && (!s || !tree.worktrees.has(a.worktreeId) || unreadWorkerPlaces.has(a.worktreeId))
       if (!tree || s?.parent || skippedBots > 0 || doubtful) {
         leaveOut(a, doubtful)
         continue
