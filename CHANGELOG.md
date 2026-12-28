@@ -8,6 +8,10 @@ No new permissions.
 
 - Before going on with a request likely to take more back and forth, Coordinator asks whether to start a new chat for it. On yes, it hands that chat a short summary. It reaches Coordinators you already have once this version is running, because they read the guide before any work.
 
+## 0.22.2
+
+No new permissions.
+
 ### Home Chat cleanup
 
 - New bots get `home-chat-cleanup` in the core skill pack. It puts open and promised work on items, saves lasting facts, says what it recorded, then starts a fresh Home Chat. Bots you already have do not get it.
