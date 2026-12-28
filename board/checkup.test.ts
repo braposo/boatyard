@@ -49,6 +49,16 @@ test('reads real times from an item and never guesses a missing one', () => {
   assert.equal(bare.waitingSince, null)
 })
 
+test('a worker whose chat was closed on purpose is not counted as failed', () => {
+  const link = (ref: string, reason?: string) => ({ kind: 'dispatch', ref, state: 'failed', settledAt: NOW - DAY, reason })
+  const read = (links: any[]) => normalizeItem({ uid: 'x3', number: 5, title: 't', status: 'waiting', links }, 'Alpha') as any
+  const closed = read([link('ctx_1', "The worker's chat was closed in Orca")])
+  assert.equal((checkup([closed], ['Alpha'], NOW)[0] as any).failed, 0)
+  assert.equal(closed.workers[0].state, 'failed') // the item page still shows what Orca says
+  const mixed = read([link('ctx_1', "The worker's chat was closed in Orca"), link('ctx_2', 'The agent process exited'), link('ctx_3')])
+  assert.equal((checkup([mixed], ['Alpha'], NOW)[0] as any).failed, 2)
+})
+
 test('template list is short, linked only to the allowed addresses, and copies no upstream text', () => {
   assert.ok(TEMPLATES.length >= 1 && TEMPLATES.length <= 5)
   for (const t of TEMPLATES as any[]) {
