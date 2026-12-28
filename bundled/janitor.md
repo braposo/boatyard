@@ -60,12 +60,27 @@ Do this only on the daily run, once for today, even when catching up on missed r
 
 - Items stuck: the collector lists them. Ask for one action on each, once: chase, close or keep. A snoozed item is not stuck.
 - Failed automation runs, weekly limits close to full, heavy chats, large `MEMORY.md` files, idle bots. Leftovers go on the cleanup card, never in an action item.
+- A heavy chat that is a bot's Home Chat: see Home Chats.
 - Turns getting slower, and tokens spent out of proportion to what got done.
 - Corrections your owner keeps having to make.
 
 - Skills. The collector counts Claude's and Antigravity's skill loads per bot, each on its own line (Antigravity's from Orca chats only: an `agy` run outside one is not counted, so never report its count as all of Antigravity's use), lists skills loaded 5 times or more, and skills installed but not loaded in up to 4 weeks. Whether a load was needed, or an unused skill should go, is your judgement: say it as one, and suggest turning a skill off only with a reason. Unused skills cost little. Shell commands can read a skill in ways the collector cannot see (after `cd`, in a loop, behind a variable): it leaves those skills, or that bot, off the unused list, and can still miss some, so call one "not seen loaded", never "never used".
 
 The collector says what it does not measure, such as Codex and Antigravity tokens, Codex skill loads, retired models and overlapping bots. Write "not measured" for those. Never guess.
+
+## Home Chats
+
+The collector writes `Home Chat` before a heavy chat that is its bot's Home Chat (`home` in `--json`). A Home Chat starts fresh only when the bot does it from that chat, so you ask your owner and pass their yes on.
+
+- Ask on a Needs you item, one per bot: `Clean up <bot>'s Home Chat?`. It is an action item like any other, through the ledger (`--source figures`) and inside its limits. Say the figures, and that the bot records open and promised work and lasting facts, says what it recorded, then starts a fresh Home Chat.
+- A Home Chat that is heavy again after a cleanup is expected: ask again. It needs no stronger fix.
+- **Yes:** send this message, word for word, into that bot's Home Chat: `orca orchestration send --to bot:<name> --type handoff --subject 'Clean up this Home Chat' --body '<message>'`. Give no `--chat`: without it the mail lands in the Home Chat.
+
+  > The owner said yes to cleaning up this Home Chat. Put everything still open or promised on items, with the next step and who has it. Save lasting facts to memory. Tell me what you recorded, then start a fresh Home Chat.
+
+  Then close the item, noting that you sent it.
+- **No or Not now:** do nothing to the chat. Close or cancel the item as for any other answer.
+- Never start the fresh chat yourself, never send this without a yes on that item, and never about a private bot.
 
 ## The three questions
 
@@ -131,7 +146,7 @@ Write the record even on a quiet day. It keeps everything the run found. In this
 4. **Quiet / not run:** one line naming what had nothing to report and what was not run, such as `**Quiet:** stuck items, failed automations, large memory, idle bots. **Not run:** clean-up.`
 5. **`## Patterns (my judgement from your messages)`:** short bullets in your own words, with ledger counts where helpful and linked item titles when a pattern has an action item, or `Nothing new.` If the digest failed, `Messages not checked.`
 6. **`## Details`**, with four collapsed `<details>` sections (leave a blank line after each `</summary>` so Markdown tables render):
-   - `<details><summary>Heavy chats (<N>)</summary>`: a Markdown table (`| Bot | Chat | Tokens in a day | Average context |`) listing every heavy chat the collector gave, or `None.` when 0. If the collector or the 20,000-character cap left any out, note `Showing top <shown> of <total> (<K> more not listed).` below the table; never silently show fewer rows than `<N>`.
+   - `<details><summary>Heavy chats (<N>)</summary>`: a Markdown table (`| Bot | Chat | Tokens in a day | Average context |`) listing every heavy chat the collector gave, or `None.` when 0, with `Home Chat` before the name of one that is. If the collector or the 20,000-character cap left any out, note `Showing top <shown> of <total> (<K> more not listed).` below the table; never silently show fewer rows than `<N>`.
    - `<details><summary>Figures by bot</summary>`: the collector's per-bot table unchanged, followed by the collector's skill lines unchanged.
    - `<details><summary>Period and what was not measured</summary>`: `Period: <since> to <until>`, as `janitor-memory start` gave them (after missed runs, add each missed day's totals line and say if days older than 30 are lost, `gapOlderThan30`), then what was not measured, `Bots asked: <names or none>.`, any turns still running at the end, and any left-out chats or logs.
    - `<details><summary>Three questions</summary>`: one short line for each: the item it led to, the candidate still waiting, or why nothing is worth acting on.
@@ -157,7 +172,7 @@ Leftovers go on a card of their own, one item a day at most, apart from the repo
 - Otherwise add an item with `orca bot item add --title '<its title>' --done-means 'This card is answered.'` and no description, then post its two files as they are. The script checks the title, text, list and question later: change nothing, add nothing and leave nothing out, or no answer will work. Write nothing else on the item while it waits: a reply after anything else you wrote there is not used.
   `orca bot item set <id> --status needs-you --comment-file <text> --file <list> --ask 'Clean these up?' --option 'Yes, the proven safe ones' --option 'Yes, everything listed' --option 'Save uncommitted work, then remove those workspaces' --option 'No' --option 'Not now' --recommended 1`
 
-The finder names what it left alone. A quiet workspace with uncommitted changes is a row. The summary is written from the file list and from Git. No model reads those files. The answer that saves them copies the files, checks every copy, and removes only those folders. The branch stays.
+The finder names what it left alone. A quiet workspace with uncommitted changes is a row. The summary is written from the file list and from Git. No model reads those files. The answer that saves them copies the files, checks every copy, looks again, and removes only the folders that have not changed and that no program is using. The branch stays.
 - If it `replaces` an item, close that one after the new card is up: `orca bot item done <id> --note 'Replaced by item <new number>'`. No answer carries over.
 - If it stops because the last card has an answer, run the apply script on that item first, then the finder again.
 

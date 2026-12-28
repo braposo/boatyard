@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -8,7 +8,7 @@ import { assert, test } from 'orca/testing'
 import { cleanApply } from './cleanapply.mjs'
 import { cleanFind } from './cleanfind.mjs'
 import { exec as realExec, githubRepo, isSelfContained } from './cleanread.mjs'
-import { removeTree } from './cleansave.mjs'
+import { MAX_FILES, parseStatus, removeTree } from './cleansave.mjs'
 import { MAX_CARD, OPTIONS, QUESTION, branchUrl, cardText, linked, parseReply, pickRows, readReplies, tidy } from './cleanup.mjs'
 
 // Made-up bots, items and throwaway repositories. "Quill" is the made-up private bot. SECRET marks what
@@ -936,7 +936,7 @@ test('removal never follows a junction out of the folder, and an inside junction
   }
 })
 
-test('save then remove copies untracked, modified, staged and ignored files, keeps the branch, and leaves a rebuildable file behind', async () => {
+test('save then remove copies untracked, modified, staged and ignored files, keeps the branch, and leaves a rebuilt folder behind', async () => {
   const c = small()
   try {
     const dir = c.tree(c.demo, 'kinds')
@@ -968,8 +968,8 @@ test('save then remove copies untracked, modified, staged and ignored files, kee
     assert.match(text, /\.env \(ignored, nowhere else\)/)
     assert.match(text, /extra\.txt \(deleted here\)/)
     assert.match(text, /Does not look safe to remove without saving/)
-    assert.match(text, /node_modules\/ \(ignored, rebuilt by the project\)/)
-    assert.match(text, /built\.tsbuildinfo \(ignored, rebuilt by the project\)/)
+    assert.match(text, /Can be lost: node_modules\/ \(rebuilt by the project\)\./)
+    assert.match(text, /built\.tsbuildinfo \(ignored, nowhere else\)/)
     assert.doesNotMatch(text, /SECRET/)
     assert.doesNotMatch(whats(text).join('\n'), /Workspace open/)
     assert.match(text, /quiet workspaces with uncommitted changes and an open terminal: open/)
@@ -995,7 +995,7 @@ test('save then remove copies untracked, modified, staged and ignored files, kee
     }
     assert.equal(readFileSync(join(saved, 'files', '.env'), 'utf8'), 'SECRET-ENV')
     assert.deepEqual([...readFileSync(join(saved, 'index', 'staged.bin'))], [...staged])
-    assert.ok(!existsSync(join(saved, 'files', 'node_modules')) && !existsSync(join(saved, 'files', 'built.tsbuildinfo')) && !existsSync(join(saved, 'files', 'extra.txt')))
+    assert.ok(!existsSync(join(saved, 'files', 'node_modules')) && !existsSync(join(saved, 'files', 'extra.txt')))
     assert.ok(!c.acts().some((a) => a.includes('--force')))
   } finally {
     c.clean()
@@ -1032,6 +1032,177 @@ test('a file that changed, or a junction added after the card, leaves the worksp
     assert.equal(readFileSync(join(changed, 'new.txt'), 'utf8'), 'second')
     assert.equal(readFileSync(join(outside, 'precious.txt'), 'utf8'), 'only copy')
     assert.ok(existsSync(linked) && existsSync(join(linked, 'new.txt')))
+  } finally {
+    c.clean()
+  }
+})
+
+const SAVE = 'Save uncommitted work, then remove those workspaces'
+const put = (dir: string, rel: string, text = rel) => (mkdirSync(join(dir, rel, '..'), { recursive: true }), writeFileSync(join(dir, rel), text))
+const ignoring = (dir: string, ...lines: string[]) => (writeFileSync(join(dir, '.gitignore'), `${lines.join('\n')}\n`), git(dir, 'add', '.gitignore'), git(dir, 'commit', '-qm', 'ignoring'))
+const savedAt = (c: any, name: string) => join(c.home, 'orca', 'saved-leftovers', '2027-01-20', name, 'files')
+
+test('ignored files in build, dist and coverage are copied, and one that appears after the card keeps the workspace', async () => {
+  const c = computer()
+  try {
+    const demo = c.repo('demo')
+    const [whole, late] = ['whole', 'late'].map((name) => {
+      const dir = c.tree(demo, name)
+      put(dir, 'build/webpack.js')
+      ignoring(dir, '.env', 'dist/', 'coverage/', '*.local', '__pycache__/', 'node_modules/')
+      git(dir, 'add', '-A')
+      git(dir, 'commit', '-qm', 'build')
+      for (const f of ['build/.env', 'build/notes.local', 'dist/deep/hand-written.md', 'coverage/notes.md', '__pycache__/a.pyc', 'node_modules/p/i.js']) put(dir, f, `${name} ${f}`)
+      unlinkSync(join(dir, 'base.txt'))
+      return dir
+    })
+    const card = await c.find()
+    const text = bare(c.list(card))
+    for (const f of ['build/.env', 'build/notes.local', 'dist/deep/hand-written.md', 'coverage/notes.md']) assert.ok(text.includes(`${f} (ignored, nowhere else)`), f)
+    assert.doesNotMatch(text, /Looks safe to remove/)
+    assert.match(text, /Can be lost: (__pycache__\/|node_modules\/) \(rebuilt by the project\), (__pycache__\/|node_modules\/) \(rebuilt by the project\)\./)
+    c.post(50, card)
+    put(late, 'dist/added-later.md')
+    c.answer(50, SAVE)
+    const out = await c.apply(50)
+    assert.deepEqual([out.done, out.skipped, out.failed], [1, 1, 0])
+    assert.ok(!existsSync(whole) && existsSync(join(late, 'dist', 'added-later.md')) && existsSync(join(late, 'build', '.env')))
+    for (const f of ['build/.env', 'build/notes.local', 'dist/deep/hand-written.md', 'coverage/notes.md']) assert.equal(readFileSync(join(savedAt(c, 'whole'), f), 'utf8'), `whole ${f}`)
+  } finally {
+    c.clean()
+  }
+})
+
+test('a second repository inside an ignored folder is never removed, on the card or after it', async () => {
+  const c = computer()
+  try {
+    const demo = c.repo('demo')
+    const [had, clean, late] = ['had', 'clean', 'late'].map((name) => {
+      const dir = c.tree(demo, name)
+      ignoring(dir, 'dist/')
+      return dir
+    })
+    const nest = (dir: string) => {
+      const inner = join(dir, 'dist', 'inner')
+      mkdirSync(inner, { recursive: true })
+      execFileSync('git', ['init', '-q', inner])
+      commit(inner, 'unpushed.txt', 'only copy')
+      return join(inner, 'unpushed.txt')
+    }
+    const kept = [nest(had), nest(clean)]
+    for (const dir of [had, late]) put(dir, 'new.txt')
+    const card = await c.find()
+    assert.deepEqual(whats(c.list(card)), ['Workspace late in demo'])
+    assert.match(c.list(card), /a second Git repository inside: had\./)
+    c.post(50, card)
+    kept.push(nest(late))
+    c.answer(50, SAVE)
+    const out = await c.apply(50)
+    assert.deepEqual([out.done, out.skipped], [0, 1])
+    assert.match(readFileSync(out.result, 'utf8'), /second Git repository/)
+    for (const f of kept) assert.equal(readFileSync(f, 'utf8'), 'only copy')
+  } finally {
+    c.clean()
+  }
+})
+
+test('a change made while the copy runs leaves the workspace whole', async () => {
+  const changes: Record<string, (dir: string) => void> = {
+    edited: (dir) => writeFileSync(join(dir, 'new.txt'), 'later'),
+    added: (dir) => writeFileSync(join(dir, 'added.txt'), 'later'),
+    tracked: (dir) => writeFileSync(join(dir, 'base.txt'), 'later'),
+    staged: (dir) => git(dir, 'add', 'new.txt'),
+    committed: (dir) => git(dir, 'commit', '-qm', 'later', '--allow-empty')
+  }
+  for (const [name, change] of Object.entries(changes)) {
+    const c = computer()
+    try {
+      const dir = c.tree(c.repo('demo'), name)
+      writeFileSync(join(dir, 'new.txt'), 'first')
+      c.post(50, await c.find())
+      c.answer(50, SAVE)
+      // Git writes the patch after every file has been copied and checked.
+      let done = false
+      c.on((a) => {
+        if (!done && a.includes('diff') && a.includes('--cached')) (done = true), change(dir)
+      })
+      const out = await c.apply(50)
+      assert.deepEqual([done, out.done, out.skipped, out.failed], [true, 0, 1, 0], name)
+      assert.ok(existsSync(join(dir, 'new.txt')) && existsSync(join(dir, 'base.txt')) && !existsSync(`${dir}.removing`), name)
+    } finally {
+      c.clean()
+    }
+  }
+})
+
+// Only Windows refuses to move a folder that a program is working in.
+if (process.platform === 'win32') {
+  test('a program working in a subfolder is found before anything is deleted', async () => {
+    const c = computer()
+    let program: ReturnType<typeof spawn> | undefined
+    try {
+      const dir = c.tree(c.repo('demo'), 'busy')
+      put(dir, 'sub/kept.txt')
+      git(dir, 'add', '-A')
+      git(dir, 'commit', '-qm', 'sub')
+      writeFileSync(join(dir, 'new.txt'), 'x')
+      c.post(50, await c.find())
+      program = spawn(process.execPath, ['-e', 'console.log(1); setInterval(() => {}, 1000)'], { cwd: join(dir, 'sub'), env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['ignore', 'pipe', 'ignore'] })
+      await new Promise((ready) => program!.stdout!.once('data', ready))
+      c.answer(50, SAVE)
+      const out = await c.apply(50)
+      assert.deepEqual([out.done, out.skipped, out.failed], [0, 1, 0])
+      assert.match(readFileSync(out.result, 'utf8'), /a program is using it/)
+      for (const f of ['base.txt', 'new.txt', 'sub/kept.txt', '.git']) assert.ok(existsSync(join(dir, f)), f)
+    } finally {
+      if (program) {
+        const gone = new Promise((done) => program!.once('exit', done))
+        program.kill()
+        await gone
+      }
+      c.clean()
+    }
+  })
+}
+
+test('new folders, ignored folders, accented names and renames are summarised, copied and removed', async () => {
+  const c = computer()
+  try {
+    const demo = c.repo('demo')
+    const dir = c.tree(demo, 'odd')
+    ignoring(dir, 'private/')
+    for (const f of ['src/a.ts', 'src/inner/b.ts', 'private/key.txt', 'caf\u00e9.txt', 'a b c.txt', 'src/node_modules/p/i.js']) put(dir, f)
+    git(dir, 'mv', 'base.txt', 'mov\u00e9 d.txt')
+    const staged = c.tree(demo, 'staged') // the staged version is in no commit, the file on disk is
+    writeFileSync(join(staged, 'base.txt'), 'staged only')
+    git(staged, 'add', 'base.txt')
+    writeFileSync(join(staged, 'base.txt'), 'base.txt')
+    const card = await c.find()
+    const text = bare(c.list(card))
+    assert.doesNotMatch(text, /could not be read/)
+    for (const f of ['src/a.ts (untracked', 'src/inner/b.ts (untracked', 'private/key.txt (ignored', 'caf\u00e9.txt (untracked', 'a b c.txt (untracked', 'mov\u00e9 d.txt (staged']) assert.ok(text.includes(f), f)
+    assert.match(text, /Workspace staged in demo: .*Does not look safe to remove without saving/)
+    c.post(50, card)
+    c.answer(50, SAVE)
+    const out = await c.apply(50)
+    assert.deepEqual([out.done, out.skipped, out.failed], [2, 0, 0])
+    assert.ok(!existsSync(dir) && !existsSync(`${dir}.removing`))
+    for (const f of ['src/a.ts', 'src/inner/b.ts', 'private/key.txt', 'caf\u00e9.txt', 'a b c.txt']) assert.equal(readFileSync(join(savedAt(c, 'odd'), f), 'utf8'), f)
+    assert.equal(readFileSync(join(savedAt(c, 'odd'), 'mov\u00e9 d.txt'), 'utf8'), 'base.txt')
+    assert.deepEqual(parseStatus('R  new.txt\0old.txt\0?? x\0').entries.map((e: any) => e.path), ['new.txt', 'x'])
+  } finally {
+    c.clean()
+  }
+})
+
+test('more uncommitted files than can be copied are named and left in place', async () => {
+  const c = computer()
+  try {
+    const dir = c.tree(c.repo('demo'), 'big')
+    for (let i = 0; i <= MAX_FILES; i += 1) put(dir, `out/${i}`, '')
+    const card = await c.find(NOW, '--preview')
+    assert.match(card.notes.join('\n'), /more uncommitted files than can be copied: big\./)
+    assert.equal(card.rows, 0)
   } finally {
     c.clean()
   }

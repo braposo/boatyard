@@ -15,7 +15,7 @@ import { begin, plain, readItems, readPlaces, result, slashes, slugOfPath, withD
 import { mentions } from './digest.mjs'
 import { branchUrl, pullUrl, repoUrl, tidy } from './cleanup.mjs'
 import { busyChats, chatItems } from './cleanchats.mjs'
-import { inspect, outsideLink, parseStatus, summary } from './cleansave.mjs'
+import { STATUS_ARGS, finger, inspect, outsideLink, parseStatus, summary } from './cleansave.mjs'
 import { launcherPath } from './orcapath.mjs'
 
 const PR_LIMIT = 1000
@@ -234,7 +234,7 @@ async function isOnlyRecord(ctx, dir, gitDir) {
 
 /** Can Git vouch for what is in a workspace? Not when it was told not to look at a tracked file
  *  (skip-worktree or assume-unchanged), or with a repository inside it. */
-async function isVouchedFor(ctx, dir) {
+export async function isVouchedFor(ctx, dir) {
   if (!(await isOnlyRecord(ctx, dir, (await gitIn(ctx, dir, 'rev-parse', '--absolute-git-dir')).trim()))) return false
   return !(await gitIn(ctx, dir, 'ls-files', '-v', '-s')).split('\n').some((l) => /^[a-zS] /.test(l) || /^. 160000 /.test(l))
 }
@@ -291,18 +291,17 @@ async function scanWorkspaces(ctx, row) {
     const using = inUse.has(w.id)
     if (using && row?.kind !== 'unsaved') continue
     const repo = ctx.repos.find((r) => r.id === w.repoId)
-    const status = await gitIn(ctx, w.path, 'status', '--porcelain=v1', '--ignored', '--untracked-files=normal', '--ignore-submodules=none')
+    const status = await gitIn(ctx, w.path, ...STATUS_ARGS)
     const parsed = parseStatus(status)
     const dirty = parsed.bad || parsed.entries.some((e) => e.xy !== '!!')
     const name = tidy(w.path.split(/[\\/]/).filter(Boolean).at(-1))
     if (!dirty) {
       if (using) continue
-      const lines = status.split('\n').filter(Boolean)
       if (!(await isVouchedFor(ctx, w.path))) {
         if (!row) ctx.aside('quiet workspaces Git cannot vouch for: a tracked file it was told not to check, a submodule, an unfinished merge, or commits on no branch', name)
         continue
       }
-      const ignored = lines.map((l) => l.slice(3).replace(/\r$/, '').replace(/^"|"$/g, ''))
+      const ignored = parsed.entries.map((e) => e.path)
       const other = ignored.filter((f) => !REBUILT.test(f))
       const oid = (await gitIn(ctx, w.path, 'rev-parse', 'HEAD')).trim()
       const branch = await gitIn(ctx, w.path, 'symbolic-ref', '--short', 'HEAD').then((s) => s.trim(), () => null)
@@ -326,16 +325,16 @@ async function scanWorkspaces(ctx, row) {
     }
     if (row?.kind === 'unsaved') {
       const openTerm = (terminals.terminals ?? []).some((t) => t.worktreeId === w.id)
-      const outside = outsideLink(w.path)
-      const hold = outside ? 'a junction or symlink leads outside the workspace' : using ? 'a chat or a worker is using it' : openTerm ? 'an open terminal is using it' : ''
+      const hold = outsideLink(w.path) || (using ? 'a chat or a worker is using it' : openTerm ? 'an open terminal is using it' : '')
       if (hold) {
         out.push({ ...row, hold })
         continue
       }
     }
     // Before the file list. A link is not a file Git can hash, and the owner should see that reason.
-    if (!row && outsideLink(w.path)) {
-      ctx.aside('quiet workspaces with a junction or symlink that leads outside', name)
+    const blocked = row ? null : outsideLink(w.path)
+    if (blocked) {
+      ctx.aside(blocked.startsWith('there is a second') ? 'quiet workspaces with uncommitted changes and a second Git repository inside' : 'quiet workspaces with a junction or symlink that leads outside', name)
       continue
     }
     if (!(await isVouchedFor(ctx, w.path).catch(() => false))) {
@@ -363,22 +362,23 @@ async function scanWorkspaces(ctx, row) {
       unread('quiet workspaces with uncommitted changes that could not be read')
       continue
     }
+    if (planned.tooBig) {
+      unread('quiet workspaces with more uncommitted files than can be copied')
+      continue
+    }
     if (planned.unmerged || planned.files.some((f) => f.save && (f.odd || f.missing || !f.sha))) {
       unread('quiet workspaces with uncommitted changes that could not be read')
       continue
     }
     const openTerm = (terminals.terminals ?? []).some((t) => t.worktreeId === w.id)
-    const outside = outsideLink(w.path)
-    const hold = outside ? 'a junction or symlink leads outside the workspace' : using ? 'a chat or a worker is using it' : openTerm ? 'an open terminal is using it' : ''
+    const hold = using ? 'a chat or a worker is using it' : openTerm ? 'an open terminal is using it' : ''
     if (!row && hold) {
-      if (outside) ctx.aside('quiet workspaces with a junction or symlink that leads outside', name)
-      else if (openTerm) ctx.aside('quiet workspaces with uncommitted changes and an open terminal', name)
+      if (openTerm) ctx.aside('quiet workspaces with uncommitted changes and an open terminal', name)
       continue
     }
     const sum = summary(planned.files)
     const full = summary(planned.files, { all: true })
     const saved = planned.files.filter((f) => f.save && f.sha).map((f) => ({ path: f.path, sha: f.sha, index: f.index || '' }))
-    const finger = planned.files.filter((f) => f.save || f.lose || f.deleted).map((f) => `${[...new Set(f.kinds)].join(',')}\t${f.path}\t${f.sha ?? ''}\t${f.index ?? ''}`)
     const since = `quiet since ${day(w.lastActivityAt)}. ${sum.text} The branch stays`
     out.push({
       kind: 'unsaved',
@@ -391,7 +391,7 @@ async function scanWorkspaces(ctx, row) {
       repoUrl: repo?.github && repoUrl(repo.github),
       lose: sum.lose,
       safe: false,
-      print: [oid, branch ?? '', w.lastActivityAt, ...finger],
+      print: [oid, branch ?? '', w.lastActivityAt, ...finger(planned.files)],
       ...(hold ? { hold } : {}),
       target: { id: w.id, path: w.path, dir: repo?.path, branch, files: saved }
     })

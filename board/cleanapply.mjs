@@ -6,7 +6,7 @@ import { homedir } from 'node:os'
 import { NO_DAYS, commitUrl, linked, readReplies, resultText, tidy } from './cleanup.mjs'
 import { main } from './cleanfind.mjs'
 import { saveAndRemove } from './cleansave.mjs'
-import { exec as realExec, findAgain, openContext } from './cleanread.mjs'
+import { exec as realExec, findAgain, isVouchedFor, openContext } from './cleanread.mjs'
 import { mentions } from './digest.mjs'
 import { openState, readCardItem } from './cleanstate.mjs'
 import { DAY_MS, stop } from './collect.mjs'
@@ -69,7 +69,7 @@ async function applyRow(ctx, row) {
   if (now.hold) return { state: 'skipped', note: now.hold }
   if (now.safe !== row.safe || JSON.stringify(now.print) !== JSON.stringify(row.print)) return { state: 'skipped', note: 'it changed since the card' }
   if (row.kind === 'item') return { state: 'ask', note: `ask ${row.target.bot} to close it` }
-  if (row.kind === 'unsaved') return saveAndRemove(ctx, now)
+  if (row.kind === 'unsaved') return saveAndRemove(ctx, now, isVouchedFor)
   const [program, args] = ACTS[row.kind](now.target)
   let worked = true
   let out = ''

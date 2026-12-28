@@ -2,16 +2,30 @@
 // following a junction or a symlink. Listing, copying and checking happen here. No model reads a file.
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { createReadStream, existsSync, lstatSync, readlinkSync, readdirSync, realpathSync, rmdirSync, unlinkSync } from 'node:fs'
+import { createReadStream, existsSync, lstatSync, readlinkSync, readdirSync, realpathSync, renameSync, rmdirSync, unlinkSync } from 'node:fs'
 import { copyFile, mkdir, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { plain, result, withDbs } from './collectread.mjs'
 
-/** Ignored paths a project can rebuild. Losing them loses nothing that is only on this computer. */
-const REBUILD = /(^|\/)(node_modules|__pycache__|\.pytest_cache|dist|coverage|\.next|\.turbo|build)(\/|$)/
-export const rebuildable = (rel) => REBUILD.test(rel.replaceAll('\\', '/')) || /\.(tsbuildinfo|pyc)$/.test(rel)
+/** Folders a project rebuilds with one command: the same ones the clean workspace path leaves behind.
+ *  build, dist, coverage and the rest are copied, because they can be the only copy. */
+const REBUILD_SEG = new Set(['node_modules', '__pycache__', '.pytest_cache'])
+/** The rebuilt folder that holds this path, with a trailing slash, or '' when nothing here is rebuilt.
+ *  A file that only has such a name is not a folder, and is kept. */
+export function rebuildRoot(rel) {
+  const raw = slashes(rel)
+  const parts = raw.split('/').filter(Boolean)
+  const at = parts.findIndex((p, i) => REBUILD_SEG.has(p) && (i < parts.length - 1 || raw.endsWith('/')))
+  return at < 0 ? '' : `${parts.slice(0, at + 1).join('/')}/`
+}
+export const rebuildable = (rel) => rebuildRoot(rel) !== ''
+/** More than this is not copied, and the workspace stays. */
+export const MAX_FILES = 2000
+export const MAX_BYTES = 500 * 1024 * 1024
+/** One status listing for the card and for the check just before a folder is removed. `-z` keeps real names. */
+export const STATUS_ARGS = ['status', '--porcelain=v1', '-z', '--ignored', '--untracked-files=normal', '--ignore-submodules=none']
 
 const leaf = (p) => p.split(/[\\/]/).filter(Boolean).at(-1) ?? 'workspace'
 const slashes = (p) => p.replaceAll('\\', '/')
@@ -49,7 +63,8 @@ export function leavesWorkspace(root, linkPath) {
   return rel !== '' && (rel.startsWith('..') || isAbsolute(rel))
 }
 
-/** A sentence when a link leads outside, or when the tree cannot be walked. Null when removal may look. */
+/** A sentence when a link leads outside, a second Git repository is inside, or the tree cannot be walked.
+ *  Null when removal may look. */
 export function outsideLink(root) {
   let own
   try {
@@ -70,6 +85,8 @@ export function outsideLink(root) {
     }
     for (const f of all) {
       const p = join(dir, f.name)
+      // Its commits may be nowhere else, whether or not the folder around it is ignored.
+      if (dir !== root && f.name.toLowerCase() === '.git') return `there is a second Git repository inside (${slashes(relative(root, dir))})`
       if (f.isSymbolicLink()) {
         if (leavesWorkspace(root, p)) return `a junction or symlink leads outside the workspace (${slashes(relative(root, p))})`
       } else if (f.isDirectory()) stack.push(p)
@@ -99,24 +116,48 @@ export function removeTree(root) {
   return { ok: true }
 }
 
-/** `git status --porcelain=v1` lines. A path this cannot read as one relative path is refused. */
+const okPath = (path) => {
+  const p = slashes(path)
+  if (!p || p.startsWith('/') || /^[a-zA-Z]:/.test(p) || p.split('/').includes('..')) return ''
+  return p
+}
+
+/** `git status --porcelain=v1 -z` records, so a name Git would quote stays the real path. A rename keeps
+ *  the new name, the file that is still in the folder. Anything unexpected is refused. */
 export function parseStatus(text) {
+  const parts = String(text).split('\0')
+  if (parts.at(-1) === '') parts.pop()
   const entries = []
-  for (const raw of String(text).split('\n')) {
-    const line = raw.replace(/\r$/, '')
-    if (line.length < 4) continue
-    const xy = line.slice(0, 2)
-    let path = line.slice(3)
-    if (path.startsWith('"')) {
-      if (!path.endsWith('"')) return { bad: true, entries: [] }
-      path = path.slice(1, -1)
-    }
-    if ((xy[0] === 'R' || xy[0] === 'C') && path.includes(' -> ')) path = path.slice(path.indexOf(' -> ') + 4)
-    path = slashes(path)
-    if (!path || path.startsWith('/') || /^[a-zA-Z]:/.test(path) || path.split('/').includes('..')) return { bad: true, entries: [] }
+  for (let i = 0; i < parts.length; i += 1) {
+    const rec = parts[i]
+    if (rec.length < 4 || rec[2] !== ' ') return { bad: true, entries: [] }
+    const xy = rec.slice(0, 2)
+    const path = okPath(rec.slice(3))
+    if (!path) return { bad: true, entries: [] }
     entries.push({ xy, path })
+    // The old name follows as a field of its own.
+    if (/[RC]/.test(xy)) i += 1
   }
   return { bad: false, entries }
+}
+
+/** Git names a new or ignored folder, not what is in it. This names each file, and each rebuilt folder
+ *  as one. Null when there are too many to copy. */
+function expand(root, entries) {
+  const folder = (e) => (e.xy === '??' || e.xy === '!!') && e.path.endsWith('/') && !rebuildRoot(e.path)
+  const out = entries.filter((e) => !folder(e))
+  const seen = new Set(out.map((e) => e.path))
+  const walk = (xy, rel) => {
+    for (const f of readdirSync(join(root, rel), { withFileTypes: true })) {
+      if (out.length > MAX_FILES * 2) return
+      const path = `${rel}${f.name}${f.isDirectory() ? '/' : ''}`
+      if (f.isDirectory() && !REBUILD_SEG.has(f.name)) walk(xy, path)
+      else if (!seen.has(path)) (seen.add(path), out.push({ xy, path }))
+    }
+  }
+  // Ignored first: a file in a new folder that is ignored there is listed as ignored.
+  for (const e of entries.filter(folder).sort((a, b) => a.xy.localeCompare(b.xy))) walk(e.xy, e.path)
+  return out.length > MAX_FILES * 2 ? null : out
 }
 
 /** One record per path: what would be copied, and what would be lost because a project rebuilds it. */
@@ -124,11 +165,19 @@ export function plan(entries) {
   if (entries.some((e) => e.xy.includes('U'))) return { unmerged: true, files: [] }
   const map = new Map()
   for (const e of entries) {
-    const cur = map.get(e.path) ?? { path: e.path, kinds: [], save: false, lose: false, deleted: false, staged: false }
+    // One line for a cache. Listing every file under node_modules would copy nothing and fill the card.
+    const collapsed = e.xy === '!!' || e.xy === '??' ? rebuildRoot(e.path) : ''
+    const path = collapsed || e.path
+    const cur = map.get(path) ?? { path, kinds: [], save: false, lose: false, deleted: false, staged: false }
+    if (collapsed) {
+      cur.kinds.push('ignored')
+      cur.lose = true
+      map.set(path, cur)
+      continue
+    }
     if (e.xy === '!!') {
       cur.kinds.push('ignored')
-      if (rebuildable(e.path)) cur.lose = true
-      else cur.save = true
+      cur.save = true
     } else if (e.xy === '??') {
       cur.kinds.push('untracked')
       cur.save = true
@@ -147,7 +196,7 @@ export function plan(entries) {
         cur.save = true
       }
     }
-    map.set(e.path, cur)
+    map.set(path, cur)
   }
   return { unmerged: false, files: [...map.values()] }
 }
@@ -159,7 +208,9 @@ function whereOf(f) {
   const place = f.places[0]
   return place === 'a commit' || place.startsWith('workspace ') ? `also in ${place}` : `also on ${place}`
 }
-const bit = (f) => `${f.path} (${kindOf(f)}, ${whereOf(f)})`
+/** A file name as it goes on the card: nothing in it may read as a link or as markup. */
+const shown = (path) => path.replace(/[\p{C}`<>]/gu, ' ').replaceAll('](', '] (')
+const bit = (f) => `${shown(f.path)} (${kindOf(f)}, ${whereOf(f)})`
 function joinSome(rows, show, max, all) {
   const shown = all ? rows : rows.slice(0, max)
   const more = shown.length < rows.length ? `, and ${rows.length - shown.length} more` : ''
@@ -172,10 +223,18 @@ export function summary(files, { all = false } = {}) {
   const lost = files.filter((f) => f.lose)
   const deleted = files.filter((f) => f.deleted && !f.save)
   const parts = [`Saved: ${saved.length ? joinSome(saved, bit, 6, all) : 'nothing'}`]
-  if (deleted.length) parts.push(`Still on the branch: ${joinSome(deleted, (f) => `${f.path} (deleted here)`, 4, all)}`)
-  const looksSafe = saved.every((f) => f.known && !f.nowhere)
+  if (deleted.length) parts.push(`Still on the branch: ${joinSome(deleted, (f) => `${shown(f.path)} (deleted here)`, 4, all)}`)
+  // "Looks safe" means nothing would be lost by removing without saving: each file, and each staged
+  // version, is in a commit. An uncommitted copy in another workspace can go too, so it does not count.
+  const committed = (f) => f.known && !f.nowhere && !f.places[0]?.startsWith('workspace ') && !f.indexOnly
+  const looksSafe = saved.every(committed)
   parts.push(looksSafe ? 'Looks safe to remove.' : 'Does not look safe to remove without saving.')
-  return { text: parts.join('. '), lose: lost.length ? joinSome(lost, (f) => `${f.path} (ignored, rebuilt by the project)`, 4, all) : '', looksSafe }
+  return { text: parts.join('. '), lose: lost.length ? joinSome(lost, (f) => `${shown(f.path)} (rebuilt by the project)`, 4, all) : '', looksSafe }
+}
+
+/** The lines a later check compares. The first three fields of a row's print are the commit, the branch and the time. */
+export function finger(files) {
+  return files.filter((f) => f.save || f.lose || f.deleted).map((f) => `${[...new Set(f.kinds)].join(',')}\t${f.path}\t${f.sha ?? ''}\t${f.index ?? ''}`).sort()
 }
 
 async function blobSet(ctx, dir) {
@@ -192,17 +251,34 @@ async function blobSet(ctx, dir) {
   return set
 }
 
+/** `-z` records of a listing as path -> object id. */
+const oids = (text, pick) => new Map(text.split('\0').filter(Boolean).map((l) => [l.slice(l.indexOf('\t') + 1), pick(l.slice(0, l.indexOf('\t')).split(' '))]))
+
+/** Git's object id of each file, a few hundred at a time. */
+async function objectIds(ctx, dir, paths) {
+  const out = []
+  for (let i = 0; i < paths.length; ) {
+    const some = []
+    for (let size = 0; i < paths.length && size < 16000; i += 1) (some.push(paths[i]), (size += paths[i].length + 3))
+    out.push(...(await git(ctx, dir, ['hash-object', '--', ...some])).split('\n').filter(Boolean).map((l) => l.trim()))
+  }
+  if (out.length !== paths.length) throw new Error('shape')
+  return out
+}
+
 /** Hashes each file that would be copied, and where those bytes already exist. Read only. */
 export async function inspect(ctx, dir, repo, entries) {
-  const planned = plan(entries)
+  const each = expand(dir, entries)
+  if (!each) return { tooBig: true, files: [] }
+  const planned = plan(each)
   if (planned.unmerged) return planned
-  const seen = await blobSet(ctx, dir)
+  const copy = []
+  let bytes = 0
   for (const f of planned.files) {
     if (!f.save) continue
-    const abs = join(dir, f.path)
     let st
     try {
-      st = lstatSync(abs)
+      st = lstatSync(join(dir, f.path))
     } catch {
       f.missing = true
       continue
@@ -211,14 +287,20 @@ export async function inspect(ctx, dir, repo, entries) {
       f.odd = true
       continue
     }
-    f.sha = await hashFile(abs)
-    f.git = (await git(ctx, dir, ['hash-object', '--', abs])).trim()
+    bytes += st.size
+    copy.push(f)
+  }
+  if (copy.length > MAX_FILES || bytes > MAX_BYTES) return { tooBig: true, files: [] }
+  const seen = await blobSet(ctx, dir)
+  const base = seen && repo?.base ? await git(ctx, dir, ['ls-tree', '-r', '-z', `refs/remotes/origin/${repo.base}`]).then((s) => oids(s, (x) => x[2]), () => new Map()) : new Map()
+  const index = copy.some((f) => f.staged) ? oids(await git(ctx, dir, ['ls-files', '-s', '-z']), (x) => x[1]) : new Map()
+  const ids = await objectIds(ctx, dir, copy.map((f) => f.path))
+  for (const [i, f] of copy.entries()) {
+    f.sha = await hashFile(join(dir, f.path))
+    f.git = ids[i]
     f.places = []
     f.known = Boolean(seen)
-    if (seen && repo?.base) {
-      const at = await git(ctx, dir, ['rev-parse', '--verify', `refs/remotes/origin/${repo.base}:${f.path}`]).then((s) => s.trim(), () => '')
-      if (at && at === f.git) f.places.push(repo.base)
-    }
+    if (base.get(f.path) === f.git) f.places.push(repo.base)
     if (seen && !f.places.length && seen.has(f.git)) f.places.push('a commit')
     if (seen && !f.places.length && repo) {
       for (const w of ctx.worktrees ?? []) {
@@ -237,11 +319,8 @@ export async function inspect(ctx, dir, repo, entries) {
       }
     }
     f.nowhere = Boolean(seen) && f.places.length === 0
-    if (!seen) f.nowhere = false
-    if (f.staged) {
-      const index = await git(ctx, dir, ['rev-parse', '--verify', `:${f.path}`]).then((s) => s.trim(), () => '')
-      if (index && index !== f.git) f.index = index
-    }
+    const staged = f.staged ? index.get(f.path) : ''
+    if (staged && staged !== f.git) (f.index = staged), (f.indexOnly = !seen?.has(staged))
   }
   return planned
 }
@@ -310,7 +389,7 @@ async function copyAll(ctx, root, dest, files) {
   }
   sums.sort()
   await writeFile(join(dest, 'SHA256SUMS.txt'), sums.length ? `${sums.join('\n')}\n` : '')
-  if (!files.length) await writeFile(join(dest, 'NOTE.txt'), 'Nothing was copied. The card named only files a project rebuilds, or deletions that stay on the branch.\n')
+  if (!files.length) await writeFile(join(dest, 'NOTE.txt'), 'Nothing was copied. The card named only folders a project rebuilds, or deletions that stay on the branch.\n')
   try {
     const work = await git(ctx, root, ['diff', 'HEAD'])
     const staged = await git(ctx, root, ['diff', '--cached'])
@@ -322,15 +401,30 @@ async function copyAll(ctx, root, dest, files) {
   return { ok: true, rel: `orca/saved-leftovers/${slashes(relative(join(ctx.home, 'orca', 'saved-leftovers'), dest))}` }
 }
 
-/** Copies, checks, then removes. Any doubt leaves the workspace where it is. The branch is not deleted. */
-export async function saveAndRemove(ctx, row) {
+/** Is the folder, read again from the start, still exactly what the card described? */
+async function unchanged(ctx, dir, row, vouched) {
+  if (outsideLink(dir) || !(await vouched(ctx, dir))) return false
+  const head = (await git(ctx, dir, ['rev-parse', 'HEAD'])).trim()
+  const branch = await git(ctx, dir, ['symbolic-ref', '--short', 'HEAD']).then((s) => s.trim(), () => '')
+  if (head !== row.print[0] || branch !== row.print[1]) return false
+  const parsed = parseStatus(await git(ctx, dir, STATUS_ARGS))
+  if (parsed.bad) return false
+  const now = await inspect(ctx, dir, null, parsed.entries)
+  if (now.unmerged || now.tooBig) return false
+  return JSON.stringify(finger(now.files)) === JSON.stringify(row.print.slice(3))
+}
+
+/** Copies, checks, then removes. Any doubt leaves the workspace where it is. The branch is not deleted.
+ *  `vouched` answers whether Git can speak for the folder. */
+export async function saveAndRemove(ctx, row, vouched) {
   const root = row.target.path
   const main = row.target.dir
   const stop = (note) => ({ state: 'skipped', note })
   const outside = outsideLink(root)
   if (outside) return stop(outside)
-  const busy = await busyReason(ctx, row.target.id).catch(() => 'it could not be checked again')
-  if (busy) return stop(busy)
+  const busy = () => busyReason(ctx, row.target.id).catch(() => 'it could not be checked again')
+  const first = await busy()
+  if (first) return stop(first)
   const files = row.target.files ?? []
   const dest = reserve(ctx.home, day(ctx.now), leaf(root))
   if (inside(root, dest)) return stop('the save folder would be inside the workspace')
@@ -341,17 +435,34 @@ export async function saveAndRemove(ctx, row) {
     return stop('the copy failed, so the workspace was left in place')
   }
   if (!copied.ok) return stop(`${copied.reason}, so the workspace was left in place`)
-  const again = outsideLink(root)
-  if (again) return stop(again)
-  const busyAgain = await busyReason(ctx, row.target.id).catch(() => 'it could not be checked again')
-  if (busyAgain) return stop(busyAgain)
+  // Moved aside before the last look. Windows refuses the move while a program has anything open inside,
+  // so that is found with the workspace still whole, and afterwards nothing can write to the old path.
+  const aside = `${root}.removing`
+  if (existsSync(aside)) return stop(`a folder named ${leaf(aside)} is in the way, so the workspace was left in place`)
+  try {
+    renameSync(root, aside)
+  } catch {
+    return stop('a program is using it, or it could not be moved, so the workspace was left in place')
+  }
+  const putBack = (note) => {
+    try {
+      renameSync(aside, root)
+      return stop(note)
+    } catch {
+      return { state: 'failed', note: `${note}. It could not be moved back: the whole workspace is in the folder ${leaf(aside)} beside where it was` }
+    }
+  }
+  const same = await unchanged(ctx, aside, row, vouched).catch(() => false)
+  if (!same) return putBack('it changed since the card, so the workspace was left in place')
+  const last = await busy()
+  if (last) return putBack(last)
   let removed
   try {
-    removed = removeTree(root)
+    removed = removeTree(aside)
   } catch {
-    return { state: 'failed', note: `removal stopped part way. The copies are in ${copied.rel}. What is left of the workspace was kept` }
+    return { state: 'failed', note: `removal stopped part way. The copies are in ${copied.rel}. What is left of the workspace is in the folder ${leaf(aside)} beside where it was` }
   }
-  if (!removed.ok) return stop(removed.reason)
+  if (!removed.ok) return putBack(removed.reason)
   try {
     await git(ctx, main, ['worktree', 'remove', root])
   } catch {
