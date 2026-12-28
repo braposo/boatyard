@@ -546,7 +546,7 @@ function foldEntry(run, ctx, open) {
   return li
 }
 
-/** The activity, one group per day, oldest first unless asked. `ask` is the open question: its box
+/** The activity, one group per day, in the order asked. `ask` is the open question: its box
  *  follows the comment that asked it, or closes the list when that comment is not among these. */
 function timeline(events, ctx, bot, now, { newest, ask, open }) {
   const wrap = el('div', 'days')
@@ -874,7 +874,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   const selection = createSelection()
   const filterState = { open: false }
   const doneShown = { extra: 0 } // rows opened with "Show 10 more"
-  const order = { newest: false } // the item page's activity, oldest first unless flipped
+  const order = { newest: true } // the item page's activity, newest first unless flipped
   const openFolds = new Set() // folded runs of events that are open
 
   const head = el('header', 'head')
@@ -897,6 +897,8 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   const viewButtons = {}
   const attention = el('span', 'count count-warn')
   attention.hidden = true
+  const needsCount = el('span', 'count count-warn')
+  needsCount.hidden = true
   for (const [id, label] of [['board', 'Board'], ['status', 'Status'], ['bots', 'Bots'], ['archive', 'Archive']]) {
     const b = el('button', 'view')
     b.type = 'button'
@@ -910,6 +912,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       if (id === 'status') readStatusPage()
     })
     b.append(icon(id, 15, 'view-icon'), el('span', null, label))
+    if (id === 'board') b.append(needsCount)
     if (id === 'status') b.append(attention)
     viewButtons[id] = b
     views.append(b)
@@ -955,6 +958,15 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   const statusView = createStatusView({ request, openExternal, timeoutMs, now, onChange: () => showStatus() })
   statusView.node.hidden = true
   root.append(head, fullNote, back, message, filterBox, board, done, archive, botsBox, statusView.node, detailBox)
+
+  /** The Board tab's count: the Needs you items the board shows, whatever the filter. */
+  function showNeeds() {
+    const n = state.phase === 'ok' ? forBoard(state.data).items.filter((i) => i.status === 'needs_you').length : 0
+    needsCount.hidden = !n
+    needsCount.textContent = n ? String(n) : ''
+    if (n) viewButtons.board.setAttribute('aria-label', `Board, ${n} ${n === 1 ? 'item needs' : 'items need'} you`)
+    else viewButtons.board.removeAttribute?.('aria-label')
+  }
 
   /** The tab's problem count, and the header line while the Status page is open. */
   function showStatus() {
@@ -1104,6 +1116,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     const recent = slice.finished.filter((i) => i.closedAt >= cutoff)
     const older = slice.finished.filter((i) => i.closedAt < cutoff)
     fresh.textContent = headline(data, view)
+    showNeeds()
     const section = data.usage.length ? usageSection(data.usage, data.usageTrend, usageOpen, now) : null
     usageTick = section?.tick ?? null
     statusView.setUsage({ node: view === 'status' ? section?.node ?? null : null, providers: data.usage.map((u) => u.provider), problems: usageProblems(data.usage, data.usageTrend, now(), until) })
@@ -1250,7 +1263,10 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     // A bot page's Work tab follows the board like the lanes do; its other tabs stay as they are.
     if (silent && (state.phase !== 'ok' || detail || (view === 'bots' && botPage?.tab !== 'work') || typing(root))) {
       // Keep the new data for the next draw, but leave the screen alone.
-      if (state.phase === 'ok') fresh.textContent = (view === 'status' && statusView.headline()) || headline(state.data, view)
+      if (state.phase === 'ok') {
+        fresh.textContent = (view === 'status' && statusView.headline()) || headline(state.data, view)
+        showNeeds()
+      }
       return
     }
     try {

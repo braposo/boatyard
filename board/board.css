@@ -177,6 +177,10 @@ body {
 .facts .prose { font-size: 13px; }
 .detail-block { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .fact { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; min-width: 0; }
+/* A long chat name wraps beside its icon, not under it. */
+.fact:has(> .origin) { flex-wrap: nowrap; align-items: flex-start; }
+.fact:has(> .origin) > .ic { margin-top: 3px; }
+.fact > .origin { min-width: 0; }
 .standing { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; padding: 14px 16px; border: 1px solid var(--by-needs-line); border-radius: var(--by-radius); background: var(--by-needs-bg); }
 .standing-label { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
 .standing-text { max-width: 70ch; overflow-wrap: anywhere; white-space: pre-wrap; }
@@ -307,10 +311,11 @@ body {
 @container by (max-width: 619.98px) {
   .view-icon { display: none; }
   .brand-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .brand { margin-right: 4px; }
-  .head { padding-left: 10px; }
-  .view { padding: 0 8px; }
-  .views { flex: 1; }
+  .brand { margin-right: 0; }
+  .head { column-gap: 2px; padding: 0 6px 0 10px; }
+  .view { padding: 0 6px; }
+  .view[aria-pressed="true"]::after { left: 6px; right: 6px; }
+  .views { flex: 1; gap: 0; }
   .head-info { order: 5; flex-basis: 100%; justify-content: flex-start; margin: 0; padding: 3px 0 5px; border-top: 1px solid var(--by-line); }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -448,7 +453,7 @@ textarea.field-input { min-height: 64px; }
 .bot-card + .bot-card { border-top: 1px solid var(--by-line); }
 .bot-states { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
 .bot-state { padding: 0; background: transparent; border: 0; gap: 0; }
-.bot-state-label { display: flex; align-items: center; gap: 4px; font-weight: 400; }
+.bot-state-label { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; font-weight: 400; }
 .bot-state-label span { min-width: 0; line-height: 1.3; }
 .bot-state { justify-content: space-between; }
 .bot-state-value { font-size: 14px; font-weight: 500; }
@@ -489,6 +494,7 @@ textarea.field-input { min-height: 64px; }
 @container by (min-width: 760px) {
   .bots-bar { flex-direction: row; align-items: center; justify-content: space-between; }
   .seg { grid-auto-columns: auto; }
+  .bots-bar .seg-btn { flex-grow: 0; padding-inline: 12px; }
   .seg-btn { padding: 4px 14px; }
   .template-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .builder { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
@@ -508,9 +514,9 @@ textarea.field-input { min-height: 64px; }
   .skill-check::before { background: GrayText; } .skill-check:checked::before { background: Highlight; }
 }
 
-/* Four parts have to fit the narrow sidebar: each takes the room its own words need. */
-.bots-bar .seg { grid-auto-columns: minmax(max-content, 1fr); }
-.bots-bar .seg-btn { padding-inline: 4px; gap: 4px; }
+/* The parts wrap in the narrow sidebar rather than push it sideways. */
+.bots-bar .seg { display: flex; flex-wrap: wrap; }
+.bots-bar .seg-btn { flex: 1 1 auto; padding-inline: 6px; gap: 4px; }
 
 /* Bots, Defaults */
 .defaults { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -637,8 +643,9 @@ ol.model-list > .model::before { content: counter(model); flex: none; width: 14p
   .filter-groups { display: flex; }
   .filter-status { flex: 0 1 auto; }
   .filter-clear { margin-left: 0; }
-  .filter-groups { flex-direction: row; flex-wrap: wrap; align-items: center; margin-inline: -8px; }
-  .filter-group + .filter-group { padding-left: 8px; border-left: 1px solid var(--by-line); }
+  /* Every group draws its divider and the clip hides the one that starts a row. */
+  .filter-groups { flex-direction: row; flex-wrap: wrap; align-items: center; margin: 0 -8px 0 -17px; clip-path: inset(-6px -6px -6px 2px); }
+  .filter-group { padding-left: 8px; border-left: 1px solid var(--by-line); }
   .filter-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .filter-chips { gap: 2px; }
   .filter-chip { min-height: 28px; padding-block: 2px; }

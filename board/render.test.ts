@@ -22,6 +22,7 @@ class Node_ {
   append(...n: Node_[]) { this.children.push(...n) }
   replaceChildren(...n: Node_[]) { this.children = n; this._text = '' }
   setAttribute(k: string, v: string) { this.attrs[k] = v }
+  removeAttribute(k: string) { delete this.attrs[k] }
   addEventListener(t: string, f: Function) { (this.handlers[t] ??= []).push(f) }
   focus() {}
   click() { for (const f of this.handlers.click ?? []) f() }
@@ -91,7 +92,7 @@ test('off the Status tab, board changes read Status at most once a minute, and t
 })
 
 const all = (root: Node_, pred: (n: Node_) => boolean) => { const out: Node_[] = []; const walk = (n: Node_) => { if (pred(n)) out.push(n); n.children.forEach(walk) }; walk(root); return out }
-const switchOf = (root: Node_, label: string) => root.find((n) => n.tag === 'button' && n.className.includes('view') && n.textContent === label)!
+const switchOf = (root: Node_, label: string) => root.find((n) => n.tag === 'button' && n.className.includes('view') && (n.textContent === label || n.textContent.startsWith(`${label} `)))!
 
 test('the real worker answer renders four lanes, the Done list and usage, with no unknowns', async () => {
   const worker = await mountWorker({ default: createActivate({ defaults: settingsStub, run: offline, read: () => readBoard(cli) }) }, { host: mockHost({}) })
@@ -125,12 +126,31 @@ test('the real worker answer renders four lanes, the Done list and usage, with n
   await worker.deactivate()
 })
 
+test('the Board tab counts the Needs you items the board shows, and has no badge at zero', async () => {
+  const need = (n: number, bot: string, status = 'needs_you') => ({ id: `u${n}`, number: n, bot, title: `Synthetic ${n}`, status, links: [], workers: [], projects: [] })
+  let items = [need(1, 'Alpha'), need(2, 'Alpha'), need(3, 'Beta', 'planned')]
+  let changed: () => void = () => {}
+  const root = new Node_('div')
+  mount(root as any, async (n: string) => (n === 'workers.read' ? { ok: false } : { ok: true, items, finished: [], finishedKnown: true, usage: [], usageKnown: true, bots: 2, botNames: ['Alpha', 'Beta'], hiddenBots: ['Beta'], skippedBots: 0, hidden: 0, finishedHidden: 0, fetchedAt: 1, workersRead: 0, workersTotal: 0 }), { subscribe: (_: string, f: () => void) => { changed = f } })
+  await settle()
+  const tab = switchOf(root, 'Board')
+  assert.equal(tab.textContent, 'Board 2')
+  assert.equal(tab.attrs['aria-label'], 'Board, 2 items need you')
+  // It follows the board while another view is open.
+  switchOf(root, 'Archive').click()
+  items = [need(3, 'Beta', 'planned')]
+  changed()
+  await settle()
+  assert.equal(tab.textContent, 'Board')
+  assert.equal(tab.attrs['aria-label'], undefined)
+})
+
 test('Archive lists finished items older than the cutoff, newest first, with outcome and date', async () => {
   const worker = await mountWorker({ default: createActivate({ defaults: settingsStub, run: offline, read: () => readBoard(cli) }) }, { host: mockHost({}) })
   const root = new Node_('div')
   mount(root as any, () => worker.request('board.read'))
   await settle()
-  assert.deepEqual(all(root, (n) => n.tag === 'button' && n.className.includes('view')).map((b) => b.textContent), ['Board', 'Status', 'Bots', 'Archive'])
+  assert.deepEqual(all(root, (n) => n.tag === 'button' && n.className.includes('view')).map((b) => b.textContent), ['Board 1', 'Status', 'Bots', 'Archive'])
   switchOf(root, 'Archive').click()
   const rows = root.find((n) => n.className === 'archive')!
   const list: Node_[] = []
@@ -185,9 +205,9 @@ test('clicking a card reads that item on demand and shows its real fields, then 
   assert.deepEqual(asked, ['u1'])
   const text = root.textContent
   for (const t of ['#1', 'Synthetic title 1', 'Alpha', 'In progress', 'Synthetic done means', 'Synthetic description', 'Home chat', 'Claude model-a', 'Working', 'Synthetic worker task', 'ws-one', 'Synthetic comment', 'Planned', 'In progress', 'Synthetic note', 'Back to Board', 'You', 'owner']) assert.ok(text.includes(t), t)
-  assert.ok(text.indexOf('Synthetic comment') < text.indexOf('Synthetic note')) // oldest first
+  assert.ok(text.indexOf('Synthetic note') < text.indexOf('Synthetic comment')) // newest first
   root.find((n) => n.id === 'activity-order')!.click()
-  assert.ok(root.textContent.indexOf('Synthetic note') < root.textContent.indexOf('Synthetic comment')) // and the button flips it
+  assert.ok(root.textContent.indexOf('Synthetic comment') < root.textContent.indexOf('Synthetic note')) // and the button flips it
   root.find((n) => n.id === 'activity-order')!.click()
   // Only the github.com pull request link is offered; it opens through the host on a click.
   assert.ok(!text.includes('evil.example'))
@@ -300,10 +320,10 @@ test('the detail names who wrote what, sets owner entries apart, groups by day a
   const text = root.textContent
   for (const t of ['Waiting', 'Synthetic wait note', 'Alpha', 'bot', 'You', 'owner', 'Synthetic doc', 'docs.example.com']) assert.ok(text.includes(t), t)
   assert.ok(!text.includes('javascript:') && !text.includes('Someone'))
-  // Comments are shown whole. Two day groups, oldest first; the status change is one compact line by an unnamed other bot.
+  // Comments are shown whole. Two day groups, newest first; the status change is one compact line by an unnamed other bot.
   assert.ok(!text.includes('Show more') && text.includes('long '.repeat(80).trim()))
   assert.equal(all(root, (n) => n.className === 'day').length, 2)
-  assert.ok(text.indexOf('Owner words') < text.indexOf('See'))
+  assert.ok(text.indexOf('See') < text.indexOf('Owner words'))
   assert.ok(all(root, (n) => n.className === 'event event-line').length === 1)
   assert.ok(all(root, (n) => n.className.includes('event-owner')).length === 1)
   // Item references open that item here (only items the board lists); GitHub references open in the browser.
