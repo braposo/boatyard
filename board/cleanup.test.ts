@@ -755,6 +755,8 @@ test('a chat is offered once all its items are closed, or after a quiet day when
     }
     let n = 10
     for (const [id, make] of Object.entries(going)) (add(id, id), c.item((n += 1), id, 'b-m', 'done', 1), make(id))
+    // One chat has two independent reasons to stay open; the closed item remains linked.
+    orch("insert into messages values (?,0,'current_delivery')", address('turn'))
     // What has been answered or read holds nothing back.
     add('answered', 'Answered')
     c.item(40, 'answered', 'b-m', 'done', 1)
@@ -769,6 +771,11 @@ test('a chat is offered once all its items are closed, or after a quiet day when
     assert.match(text, /"Ship the filter now": its 2 items are closed \(\[item 1\]\(item:1\), \[item 2\]\(item:2\)\)\./)
     assert.match(text, /Chat quiet of Mason: quiet since [\d-]+, no item\./)
     assert.match(text, /9 chats that are working or still owed an answer\./)
+    assert.equal(card.leftOpen.length, 9)
+    const turn = card.leftOpen.find((r: any) => r.what.startsWith('Chat turn of Mason'))
+    assert.match(turn.why, /A turn is running\. Unread mail is waiting\./)
+    assert.deepEqual(turn.items, [{ number: 11, link: 'item:11' }])
+    assert.match(turn.why, /\[item 11\]\(item:11\)/)
     assert.doesNotMatch(text + JSON.stringify(card), /secret|quill/i)
 
     // An item reopened and a question sent after the card: both rows are skipped.
@@ -778,6 +785,25 @@ test('a chat is offered once all its items are closed, or after a quiet day when
     c.answer(50, 'yes')
     const out = await c.apply(50)
     assert.deepEqual([out.done, out.skipped, out.failed], [2, 2, 0])
+  } finally {
+    c.clean()
+  }
+})
+
+test('open chats stay reviewable from the finder when there are no cleanup candidates', async () => {
+  const c = computer()
+  try {
+    c.chat('working', 'mason')
+    c.world.chats.Mason.push({ id: 'working', title: 'Review', lastActivityAt: ago(1), home: false, self: false, closed: false })
+    c.item(71, 'working', 'b-m', 'done', 1)
+    c.sql('agent-session-domain.db', "insert into journal_items values ('working','turn','running','{}')")
+    const result = await c.find()
+    assert.equal(result.rows, 0)
+    assert.equal(result.leftOpen.length, 1)
+    assert.deepEqual(result.leftOpen[0].items, [{ number: 71, link: 'item:71' }])
+    assert.match(result.leftOpen[0].why, /A turn is running\..*\[item 71\]\(item:71\)/)
+    assert.equal(result.text, undefined)
+    assert.deepEqual(c.acts(), [])
   } finally {
     c.clean()
   }

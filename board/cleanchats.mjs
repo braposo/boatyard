@@ -18,19 +18,25 @@ export function chatItems(ctx) {
   })
 }
 
-/** The chats that are working or still owed an answer: by the owner, a bot or a worker. */
+/** Why a chat is working or still owed an answer: by the owner, a bot or a worker. */
 export async function busyChats(ctx) {
-  const busy = new Set()
-  const add = (rows) => rows.forEach((r) => r.chat && busy.add(plain(r.chat)))
+  const busy = new Map()
+  const add = (rows, reason) => rows.forEach((r) => {
+    if (!r.chat) return
+    const id = plain(r.chat)
+    busy.set(id, [...(busy.get(id) ?? []), reason])
+  })
   await withDbs(ctx.dataDir, ['agent-session-domain.db', 'orchestration.db'], (sessions, orch) => {
     // A turn that is running, or an approval or question waiting for the owner.
-    add(sessions.all("select distinct session_id chat from journal_items where (kind = 'turn' and lifecycle_state = 'running') or (kind in ('approval','question') and json_extract(payload_json,'$.body.resolution.state') = 'pending')"))
+    add(sessions.all("select distinct session_id chat from journal_items where kind = 'turn' and lifecycle_state = 'running'"), 'A turn is running.')
+    add(sessions.all("select distinct session_id chat from journal_items where kind = 'approval' and json_extract(payload_json,'$.body.resolution.state') = 'pending'"), 'An approval is waiting for you.')
+    add(sessions.all("select distinct session_id chat from journal_items where kind = 'question' and json_extract(payload_json,'$.body.resolution.state') = 'pending'"), 'A question is waiting for you.')
     // A message waiting to be sent.
-    add(sessions.all("select distinct session_id chat from journal_queue_cards where state not in ('dispatched','returned','withdrawn')"))
+    add(sessions.all("select distinct session_id chat from journal_queue_cards where state not in ('dispatched','returned','withdrawn')"), 'A message is waiting to be sent.')
     // Mail it has not read, a question or handoff another bot has not answered, or work as a worker.
-    add(orch.all("select to_handle chat from messages where read = 0 and to_handle like 'orca_session_id:%'"))
-    add(orch.all("select from_handle chat from open_bot_requests where from_handle like 'orca_session_id:%'"))
-    add(orch.all("select assignee_orca_session_id chat from dispatch_contexts where status in ('pending','dispatched')"))
+    add(orch.all("select to_handle chat from messages where read = 0 and to_handle like 'orca_session_id:%'"), 'Unread mail is waiting.')
+    add(orch.all("select from_handle chat from open_bot_requests where from_handle like 'orca_session_id:%'"), 'A bot request is unanswered.')
+    add(orch.all("select assignee_orca_session_id chat from dispatch_contexts where status in ('pending','dispatched')"), 'Worker work is still open.')
     // A run it coordinates that still has something going on.
     add(
       orch.all(
@@ -44,10 +50,11 @@ export async function busyChats(ctx) {
            or exists (select 1 from remote_owned_questions where run_id = r.id and ended is null)
            or exists (select 1 from messages where to_handle = 'run:' || r.id and read = 0 and delivery_contract = 'current_delivery')
            or exists (select 1 from open_bot_requests where from_handle = 'run:' || r.id))`
-      )
+      ),
+      'Coordinated work is still open.'
     )
   })
   // An automation that runs in the chat.
-  for (const a of ctx.automations) if (a.enabled === true && a.bot?.runsIn === 'chat') add([{ chat: a.bot.chat?.sessionId }])
+  for (const a of ctx.automations) if (a.enabled === true && a.bot?.runsIn === 'chat') add([{ chat: a.bot.chat?.sessionId }], 'An enabled automation runs in this chat.')
   return busy
 }

@@ -266,7 +266,13 @@ const finders = {
         // an item has nothing to say so, and waits until it has been quiet since yesterday.
         if (open || (!closed.length && !(c.lastActivityAt < ctx.midnight))) continue
         if (busy.has(id)) {
-          if (!row) ctx.count('chats that are working or still owed an answer')
+          if (!row) {
+            ctx.count('chats that are working or still owed an answer')
+            const title = typeof c.title === 'string' && c.title !== 'null' && !mentions(c.title, ctx.privateWords) ? tidy(c.title).slice(0, 60).trim() : ''
+            const what = `Chat ${id.slice(0, 8)} of ${tidy(b.name)}${title ? ` "${title}"` : ''}`
+            const reasons = [...new Set(busy.get(id))]
+            ctx.leftOpen.push({ what, why: [...reasons, ...(closed.length ? [itemsClosed(closed)] : [])].join(' '), items: closed.map((number) => ({ number, link: `item:${number}` })) })
+          }
           continue
         }
         // A title that names a private bot is left off; the row stays.
@@ -489,6 +495,7 @@ function prepare(ctx) {
   const counts = new Map()
   return Object.assign(ctx, {
     counts,
+    leftOpen: [],
     count: (label) => counts.set(label, (counts.get(label) ?? 0) + 1),
     prs: (repo) => prs.get(repo.id) ?? prs.set(repo.id, pullRequests(ctx, repo, '--state', 'all')).get(repo.id),
     me: () => (me ??= ctx.exec('gh', ['api', 'user', '--hostname', 'github.com', '--jq', '.login']).then((s) => s.trim() || Promise.reject(new Error('shape'))))
@@ -523,7 +530,7 @@ export async function findAll(ctx) {
   const baseless = ctx.clear.filter((r) => !r.base).length
   if (baseless) notes.push(`Branches of ${baseless} repositor${baseless === 1 ? 'y' : 'ies'} with no known default branch on GitHub.`)
   notes.push('Not looked at: other terminals, proof folders, chat attachments, open ports, browser tabs, reminders and cloud deployments.')
-  return { rows: unnamed(ctx, found.flat()), notes }
+  return { rows: unnamed(ctx, found.flat()), notes, leftOpen: ctx.leftOpen }
 }
 
 /** The row as it is now, or null when it is no longer a leftover. */

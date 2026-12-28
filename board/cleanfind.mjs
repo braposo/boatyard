@@ -34,7 +34,7 @@ export async function cleanFind(argv, { now = Date.now(), home = homedir(), data
     const old = s.current ? state.card(s.current) : null
     const item = old && old.status !== 'closed' ? await readCardItem(dataDir, ctx.selfId, old) : null
     if (!preview && item?.valid && !item.closed && (item.replies.length || old.status === 'applying')) throw stop(`Item ${item.number}, the last cleanup card, has an answer that was not carried out. Run the cleanup apply script on it first.`)
-    const { rows: found, notes } = await findAll(ctx)
+    const { rows: found, notes, leftOpen } = await findAll(ctx)
     const code = randomBytes(4).toString('hex')
     let picked
     let text
@@ -44,14 +44,14 @@ export async function cleanFind(argv, { now = Date.now(), home = homedir(), data
       for (const long of FOLDS) if ((text = cardText(card, false, long)).length <= MAX_CARD) break
       if (text.length <= MAX_CARD || max < 5) break
     }
-    return { s, old, item, found, notes, code, text, ...picked }
+    return { s, old, item, found, notes, leftOpen, code, text, ...picked }
   }
   if (preview) {
-    const { rows, later, notes, text } = await look()
-    return { rows: rows.length, safe: rows.filter((r) => r.safe).length, later, notes, text: rows.length ? text : null }
+    const { rows, later, notes, leftOpen, text } = await look()
+    return { rows: rows.length, safe: rows.filter((r) => r.safe).length, later, notes, leftOpen, text: rows.length ? text : null }
   }
   return state.alone(async () => {
-    const { s, old, item, found, notes, code, text, rows, later } = await look()
+    const { s, old, item, found, notes, leftOpen, code, text, rows, later } = await look()
     const replaces = item && !item.closed ? item.number : null
     const seen = Object.fromEntries(found.map((r) => [r.key, s.seen[r.key] ?? now]))
     const hidden = Object.fromEntries(Object.entries(s.hidden).filter(([, until]) => until > now))
@@ -66,8 +66,8 @@ export async function cleanFind(argv, { now = Date.now(), home = homedir(), data
     }
     await state.save({ ...s, seen, hidden, current: rows.length ? code : null })
     state.sweep(now, code)
-    if (!rows.length) return { rows: 0, replaces, notes }
-    return { rows: rows.length, safe: rows.filter((r) => r.safe).length, later, replaces, title: card.title, text: state.file(`card-${code}.md`), list: state.file(`card-${code}.list.md`), question: QUESTION, options: OPTIONS }
+    if (!rows.length) return { rows: 0, replaces, notes, leftOpen }
+    return { rows: rows.length, safe: rows.filter((r) => r.safe).length, later, replaces, title: card.title, text: state.file(`card-${code}.md`), list: state.file(`card-${code}.list.md`), question: QUESTION, options: OPTIONS, leftOpen }
   })
 }
 
