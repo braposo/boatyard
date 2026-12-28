@@ -634,7 +634,8 @@ ol.model-list > .model::before { content: counter(model); flex: none; width: 14p
 .st-card:focus, .st-row:focus { outline: 2px solid var(--by-focus); outline-offset: -2px; }
 .st-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .st-wide { display: none; }
-.st-confirm { background: var(--orca-background, #fff); }
+.st-confirm { gap: 10px; background: var(--orca-background, #fff); }
+.st-confirm .st-buttons { gap: 8px; }
 .st-out { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--by-line); border-radius: var(--by-radius); background: var(--orca-muted, #f4f4f4); overflow: hidden; }
 .st-out-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; padding: 4px 4px 4px 10px; border-bottom: 1px solid var(--by-line); }
 .st-pre { margin: 0; max-height: 320px; overflow: auto; padding: 10px; font: 11px/1.5 var(--orca-font-mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }

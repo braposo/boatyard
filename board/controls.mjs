@@ -30,7 +30,7 @@ export function controlsFor(row, { finished }) {
 
 const quoted = (name) => `"${name.length > 80 ? `${name.slice(0, 79)}…` : name}"`
 
-export const stopSummary = (name) => `Stop ${quoted(name)}? This ends the worker and closes its agent terminal and the helpers it started, except ones you kept open. The worktree and files are not deleted.`
+export const stopSummary = (name) => `Stop ${quoted(name)}? This ends the worker and closes its agent terminal and the helpers it started, except ones you kept open. The workspace and files are not deleted.`
 
 export function closeSummary(name, { kind, kept }) {
   const base = `Close the terminal of ${quoted(name)}? Only the terminal closes. No files or worktrees are deleted.`
