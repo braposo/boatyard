@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+No new permissions.
+
+### Fixed
+
+- Status failed to load in Orca while a worker was running, because Orca rejects an answer with an empty (`undefined`) value in it. Every page's data is now sent as plain JSON.
+
 ## 0.23.0
 
 ### Removed

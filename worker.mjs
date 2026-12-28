@@ -58,6 +58,9 @@ const AGENT_RE = /^[a-z0-9][a-z0-9._-]{0,39}$/
 
 export function createActivate({ read = readBoard, readOne = readItem, now = () => Date.now(), run = runCli, home, examples, agents = readAgents, timers, defaults, openUrl = openLink, outside, follow = false } = {}) {
   return function activate(orca) {
+    // Orca fails a panel request whose answer is not strict JSON, and one property set to `undefined`
+    // is enough, so every answer leaves as its JSON copy.
+    const handle = (name, answer) => orca.panels.handle(name, async (...args) => JSON.parse(JSON.stringify((await answer(...args)) ?? null)))
     // Only the real plugin is given `defaults`, so only it writes the live files when it starts.
     const own = defaults ?? createDefaults({ home })
     const publish = () => own.publish().catch((e) => orca.log(`defaults.publish failed: ${e && typeof e.code === 'string' ? e.code : 'error'}`))
@@ -149,7 +152,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       })
       return inflight
     }
-    orca.panels.handle('board.read', () => readCached())
+    handle('board.read', () => readCached())
 
     // ---- Live: status bar count, "needs you" alerts, event-driven refresh (all memory only) ----
     let needsYou = null // the items in Needs you at the last read; null until the first read
@@ -193,14 +196,14 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
         () => orca.log('outside check failed')
       )
     }
-    orca.panels.handle('outside.read', async () => {
+    handle('outside.read', async () => {
       try {
         return await check.read()
       } catch (e) {
         return fail('outside.read', e)
       }
     })
-    orca.panels.handle('outside.keep', async (input) => {
+    handle('outside.keep', async (input) => {
       try {
         return await check.keep(input?.id, input?.keep)
       } catch (e) {
@@ -241,7 +244,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     }
     // The wide board is an editor, and an editor opens a file, so Boatyard keeps one empty file for it.
     // Orca shows the file's folder as a folder workspace called "Boatyard" the first time.
-    orca.panels.handle('view.full', async () => {
+    handle('view.full', async () => {
       try {
         const key = await ownKey()
         if (!key) return { ok: false, message: 'Boatyard could not find itself in Orca.' }
@@ -276,7 +279,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     let workersLast = null
     let workersInflight = null
     let workersEpoch = 0 // bumped by an action, so a read that started before it is not reused
-    orca.panels.handle('workers.read', () => {
+    handle('workers.read', () => {
       if (workersInflight) return workersInflight
       if (workersLast && now() - workersLast.at < MIN_GAP_MS) return workersLast.result
       const epoch = workersEpoch
@@ -515,7 +518,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     const rowFor = (input) => (input && typeof input === 'object' && typeof input.key === 'string' ? keys.get(input.key) : null)
     const GONE = { ok: false, message: 'That agent is not listed any more. Refresh the list.' }
     // Opens one running chat from the Status page. The panel names only the row.
-    orca.panels.handle('workers.openChat', async (input) => {
+    handle('workers.openChat', async (input) => {
       const row = rowFor(input)
       if (!row?.chatId || !row.bot || row.bot.startsWith('-')) return { ok: false, message: 'That chat is not listed any more. Refresh the list.' }
       try {
@@ -526,7 +529,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       }
     })
     // Output preview: only on an explicit click, only the last lines, never stored or logged.
-    orca.panels.handle('workers.output', async (input) => {
+    handle('workers.output', async (input) => {
       const id = rowFor(input)?.terminalId
       if (!id) return GONE
       try {
@@ -536,7 +539,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
         return { ok: false, message: 'Orca could not read that terminal.' }
       }
     })
-    orca.panels.handle('workers.focus', async (input) => {
+    handle('workers.focus', async (input) => {
       const id = rowFor(input)?.terminalId
       if (!id) return GONE
       try {
@@ -546,7 +549,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
         return { ok: false, message: 'Orca could not move to that terminal.' }
       }
     })
-    orca.panels.handle('workers.openWorkspace', async (input) => {
+    handle('workers.openWorkspace', async (input) => {
       const id = rowFor(input)?.workspaceId
       if (!id) return { ok: false, message: 'That workspace could not be found. Refresh the list.' }
       return showWorkspace(id)
@@ -582,7 +585,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     }
 
     // Stop and Close: planned here (nothing runs), run by action.apply with the one-use token.
-    orca.panels.handle('workers.plan', (input) => {
+    handle('workers.plan', (input) => {
       const row = rowFor(input)
       if (!row) return GONE
       const { dispatchId, terminalId, agentWorkspaceId, name } = row
@@ -633,7 +636,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       if (agent.state !== 'done') throw refuse('That agent started working again, so it was not closed.')
     }
     // Keep open only cancels Orca's automatic release, so it needs no confirm.
-    orca.panels.handle('workers.keepOpen', async (input) => {
+    handle('workers.keepOpen', async (input) => {
       const row = rowFor(input)
       if (!row || !row.canKeepOpen) return GONE
       try {
@@ -646,7 +649,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     })
 
     // Opens one bot's Home chat (else its most recent one). The panel names only a bot Orca lists.
-    orca.panels.handle('bots.chat', async (input) => {
+    handle('bots.chat', async (input) => {
       try {
         const name = input && typeof input === 'object' ? input.bot : null
         const bot = (await listBots()).find((b) => b.name === name)
@@ -661,7 +664,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     })
 
     // Opens the chat a question was asked from. The panel names only the item.
-    orca.panels.handle('item.chat', async (input) => {
+    handle('item.chat', async (input) => {
       try {
         const asked = askChats.get(input && typeof input === 'object' ? input.uid : null)
         const bot = asked ? (await listBots()).find((b) => b.id === asked.botId) : null
@@ -675,7 +678,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
 
     // Opens the item itself in Orca, where it can be changed. The panel names only the item; the
     // link is built here from Orca's own bot list.
-    orca.panels.handle('item.open', async (input) => {
+    handle('item.open', async (input) => {
       try {
         const shown = shownItems.get(input && typeof input === 'object' ? input.uid : null)
         if (!shown) return { ok: false, message: 'Reopen the item and try again.' }
@@ -715,7 +718,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
 
     // One item's detail, read on demand and never cached or stored. Only an item the last board
     // read listed can be asked for; the id is checked again before it reaches the CLI.
-    orca.panels.handle('item.read', async (input) => {
+    handle('item.read', async (input) => {
       const uid = input && typeof input === 'object' ? input.uid : null
       if (typeof uid !== 'string' || !known.has(uid)) return { ok: false, code: 'not_listed', message: MESSAGES.not_listed }
       try {
@@ -746,7 +749,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       const agent = page.result.bots.find((b) => b && b.id === bot.id)?.agent
       return { ...bot, agent: typeof agent === 'string' && AGENT_RE.test(agent) ? agent : null }
     }
-    orca.panels.handle('bot.stats', async (input) => {
+    handle('bot.stats', async (input) => {
       try {
         return { ok: true, ...(await readBotStats(await namedBot(input), run)) }
       } catch (e) {
@@ -754,7 +757,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       }
     })
     // Times come from each item's history, so only the items the last board read listed are asked.
-    orca.panels.handle('bot.times', async (input) => {
+    handle('bot.times', async (input) => {
       try {
         const bot = await namedBot(input)
         const board = last && last.result && last.result.ok ? last.result : null
@@ -770,7 +773,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       return Object.entries(models).map(([agent, rows]) => ({ agent, models: rows.map((m) => ({ id: m.id, efforts: m.efforts })) }))
     }
     // Orca reports a bot's agent but not its saved model or effort, so neither is shown as current.
-    orca.panels.handle('bot.setup', async (input) => {
+    handle('bot.setup', async (input) => {
       try {
         const bot = await namedBot(input)
         return { ok: true, agent: bot.agent, agents: await choices() }
@@ -812,7 +815,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     }
 
     // ---- Switch model by usage: off for every bot until you turn it on for one. ----
-    orca.panels.handle('bot.follow', async (input) => {
+    handle('bot.follow', async (input) => {
       try {
         const bot = await namedBot(input)
         const view = await follower.view(bot.name)
@@ -901,7 +904,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
 
     // Design a bot: checks the form and returns the exact `orca bot create --offer` command. It runs
     // nothing; `bot create --offer` works only from a bot's chat, so you give the text to a bot.
-    orca.panels.handle('offer.build', async (input) => {
+    handle('offer.build', async (input) => {
       const first = buildOffer(input)
       if (!first.ok) return first
       const core = (await own.read()).packs?.core ?? []
@@ -909,7 +912,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     })
 
     // Create from a template: the same pure check, returning the exact command. Runs nothing.
-    orca.panels.handle('create.build', async (input) => {
+    handle('create.build', async (input) => {
       const ids = BUILTIN_TEMPLATES.map((t) => t.id)
       const first = buildCreate(input, ids)
       if (!first.ok) return first
@@ -918,7 +921,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     })
 
     // Skills, templates and the handler bot: one read for the whole Bots tab.
-    orca.panels.handle('skills.read', async () => {
+    handle('skills.read', async () => {
       try {
         const { bots, chosen } = await handlerState()
         const all = await store.readAll()
@@ -944,7 +947,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     }
 
     // ---- Defaults: what Boatyard ships, and what you changed ----
-    orca.panels.handle('defaults.read', async () => {
+    handle('defaults.read', async () => {
       try {
         await publish()
         const { models, usage } = await lists()
@@ -954,7 +957,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       }
     })
 
-    orca.panels.handle('handoff.build', async (input) => {
+    handle('handoff.build', async (input) => {
       try {
         const { files, ...handed } = await store.handoff(input, await extraFor(input?.form?.coding === true, input?.form))
         await own.keep(files)
@@ -963,7 +966,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
         return fail('handoff.build', e)
       }
     })
-    orca.panels.handle('handler.set', async (input) => {
+    handle('handler.set', async (input) => {
       try {
         const { bots } = await handlerState()
         const id = input && typeof input === 'object' ? input.id : null
@@ -976,7 +979,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     })
     // Every write is two steps: plan (nothing is written; returns what will happen and a one-use token)
     // and apply (only with that token, from the confirm button).
-    orca.panels.handle('action.plan', async (input) => {
+    handle('action.plan', async (input) => {
       try {
         const kind = input && typeof input.kind === 'string' ? input.kind : ''
         const p = kind.startsWith('outside.')
@@ -1006,7 +1009,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       pending.set(token, { exec, at: t })
       return token
     }
-    orca.panels.handle('action.apply', async (input) => {
+    handle('action.apply', async (input) => {
       const token = input && typeof input === 'object' ? input.token : null
       const p = typeof token === 'string' ? pending.get(token) : null
       if (typeof token === 'string') pending.delete(token)
@@ -1026,7 +1029,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     }
 
     // Shows a workspace the last item.read resolved, as clicking it in Orca's sidebar does.
-    orca.panels.handle('workspace.open', async (input) => {
+    handle('workspace.open', async (input) => {
       const id = input && typeof input === 'object' && typeof input.uid === 'string' && typeof input.ref === 'string' ? openable.get(`${input.uid} ${input.ref}`) : null
       if (!id) return { ok: false, message: 'That workspace could not be found. Reopen the item and try again.' }
       return showWorkspace(id)
