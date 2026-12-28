@@ -98,7 +98,8 @@ body {
 /* Board: four columns, Planned to Needs you; stacked in the same order in the sidebar. Each is a panel
    like the Status page's (`.st-column` below, which shares these rules). */
 .board { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.lane, .done, .st-column { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid var(--by-line); border-radius: var(--by-radius); background: var(--by-raise); color: var(--orca-card-foreground, inherit); }
+.lane, .done, .st-column { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid var(--by-line); border-radius: var(--by-radius); background: var(--by-raise); }
+.lane, .done { color: var(--orca-card-foreground, inherit); }
 .lane-head, .done-head, .st-column-head { display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px 12px; background: var(--orca-muted, #f4f4f4); font-size: 12px; font-weight: 500; }
 .lane[data-hot] { border-color: var(--by-needs-line); }
 .lane[data-hot] > .lane-head { background: var(--by-needs-bg); }
@@ -139,7 +140,8 @@ body {
 .archive-outcome { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
 
 /* Done: its own panel under the columns, folded by its heading. Done and Archive group rows by day. */
-.done { margin-top: 0; }
+/* Set further off than the panels are from each other (the page's own gap is 12px). */
+.done-wrap { margin-top: 2px; }
 .done-head { justify-content: space-between; padding-block: 0; }
 .done-head .section-head { margin: 0; font-size: 12px; }
 .done-toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
@@ -313,6 +315,7 @@ body {
   .board { flex-direction: row; align-items: stretch; gap: 12px; }
   .lane { flex: 1 1 0; }
   .filter-jump { display: none; }
+  .done-wrap { margin-top: 8px; }
   .detail-head { padding-inline: 20px; }
   .detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) 272px; gap: 28px; align-items: stretch; padding: 0 6px; }
   .facts { grid-column: 2; grid-row: 1; padding-left: 24px; border-left: 1px solid var(--by-line); }
