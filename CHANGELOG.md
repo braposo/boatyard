@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+No new permissions.
+
+### Fixed
+
+- Bots no longer counts a failed worker once another worker on the same item has retried it. A retry that also fails still counts.
+
 ## 0.24.0
 
 No new permissions.

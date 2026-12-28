@@ -6,6 +6,8 @@ Boatyard runs locally on your computer and makes no network requests of its own.
 
 Orca's sandboxed panel views cannot run the `orca` CLI. Boatyard uses a `trusted-worker` Node process on your machine so it can read bot, project, automation, usage, and worker state via fixed `execFile` calls to the `orca` CLI (no shell, scrubbed environment, 20-second timeout). Dynamic inputs such as bot names, pagination cursors, and dispatch ids are checked against strict patterns before being passed.
 
+Reading the board, it also runs `worker-show --full` for the workers of an item that has a failed worker and at least one other, to see whether one retried it. Only the retry link is used for this.
+
 While the panel is open, the Status page reads when you open it, on Orca events (on another tab at most once a minute, only to keep the tab’s count) and every minute while you are on it: your bots, their work and chats (`orca bot list`, `bot work list`, `bot chats --all`), running agents (`orca agent list`, `orca worktree ps`), projects and workers (`orca project list`, `orchestration worker-list`, and `worker-show --full` for the rows on the page). It shows chat and task titles. It reads no message text into the page and stores none of it.
 
 Boatyard also reads each bot's name and picture from `~/.orca/bots`, to show the picture beside the bot's name. The picture is made smaller in memory and sent to the panel. Nothing is written.

@@ -76,6 +76,31 @@ test('reads every bot and fills owner, model, workspace and quota from real answ
   assert.ok(calls.every((a) => !['add', 'set', 'comment', 'done', 'cancel', 'link', 'reassign'].includes(a[2])))
 })
 
+test('a failed worker stops counting only when another worker on the item retried it', async () => {
+  const link = (ref: string, state: string, latest?: string) => ({ kind: 'dispatch', ref, latest: latest ?? null, state, settledAt: 1000 })
+  const full = (ref: string, retryOf: string | null) => ({ ok: true, result: { dispatch: { id: ref, retryOfDispatchId: retryOf } } })
+  const read = async (links: any[], retries: Record<string, any>) => {
+    const overrides: any = { 'bot item list --bot Alpha --limit 100 --json': itemPage('Alpha', 'b1', [it(1, links)], undefined, { planned: 1, done: 3 }) }
+    for (const l of links) overrides[`orchestration worker-show --dispatch ${l.ref} --full --json`] = l.ref in retries ? retries[l.ref] : full(l.ref, null)
+    const { run, calls } = fake(overrides)
+    const item: any = (await readBoard(run)).items.find((i: any) => i.number === 1)
+    assert.equal('retryCheck' in item, false)
+    return { failed: item.failedAt.length, full: calls.filter((a) => a.includes('--full')).length }
+  }
+  const two = [link('ctx_a', 'failed'), link('ctx_b', 'working')]
+  assert.equal((await read(two, { ctx_b: full('ctx_b', 'ctx_a') })).failed, 0)
+  // A later worker that is not a retry, such as a reviewer, hides nothing.
+  assert.equal((await read(two, {})).failed, 1)
+  // The retry failed too: it counts, the one it replaced does not.
+  assert.equal((await read([link('ctx_a', 'failed'), link('ctx_b', 'failed')], { ctx_b: full('ctx_b', 'ctx_a') })).failed, 1)
+  // The retry names the latest follow-up of the failed link.
+  assert.equal((await read([link('ctx_a', 'failed', 'ctx_a2'), link('ctx_b', 'completed')], { ctx_b: full('ctx_b', 'ctx_a2') })).failed, 0)
+  assert.equal((await read(two, { ctx_b: new Error('gone') })).failed, 1)
+  // Nothing extra is read for an item with no failure, or with only the failed worker.
+  assert.equal((await read([link('ctx_a', 'completed'), link('ctx_b', 'working')], {})).full, 0)
+  assert.equal((await read([link('ctx_a', 'failed')], {})).full, 0)
+})
+
 test('follows nextCursor per bot and passes it only from the CLI answer', async () => {
   const seen: any[] = []
   const pages = [itemPage('Alpha', 'b1', [it(1)], '1:1', { planned: 2 }), itemPage('Alpha', 'b1', [it(2)], undefined, { planned: 2 })]
