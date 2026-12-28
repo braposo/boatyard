@@ -28,9 +28,10 @@ export function applicable(sel, data) {
 
 export const matches = (item, sel) => byBot(item, sel) && byProject(item, sel)
 
-/** What the Board and Archive draw. A hidden bot's items stay off, except a Needs you item: that
- *  is a question waiting on the owner, and the board still shows it. The bot list keeps every other
- *  bot, including one with nothing open, and a hidden bot only when one of their items is showing. */
+/** What the Board draws, and which finished rows the Archive may list. A hidden bot's items stay off,
+ *  except a Needs you item: that is a question waiting on the owner, and the board still shows it.
+ *  The bot list keeps every other bot, including one with nothing open, and a hidden bot only when
+ *  one of their items is showing. The Archive filter does not use this list. It uses `forArchive`. */
 export function forBoard(data) {
   const hidden = new Set(Array.isArray(data?.hiddenBots) ? data.hiddenBots : [])
   // A missing list is a broken read, same as calling filter on it. An empty list is a real empty board.
@@ -41,6 +42,17 @@ export function forBoard(data) {
   const used = new Set([...items, ...finished].flatMap((i) => i.projects ?? []))
   const projects = (data?.projects ?? []).filter((p) => used.has(p.id))
   return { items, finished, botNames, bots: botNames.length, projects }
+}
+
+/** Bots and projects for the Archive filter. `rows` are the finished rows that view can show.
+ *  A Needs you item is not one of them, so it cannot put a hidden bot, or a project only they use, here. */
+export function forArchive(rows, data) {
+  const list = Array.isArray(rows) ? rows : []
+  const present = new Set(list.map((i) => i.bot))
+  const botNames = (data?.botNames ?? []).filter((name) => present.has(name))
+  const used = new Set(list.flatMap((i) => i.projects ?? []))
+  const projects = (data?.projects ?? []).filter((p) => used.has(p.id))
+  return { botNames, projects }
 }
 
 /** The toggles for the items of one view. Each count is what that toggle holds under the other set. */

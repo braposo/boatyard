@@ -1,7 +1,7 @@
 import { botsView } from './bots.js'
 import { botPageView } from './botpage.js'
 import { createWorkersView } from './workersview.js'
-import { applicable, clearSelection, createSelection, forBoard, matches } from './filter.mjs'
+import { applicable, clearSelection, createSelection, forArchive, forBoard, matches } from './filter.mjs'
 import { filterBar } from './filterbar.js'
 import { friendlyModel, projectPills } from './names.js'
 // Finished items stay in the Done list for this many days after Orca's completion time (`closedAt`);
@@ -956,7 +956,8 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       return showMessage(state.message, 'error', true)
     }
     const data = state.data
-    // Board and Archive share this slice. The Bots tab and a bot's page keep `data` whole.
+    // The Board draws this slice, including a hidden bot's Needs you item. The Archive lists the
+    // same finished rows, but its filter is only those rows. The Bots tab keeps `data` whole.
     const slice = forBoard(data)
     const cutoff = data.fetchedAt - DONE_DAYS * DAY_MS
     const recent = slice.finished.filter((i) => i.closedAt >= cutoff)
@@ -1002,21 +1003,23 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       return
     }
     const viewData = { ...data, items: slice.items, finished: slice.finished, botNames: slice.botNames, projects: slice.projects, bots: slice.bots }
-    const sel = applicable(selection, viewData)
+    const listed = forArchive(older, data)
+    const archiveData = { ...viewData, items: older, finished: older, botNames: listed.botNames, projects: listed.projects }
+    const sel = applicable(selection, view === 'archive' ? archiveData : viewData)
     const shown = (list) => list.filter((i) => matches(i, sel))
     const clear = () => {
       clearSelection(selection)
       redraw('filter-toggle')
     }
-    const showFilter = (items, noun) => {
-      const bar = filterBar({ items, data: viewData, sel, state: filterState, noun, onChange: redraw, onClear: clear })
+    const showFilter = (items, noun, source) => {
+      const bar = filterBar({ items, data: source, sel, state: filterState, noun, onChange: redraw, onClear: clear })
       if (!bar) return
       filterBox.replaceChildren(bar)
       filterBox.hidden = false
     }
 
     if (view === 'archive') {
-      showFilter(older, 'archived items')
+      showFilter(older, 'archived items', archiveData)
       const kept = shown(older)
       archive.replaceChildren(archiveView(kept, openItem, data.fetchedAt, older.length - kept.length))
       archive.hidden = false
@@ -1035,7 +1038,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       return
     }
 
-    showFilter([...slice.items, ...recent], 'items')
+    showFilter([...slice.items, ...recent], 'items', viewData)
     const lanes = LANES
     const buttons = {}
     const sections = {}

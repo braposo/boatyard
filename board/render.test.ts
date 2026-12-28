@@ -544,13 +544,13 @@ test('filters: toggle bots and projects, stay through a live update, mark a hidd
 test('private and paused bots stay off the board and archive, and the Bots tab still lists them', async () => {
   const now = Date.now()
   const day = 86400000
-  const card = (n: number, bot: string, status: string, title: string) => ({ id: `u${n}`, number: n, bot, title, status, statusLabel: status, origin: null, kind: status === 'needs_you' ? 'action' : null, projects: [], workers: [], failedAt: [], createdAt: null, waitingSince: null })
-  const done = (n: number, bot: string, title: string, age: number) => ({ id: `f${n}`, number: n, bot, title, outcome: 'Done', closedAt: now - age, projects: [] })
+  const card = (n: number, bot: string, status: string, title: string, projects: string[] = []) => ({ id: `u${n}`, number: n, bot, title, status, statusLabel: status, origin: null, kind: status === 'needs_you' ? 'action' : null, projects, workers: [], failedAt: [], createdAt: null, waitingSince: null })
+  const done = (n: number, bot: string, title: string, age: number, projects: string[] = []) => ({ id: `f${n}`, number: n, bot, title, outcome: 'Done', closedAt: now - age, projects })
   const answer = {
-    ok: true, botNames: ['Alpha', 'Quill', 'Reed'], hiddenBots: ['Quill', 'Reed'], bots: 3, projects: [], projectsKnown: true,
+    ok: true, botNames: ['Alpha', 'Quill', 'Reed'], hiddenBots: ['Quill', 'Reed'], bots: 3, projects: [{ id: 'p1', name: 'Site' }, { id: 'p2', name: 'Quiet' }], projectsKnown: true,
     finishedKnown: true, usage: [], usageKnown: true, hidden: 0, skippedBots: 0, workersRead: 0, workersTotal: 0, fetchedAt: now,
-    items: [card(1, 'Alpha', 'planned', 'Alpha planned'), card(2, 'Quill', 'planned', 'Quill planned'), card(3, 'Quill', 'needs_you', 'Quill question'), card(4, 'Reed', 'waiting', 'Reed waiting')],
-    finished: [done(5, 'Alpha', 'Alpha done', day), done(6, 'Quill', 'Quill done', day), done(7, 'Reed', 'Reed done', day), done(8, 'Quill', 'Quill old', (DONE_DAYS + 2) * day)]
+    items: [card(1, 'Alpha', 'planned', 'Alpha planned', ['p1']), card(2, 'Quill', 'planned', 'Quill planned'), card(3, 'Quill', 'needs_you', 'Quill question', ['p2']), card(4, 'Reed', 'waiting', 'Reed waiting')],
+    finished: [done(5, 'Alpha', 'Alpha done', day, ['p1']), done(6, 'Quill', 'Quill done', day), done(7, 'Reed', 'Reed done', day), done(8, 'Quill', 'Quill old', (DONE_DAYS + 2) * day, ['p2'])]
   }
   const root = new Node_('div')
   mount(root as any, async () => answer)
@@ -560,10 +560,10 @@ test('private and paused bots stay off the board and archive, and the Bots tab s
   assert.ok(!text.includes('Quill planned') && !text.includes('Quill done') && !text.includes('Quill old') && !text.includes('Reed'), text)
   assert.ok(text.includes('2 open · 2 bots'), text)
   const chip = (label: string) => root.find((n) => n.tag === 'button' && n.className.startsWith('filter-chip') && n.textContent.includes(label))
-  assert.ok(chip('Alpha') && chip('Quill'))
+  assert.ok(chip('Alpha') && chip('Quill') && chip('Quiet'))
   assert.equal(chip('Reed'), null)
   switchOf(root, 'Archive').click()
-  assert.ok(!root.textContent.includes('Quill old') && !root.textContent.includes('Reed done') && !root.textContent.includes('Reed'))
+  assert.ok(!root.textContent.includes('Quill') && !root.textContent.includes('Quiet') && !root.textContent.includes('Reed'))
   switchOf(root, 'Bots').click()
   assert.ok(root.textContent.includes('Quill') && root.textContent.includes('Reed') && root.textContent.includes('4 open · 3 bots'), root.textContent)
 })
