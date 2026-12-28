@@ -468,14 +468,20 @@ function prose(str, ctx, { lines = CLAMP_LINES, cls = '' } = {}) {
 const list = (parts) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`)
 const times = (n) => (n > 1 ? ` ${n} times` : '')
 
+/** You have no picture: the person icon stands where a bot's picture would. */
+function youFace(size = '') {
+  const s = el('span', `face face-you${size ? ` face-${size}` : ''}`)
+  s.append(icon('you', size ? 12 : 14))
+  return s
+}
+
 /** One comment, whole and formatted. An answer quotes its question. `body` is the text to show. */
 function commentEntry(e, ctx, bot, body = e.text) {
   const owner = e.actor === 'owner'
   const li = el('li', `event event-comment${owner ? ' event-owner' : ''}`)
   const head = el('div', 'entry-head')
   const name = e.actorName || (e.actor === 'bot' ? 'Another bot' : 'Someone')
-  const who = owner ? el('span', 'face face-you') : face(e.actorName || bot)
-  if (owner) who.append(icon('you', 14))
+  const who = owner ? youFace() : face(e.actorName || bot)
   head.append(who, el('strong', 'entry-name', name), ...(owner || e.actorName || e.actor !== 'bot' ? [el('span', 'entry-role sr-only', owner ? 'owner' : 'bot')] : []), el('time', 'entry-at', clock(e.at)))
   li.append(head)
   for (const q of e.quote ?? []) {
@@ -496,7 +502,7 @@ function lineEntry(e, ctx) {
     s.append(statusIcon(label, 12), el('span', '', label))
     return s
   }
-  if (e.actorName) line.append(face(e.actorName, 's'))
+  if (e.actorName) line.append(e.actor === 'owner' ? youFace('s') : face(e.actorName, 's'))
   if (e.kind === 'status') {
     if (e.from && e.to && e.from !== e.to) line.append(el('span', 'line-label', 'Status'), state(e.from), el('span', 'arrow', '→'), state(e.to))
     else line.append(el('span', 'line-label', 'Status'), e.to || e.from ? state(e.to || e.from) : el('span', '', 'changed'))
@@ -524,7 +530,7 @@ function summarize(run) {
   if (wakeups) parts.push(wakeups === 1 ? 'set a wake-up' : `set ${wakeups} wake-ups`)
   const names = [...new Set(run.map((e) => e.actorName).filter(Boolean))]
   const did = list(parts)
-  return { name: names.length === 1 ? names[0] : null, text: names.length === 1 ? `${names[0]} ${did}` : `${did.charAt(0).toUpperCase()}${did.slice(1)}${names.length ? `, by ${list(names)}` : ''}` }
+  return { name: names.length === 1 ? names[0] : null, owner: run.every((e) => e.actor === 'owner'), text: names.length === 1 ? `${names[0]} ${did}` : `${did.charAt(0).toUpperCase()}${did.slice(1)}${names.length ? `, by ${list(names)}` : ''}` }
 }
 
 /** A run of events between comments: one line that opens to show them. */
@@ -536,8 +542,8 @@ function foldEntry(run, ctx, open) {
   box.open = open.has(key)
   box.addEventListener('toggle', () => (box.open ? open.add(key) : open.delete(key)))
   const summary = el('summary', 'fold-line')
-  const { name, text: said } = summarize(run)
-  if (name) summary.append(face(name, 's'))
+  const { name, owner, text: said } = summarize(run)
+  if (name) summary.append(owner ? youFace('s') : face(name, 's'))
   summary.append(el('span', 'fold-text', said), icon('chevron', 12, 'fold-chev'), el('time', 'entry-at', clock(run.at(-1).at)))
   const inner = el('ol', 'timeline fold-list')
   for (const e of run) inner.append(lineEntry(e, ctx))
@@ -613,19 +619,20 @@ function proofView(d, ctx) {
   if (!done && !reports.length && !attached.length) return null
   const box = el('div', 'proof')
   if (done && !reports.some((r) => r.kind === 'report')) box.append(el('p', 'proof-none', 'No proof: no worker reported completing this.'))
-  if (reports.length) box.append(el('p', 'proof-note', 'What the workers said. Boatyard has not checked it.'))
   const list = el('ul', 'detail-list')
   for (const r of reports) {
     const ok = r.kind === 'report'
     const li = el('li', ok ? 'proof-entry' : 'proof-entry proof-bad')
     const model = (d.workers.find((w) => w.ref === r.ref) || {}).model
     const who = [r.title || 'Worker', r.agent || model ? friendlyModel(r.agent, model) : null].filter(Boolean).join(' · ')
-    li.append(el('span', 'proof-kind', r.kind === 'silent' ? silentLabel(r.state) : PROOF_KINDS[r.kind]))
-    const head = el('p', 'meta-line')
-    head.append(el('span', 'origin', who))
-    if (r.at) head.append(el('time', 'origin', finishedAt(r.at)))
-    li.append(head)
-    if (r.subject) li.append(el('p', 'proof-subject', r.subject))
+    const label = r.kind === 'silent' ? silentLabel(r.state) : PROOF_KINDS[r.kind]
+    // The result comes first. Only a worker's own report of finishing gets the green tick.
+    const head = el('div', 'proof-head')
+    head.append(statusIcon(ok ? 'done' : r.kind === 'failed' ? 'failed' : 'stopped', 15), el('p', 'proof-subject', r.subject || label))
+    const small = el('p', 'meta-line')
+    small.append(el('span', 'proof-kind', r.subject ? `${label}, not checked by Boatyard` : 'Not checked by Boatyard'), el('span', 'origin', who))
+    if (r.at) small.append(el('time', 'origin', finishedAt(r.at)))
+    li.append(head, small)
     if (r.body) li.append(prose(r.body, ctx, { cls: 'prose-tight' }))
     list.append(li)
   }

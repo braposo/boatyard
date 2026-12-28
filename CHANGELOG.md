@@ -15,6 +15,7 @@ No new permissions.
 - A new look on every page: one bar for the views and Refresh, Orca's own theme colours, an icon and colour for each status, and your bots' pictures in place of the coloured dots. Bot, project and provider are plain text.
 - Boatyard brings Geist and Geist Mono (SIL Open Font License), because Orca's Geist does not load in plugin panels. A font you chose in Orca is still used.
 - Item page: activity on the left and facts in a side panel, or facts above activity in the sidebar. Activity starts with the newest entry, with a button to flip it. Comments show their formatting, an answer quotes its question, and runs of status, link and wake-up events fold into one line.
+- A finished item's proof leads with the worker's own headline, marked **not checked by Boatyard**.
 - An open question is an amber block where it was asked, with its choices and **Answer in chat**.
 - Status shows what needs you and the running work as rows, and usage as one strip. Bots shows one row per bot.
 

@@ -147,7 +147,7 @@ body {
 .done-row:hover, .archive-row:hover { background: var(--by-hover); }
 .by .done-row:focus-visible, .by .archive-row:focus-visible, .by .done-more:focus-visible { outline: 2px solid var(--by-focus); outline-offset: -2px; }
 .done-title, .archive-title { flex: 1 1 calc(100% - 80px); min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
-.done-row > .tags, .archive-sub { display: contents; }
+.archive-sub { display: contents; }
 .done-outcome:empty { display: none; }
 .done-time, .archive-date { margin-left: auto; color: var(--by-dim); font-variant-numeric: tabular-nums; }
 .done-more { width: 100%; min-height: 32px; border: 0; border-top: 1px solid var(--by-line); background: transparent; color: inherit; font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; }
@@ -172,7 +172,7 @@ body {
 .detail-grid { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .facts, .main { display: flex; flex-direction: column; min-width: 0; }
 .main { gap: 14px; }
-.facts .detail-block { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 0 8px; padding: 4px 0; }
+.facts .detail-block { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: start; gap: 0 8px; padding: 4px 0; }
 .facts .section-head { margin: 0; font-size: 13px; font-weight: 400; color: var(--by-dim); }
 .facts .prose { font-size: 13px; }
 .detail-block { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -206,8 +206,11 @@ body {
 .proof-none { font-size: 13px; font-weight: 600; }
 .proof-note { font-size: 12px; color: var(--by-dim); }
 .proof-entry { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding-top: 8px; border-top: 1px solid var(--by-line); }
+.proof-entry:first-child { padding-top: 0; border-top: 0; }
+.proof-head { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.proof-head .ic { margin-top: 2px; }
 .proof-bad .prose { color: var(--by-dim); }
-.proof-kind { font-size: 12px; font-weight: 500; color: var(--by-dim); }
+.proof-kind { font-weight: 500; }
 .proof-subject { font-weight: 600; overflow-wrap: anywhere; }
 .proof-files { margin: 0; padding-left: 18px; overflow-wrap: anywhere; }
 
@@ -408,6 +411,8 @@ textarea.field-input { min-height: 64px; }
 .bot-card-side { display: flex; flex: none; align-items: center; gap: 4px 8px; }
 .chat-status:empty { display: none; }
 .bot-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+/* The status text starts where the name does: past the 32px picture and its gap. */
+.bot-card > .bot-pills { padding-left: 40px; }
 .pill-chip { font-size: 12px; white-space: nowrap; }
 .pill-alert { font-weight: 600; }
 .pill-warn { color: var(--by-warn); }
@@ -464,7 +469,7 @@ textarea.field-input { min-height: 64px; }
   .bot-card-head { display: contents; }
   .bot-card-head > .checkup-name { grid-column: 1; grid-row: 1; }
   .bot-card-head > .bot-card-side { grid-column: 7; grid-row: 1 / span 2; justify-content: flex-end; }
-  .bot-card > .bot-pills { grid-column: 1; grid-row: 2; padding-left: 40px; }
+  .bot-card > .bot-pills { grid-column: 1; grid-row: 2; }
   .bot-card > .chat-status { grid-column: 1 / -1; grid-row: 3; }
   .bot-states { grid-column: 2 / 7; grid-row: 1 / span 2; grid-template-columns: repeat(5, 84px); gap: 8px; }
   .bot-state-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -572,7 +577,10 @@ ol.model-list > .model::before { content: counter(model); flex: none; width: 14p
 .bp-id-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .bp-name { display: flex; align-items: center; gap: 10px; margin: 0; min-width: 0; font-size: 20px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
 .bp-name .bot-dot { flex: none; width: 12px; height: 12px; }
-.bot-card-name { text-align: left; font-weight: 600; font-size: inherit; }
+.by .bot-card-name { padding: 0; color: inherit; text-align: left; text-decoration: none; font-weight: 600; font-size: inherit; }
+.by .bot-card-name:hover, .by .bot-card-name:focus-visible { text-decoration: underline; }
+/* A bot with no picture keeps its dot on a tile the size of one, so the names line up. */
+.checkup-name > .bot-dot { width: 32px; height: 32px; margin: 0; border-radius: 8px; background: radial-gradient(circle, hsl(var(--bot-hue, 0) 62% 50%) 5px, var(--orca-muted, #eee) 5.5px); }
 .bp-filters { display: flex; flex-wrap: wrap; gap: 6px; }
 .bp-filter { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 10px; border: 1px solid var(--by-line); border-radius: 7px; background: transparent; color: var(--by-dim); font: inherit; font-size: 12px; cursor: pointer; }
 .bp-filter[aria-pressed="true"] { background: var(--orca-muted, #f3f3f3); color: var(--orca-foreground, #1a1a1a); font-weight: 600; }
@@ -663,6 +671,8 @@ ol.model-list > .model::before { content: counter(model); flex: none; width: 14p
 .st-problem + .st-problem { border-top: 1px solid var(--by-line); }
 .st-problem-text { margin: 0; padding-left: 22px; font-size: 12px; color: var(--by-warn); overflow-wrap: anywhere; }
 .st-problem-bad .st-problem-text { color: var(--by-danger); }
+/* Violet means Waiting. Under Needs attention the clock is a warning, so it is amber. */
+.st-attention .st-wait { color: var(--by-needs); }
 .st-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .st-name { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 13px; font-weight: 500; }
 .st-name .ic { margin-top: 3px; }
@@ -710,6 +720,8 @@ ol.model-list > .model::before { content: counter(model); flex: none; width: 14p
   .st-card .st-text { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 260px) 170px; align-items: center; gap: 12px; }
   .st-card .st-facts, .st-card .st-state { padding: 0; }
   .st-side { flex-direction: row; justify-content: flex-end; }
+  /* One width for the buttons, so a chat's columns line up with a worker's. */
+  .st-card > .st-side { width: 128px; }
   .st-wide { display: inline-flex; }
   .st-narrow { display: none; }
 }

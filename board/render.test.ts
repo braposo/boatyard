@@ -408,7 +408,7 @@ test('a finished item shows what the worker reported, as text, with Show more an
   assert.deepEqual(marks, { done: false, cancelled: false })
   const proof = detail.find((n) => n.className === 'proof')!
   const text = proof.textContent
-  for (const t of ['Worker report', 'Synthetic task ctx_1', 'Claude', 'Synthetic subject', 'Checked the invented flow.', 'Boatyard has not checked it.', 'Show more', '<img src=x onerror=alert(1)>']) assert.ok(text.includes(t), t)
+  for (const t of ['Worker report', 'Synthetic task ctx_1', 'Claude', 'Synthetic subject', 'Checked the invented flow.', 'Worker report, not checked by Boatyard', 'Show more', '<img src=x onerror=alert(1)>']) assert.ok(text.includes(t), t)
   assert.ok(!/verified/i.test(text) && !text.includes('No proof'))
   assert.equal(proof.find((n) => n.tag === 'img' || n.tag === 'a'), null)
   assert.ok(all(proof, (n) => n.className === 'inline-link').every((b) => b.textContent.startsWith('github.com/')), 'only GitHub links are live')
