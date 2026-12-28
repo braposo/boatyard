@@ -60,7 +60,7 @@ You need Orca 1.4.291 or newer.
 
 <img src="images/board.png" alt="The Boatyard board: usage meters for Claude and Codex, filters for bots and projects, and the lanes Planned, In progress, Waiting and Needs you, with three items in Needs you. The status bar item shows a sailboat and the number 3.">
 
-The **Board** shows every bot's open items in four lanes, from Planned to Needs you, with finished work listed below. You can filter it by bot or project. Start an item's title with `[Project]` and the card shows the project as a pill. The house rules ask bots to title new items that way.
+The **Board** shows open items in four lanes, from Planned to Needs you, with finished work listed below. Private bots and paused bots stay off the board, the Done list and the Archive, and an item that needs you still shows. They stay on the Bots tab. You can filter the board by bot or project. Start an item's title with `[Project]` and the card shows the project as a pill. The house rules ask bots to title new items that way.
 
 ## What got done?
 

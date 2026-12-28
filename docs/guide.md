@@ -8,7 +8,7 @@ The header switches between **Board**, **Bots**, **Workers**, and **Archive**.
 
 ## Board and Archive
 
-- **Four lanes:** Planned, In progress, Waiting and Needs you.
+- **Four lanes:** Planned, In progress, Waiting and Needs you. A private bot, or a bot you have paused, is left out of the lanes, the Done list, the Archive and the filters. That bot stays on the Bots tab, and its page still opens from there. An item in Needs you still shows, so a question waiting on you is not hidden. The Workers tab is unchanged.
 - **Done:** items finished or cancelled in the last 3 days, listed under the lanes, grouped by day, newest first. It shows 10 rows (5 in the sidebar), then **Show 10 more**.
 - **Cards:** title, bot, project and number. Open one to see its chat and workers.
 - **Project names:** a title that starts with `[Project]` belongs to that project, shown as a pill instead of the tag. An item without a tag gets the pills of the projects its workers ran in, the same ones the filter uses. To count several spellings as one, add them to `~/.orca/boatyard/settings.json`, as in `"projects": { "Acme": ["acme-web"] }`. Boatyard shows the first name, reads an older `acme-web: ...` title the same way, and asks bots to title new items `[Acme] ...`, with no tag for upkeep or unrelated work. It never renames an item.

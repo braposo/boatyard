@@ -124,7 +124,15 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       inflight = (async () => {
         let result
         try {
-          const board = await read(undefined, projectNames())
+          // Private names come from this computer's settings. A list that cannot be read hides no one
+          // as private: guessing could take a question off the board. Paused still comes from the bot list.
+          let privateNames = []
+          try {
+            if (typeof own.read === 'function') privateNames = (await own.read()).privateBots ?? []
+          } catch {
+            privateNames = []
+          }
+          const board = await read(undefined, projectNames(), privateNames)
           result = { ok: true, scope, fetchedAt: now(), ...board }
           if (Array.isArray(board.usage) && board.usage.length) result.usageTrend = await usageTrend(board.usage, result.fetchedAt)
           known = new Set([...board.items, ...board.finished].map((i) => i.id))

@@ -37,6 +37,25 @@ function fake(overrides = {}) {
 }
 const code = async (fn) => { try { await fn() } catch (e) { return e.code } return null }
 
+test('a private or paused bot is named for the board and its items stay for the Bots panel', async () => {
+  const ids = { Alpha: 'b1', Quill: 'b2', Reed: 'b3' }
+  const page = (name, items) => JSON.stringify({ ok: true, result: { botId: ids[name], botName: name, items, counts: { planned: items.length } } })
+  const run = async (args: string[]) => {
+    const key = args.join(' ')
+    if (key === 'bot list --json') return JSON.stringify({ ok: true, result: { bots: [{ id: 'b1', name: 'Alpha', paused: false }, { id: 'b2', name: 'Quill', paused: false }, { id: 'b3', name: 'Reed', paused: true }] } })
+    if (key === 'account list --json') return JSON.stringify({ ok: true, result: { rateLimits: {} } })
+    if (key === 'project list --json') return JSON.stringify({ ok: true, result: { projects: [] } })
+    if (key.startsWith('orchestration worker-list')) return JSON.stringify({ ok: true, result: { workers: [] } })
+    const name = args[args.indexOf('--bot') + 1]
+    const item = args.includes('--status') ? [] : [{ uid: `u-${name}`, number: 1, title: `${name} item`, status: 'planned', chat: { kind: 'chat' }, links: [] }]
+    return page(name, item)
+  }
+  const out = await readBoard(run, {}, ['quill'])
+  assert.deepEqual(out.hiddenBots, ['Quill', 'Reed'])
+  assert.deepEqual(out.botNames, ['Alpha', 'Quill', 'Reed'])
+  assert.deepEqual(out.items.map((i) => i.bot), ['Alpha', 'Quill', 'Reed'])
+})
+
 test('reads every bot and fills owner, model, workspace and quota from real answers', async () => {
   const { run, calls } = fake()
   const out = await readBoard(run)

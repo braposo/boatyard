@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.22.2
+
+No new permissions.
+
+### Board
+
+- Private bots and paused bots stay off the Board, its filters and counts, the Done list and the Archive. They stay on the Bots tab, and a bot's own page still opens from there.
+- An item in Needs you still shows when it belongs to one of those bots, so a question waiting on you is not hidden. The Workers tab is unchanged.
+
 ## 0.22.1
 
 No new permissions.

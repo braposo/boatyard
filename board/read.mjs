@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { launcherPath } from './orcapath.mjs'
 import { normalizeBotWork, normalizeSupervised } from './ledger.mjs'
 import { TIMED, chatSummary, median, runSummary, statusTimes } from './botstats.mjs'
-import { MAX_PAGES, MAX_WORKERS, applyProjects, applyWorkerInfo, askedFrom, normalizeProjects, normalizeWorkerRepos, normalizeDetail, isItemRef, workspacePath, isCursor, isDispatchRef, normalizeBots, normalizePages, normalizeUsage, normalizeWorkList, normalizeWorkerInfo } from './normalize.mjs'
+import { MAX_PAGES, MAX_WORKERS, applyProjects, applyWorkerInfo, askedFrom, boardHidden, normalizeProjects, normalizeWorkerRepos, normalizeDetail, isItemRef, workspacePath, isCursor, isDispatchRef, normalizeBots, normalizePages, normalizeUsage, normalizeWorkList, normalizeWorkerInfo } from './normalize.mjs'
 
 const ENV_KEYS = ['PATH', 'Path', 'SystemRoot', 'USERPROFILE', 'HOME', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP']
 
@@ -166,9 +166,11 @@ async function readProjects(run) {
 }
 
 /** Reads every open and finished item of every bot, and provider usage. `run(args)` is injectable
- *  so tests never start the CLI. */
-export async function readBoard(run = runCli, names = {}) {
+ *  so tests never start the CLI. `privateNames` are the owner's private bots; paused comes from the
+ *  bot list. Both are named in `hiddenBots`. The items themselves stay, for the Bots panel. */
+export async function readBoard(run = runCli, names = {}, privateNames = []) {
   const { bots, skipped } = normalizeBots(await getJson(run, botListArgs()))
+  const hiddenBots = boardHidden(bots, privateNames)
   const usageRead = getJson(run, accountListArgs()).then(normalizeUsage, () => null)
   const projectRead = readProjects(run)
   const items = []
@@ -193,7 +195,7 @@ export async function readBoard(run = runCli, names = {}) {
   const found = await projectRead
   const every = [...items, ...fin.finished]
   const projects = applyProjects(every, found?.known ?? null, found?.repoByDispatch, names)
-  return { projects, projectsKnown: found !== null, items, hidden, bots: bots.length, botNames: bots.map((b) => b.name), skippedBots: skipped, pageCount, truncated, countsMatch, usage: usage ?? [], usageKnown: usage !== null, workersRead, workersTotal, ...fin }
+  return { projects, projectsKnown: found !== null, items, hidden, bots: bots.length, botNames: bots.map((b) => b.name), hiddenBots, skippedBots: skipped, pageCount, truncated, countsMatch, usage: usage ?? [], usageKnown: usage !== null, workersRead, workersTotal, ...fin }
 }
 
 const MAX_EVENT_PAGES = 40

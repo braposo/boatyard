@@ -1,5 +1,6 @@
 import { assert, test } from 'orca/testing'
-import { NO_PROJECT, applicable, choices, createSelection, matches } from './filter.mjs'
+import { boardHidden } from './normalize.mjs'
+import { NO_PROJECT, applicable, choices, createSelection, forBoard, matches } from './filter.mjs'
 import { MAX_WORKER_PAGES, readBoard } from './read.mjs'
 import { effective, isSettings, renderRules } from '../bundled/pick.mjs'
 import { readFile } from 'node:fs/promises'
@@ -91,6 +92,46 @@ test('toggle counts follow the other set', () => {
   const c = choices(data.items, data, sel)
   assert.deepEqual(c.bots.map((x) => [x.label, x.count]), [['Alpha', 0], ['Beta', 1]])
   assert.deepEqual(c.projects.map((x) => [x.label, x.count]), [['One', 2], ['Two', 1], ['No known project', 1]])
+})
+
+test('private and paused bots leave the board, and a Needs you item stays', () => {
+  const bots = [
+    { id: 'b1', name: 'Alpha', paused: false },
+    { id: 'b2', name: 'Quill', paused: false },
+    { id: 'b3', name: 'Reed', paused: true, slug: 'reed' }
+  ]
+  // A name matches ignoring case, and by id. One that matches nothing hides nobody else.
+  assert.deepEqual(boardHidden(bots, ['quill', 'b3', 'Nobody']), ['Quill', 'Reed'])
+  assert.deepEqual(boardHidden(bots, []), ['Reed'])
+  assert.deepEqual(boardHidden([{ id: 'b9', name: 'Nia', slug: 'pen' }], ['pen']), ['Nia'])
+
+  const data = {
+    botNames: ['Alpha', 'Quill', 'Reed', 'Nia'],
+    hiddenBots: ['Quill', 'Reed'],
+    bots: 4,
+    projects: [{ id: 'p1', name: 'Site' }, { id: 'p2', name: 'Quiet' }],
+    items: [
+      { bot: 'Alpha', status: 'planned', title: 'Alpha planned', projects: ['p1'] },
+      { bot: 'Quill', status: 'planned', title: 'Quill planned', projects: ['p2'] },
+      { bot: 'Quill', status: 'needs_you', title: 'Quill question', projects: ['p1'] },
+      { bot: 'Reed', status: 'waiting', title: 'Reed waiting', projects: ['p2'] }
+    ],
+    finished: [
+      { bot: 'Alpha', title: 'Alpha done' },
+      { bot: 'Quill', title: 'Quill done' },
+      { bot: 'Reed', title: 'Reed done' }
+    ]
+  }
+  const view = forBoard(data)
+  assert.deepEqual(view.items.map((i) => i.title), ['Alpha planned', 'Quill question'])
+  assert.deepEqual(view.finished.map((i) => i.title), ['Alpha done'])
+  assert.deepEqual(view.botNames, ['Alpha', 'Quill', 'Nia'])
+  assert.equal(view.bots, 3)
+  assert.deepEqual(view.projects, [{ id: 'p1', name: 'Site' }])
+  // Nothing hidden: the board is the whole read.
+  const all = forBoard({ ...data, hiddenBots: [] })
+  assert.equal(all.items.length, 4)
+  assert.equal(all.finished.length, 3)
 })
 
 test('a selection that is gone is forgotten, and an unreadable project list is not applied', () => {

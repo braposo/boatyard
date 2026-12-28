@@ -541,6 +541,33 @@ test('filters: toggle bots and projects, stay through a live update, mark a hidd
   assert.ok(!root.find((n) => n.tag === 'button' && n.textContent === 'Clear filter'))
 })
 
+test('private and paused bots stay off the board and archive, and the Bots tab still lists them', async () => {
+  const now = Date.now()
+  const day = 86400000
+  const card = (n: number, bot: string, status: string, title: string) => ({ id: `u${n}`, number: n, bot, title, status, statusLabel: status, origin: null, kind: status === 'needs_you' ? 'action' : null, projects: [], workers: [], failedAt: [], createdAt: null, waitingSince: null })
+  const done = (n: number, bot: string, title: string, age: number) => ({ id: `f${n}`, number: n, bot, title, outcome: 'Done', closedAt: now - age, projects: [] })
+  const answer = {
+    ok: true, botNames: ['Alpha', 'Quill', 'Reed'], hiddenBots: ['Quill', 'Reed'], bots: 3, projects: [], projectsKnown: true,
+    finishedKnown: true, usage: [], usageKnown: true, hidden: 0, skippedBots: 0, workersRead: 0, workersTotal: 0, fetchedAt: now,
+    items: [card(1, 'Alpha', 'planned', 'Alpha planned'), card(2, 'Quill', 'planned', 'Quill planned'), card(3, 'Quill', 'needs_you', 'Quill question'), card(4, 'Reed', 'waiting', 'Reed waiting')],
+    finished: [done(5, 'Alpha', 'Alpha done', day), done(6, 'Quill', 'Quill done', day), done(7, 'Reed', 'Reed done', day), done(8, 'Quill', 'Quill old', (DONE_DAYS + 2) * day)]
+  }
+  const root = new Node_('div')
+  mount(root as any, async () => answer)
+  await settle()
+  const text = root.textContent
+  assert.ok(text.includes('Alpha planned') && text.includes('Quill question') && text.includes('Alpha done'), text)
+  assert.ok(!text.includes('Quill planned') && !text.includes('Quill done') && !text.includes('Quill old') && !text.includes('Reed'), text)
+  assert.ok(text.includes('2 open · 2 bots'), text)
+  const chip = (label: string) => root.find((n) => n.tag === 'button' && n.className.startsWith('filter-chip') && n.textContent.includes(label))
+  assert.ok(chip('Alpha') && chip('Quill'))
+  assert.equal(chip('Reed'), null)
+  switchOf(root, 'Archive').click()
+  assert.ok(!root.textContent.includes('Quill old') && !root.textContent.includes('Reed done') && !root.textContent.includes('Reed'))
+  switchOf(root, 'Bots').click()
+  assert.ok(root.textContent.includes('Quill') && root.textContent.includes('Reed') && root.textContent.includes('4 open · 3 bots'), root.textContent)
+})
+
 const doneBoard = (finished: any[], data: any = {}) => async () => ({ ok: true, items: [], finished, bots: 1, botNames: ['Alpha'], projects: [], projectsKnown: true, usage: [], usageKnown: true, finishedKnown: true, hidden: 0, fetchedAt: Date.now(), workersRead: 0, workersTotal: 0, ...data })
 const finishedRows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `f${i}`, number: i + 1, bot: 'Alpha', title: `[Web] Row ${i + 1}`, project: 'Web', pills: ['Web'], name: `Row ${i + 1}`, projects: ['web'], outcome: 'Done', closedAt: Date.now() - i }))
 

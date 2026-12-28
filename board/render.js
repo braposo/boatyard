@@ -1,7 +1,7 @@
 import { botsView } from './bots.js'
 import { botPageView } from './botpage.js'
 import { createWorkersView } from './workersview.js'
-import { applicable, clearSelection, createSelection, matches } from './filter.mjs'
+import { applicable, clearSelection, createSelection, forBoard, matches } from './filter.mjs'
 import { filterBar } from './filterbar.js'
 import { friendlyModel, projectPills } from './names.js'
 // Finished items stay in the Done list for this many days after Orca's completion time (`closedAt`);
@@ -29,6 +29,12 @@ const el = (tag, cls, text) => {
 }
 
 const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+const countLine = (n, b, at) => `Updated ${clock(at)} · ${n} open · ${b} ${b === 1 ? 'bot' : 'bots'}`
+/** The status line. Board and Archive count what they show; the Bots tab still counts every bot. */
+function headline(data, view) {
+  const src = view === 'board' || view === 'archive' ? forBoard(data) : data
+  return countLine(src.items.length, src.bots, data.fetchedAt)
+}
 const when = (ms) => new Date(ms).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })
 const finishedAt = (ms) => new Date(ms).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 const dayKey = (ms) => {
@@ -950,10 +956,12 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       return showMessage(state.message, 'error', true)
     }
     const data = state.data
+    // Board and Archive share this slice. The Bots tab and a bot's page keep `data` whole.
+    const slice = forBoard(data)
     const cutoff = data.fetchedAt - DONE_DAYS * DAY_MS
-    const recent = data.finished.filter((i) => i.closedAt >= cutoff)
-    const older = data.finished.filter((i) => i.closedAt < cutoff)
-    fresh.textContent = `Updated ${clock(data.fetchedAt)} · ${data.items.length} open · ${data.bots} ${data.bots === 1 ? 'bot' : 'bots'}`
+    const recent = slice.finished.filter((i) => i.closedAt >= cutoff)
+    const older = slice.finished.filter((i) => i.closedAt < cutoff)
+    fresh.textContent = headline(data, view)
     if (view === 'workers') {
       workersView.node.hidden = false
       if (workersView.summary()) fresh.textContent = workersView.summary()
@@ -993,14 +1001,15 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       botsBox.hidden = false
       return
     }
-    const sel = applicable(selection, data)
+    const viewData = { ...data, items: slice.items, finished: slice.finished, botNames: slice.botNames, projects: slice.projects, bots: slice.bots }
+    const sel = applicable(selection, viewData)
     const shown = (list) => list.filter((i) => matches(i, sel))
     const clear = () => {
       clearSelection(selection)
       redraw('filter-toggle')
     }
     const showFilter = (items, noun) => {
-      const bar = filterBar({ items, data, sel, state: filterState, noun, onChange: redraw, onClear: clear })
+      const bar = filterBar({ items, data: viewData, sel, state: filterState, noun, onChange: redraw, onClear: clear })
       if (!bar) return
       filterBox.replaceChildren(bar)
       filterBox.hidden = false
@@ -1026,14 +1035,14 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       return
     }
 
-    showFilter([...data.items, ...recent], 'items')
+    showFilter([...slice.items, ...recent], 'items')
     const lanes = LANES
     const buttons = {}
     const sections = {}
     tabs.hidden = board.hidden = false
     tabs.style.setProperty('--lanes', String(lanes.length))
     for (const lane of lanes) {
-      const all = data.items.filter((i) => i.status === lane.id)
+      const all = slice.items.filter((i) => i.status === lane.id)
       const items = shown(all)
       const hidden = all.length - items.length
       // A hidden Needs you item is marked on the lane itself, never only in the filter line.
@@ -1128,7 +1137,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     // A bot page's Work tab follows the board like the lanes do; its other tabs stay as they are.
     if (silent && (state.phase !== 'ok' || detail || (view === 'bots' && botPage?.tab !== 'work') || typing(root))) {
       // Keep the new data for the next draw, but leave the screen alone.
-      if (state.phase === 'ok') fresh.textContent = `Updated ${clock(state.data.fetchedAt)} · ${state.data.items.length} open · ${state.data.bots} ${state.data.bots === 1 ? 'bot' : 'bots'}`
+      if (state.phase === 'ok') fresh.textContent = headline(state.data, view)
       return
     }
     try {

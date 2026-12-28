@@ -89,8 +89,8 @@ test('answers for a different bot and malformed envelopes throw coded errors', (
 })
 
 test('bot list keeps safe unique names and counts the rest as skipped', () => {
-  const out = normalizeBots({ ok: true, result: { bots: [{ id: 'b1', name: 'Alpha' }, { id: 'b2', name: 'Beta Two', specialty: 'SECRET' }, { id: 'b3', name: '--evil' }, { id: 'b4', name: 'Alpha' }, { id: 'b5' }] } })
-  assert.deepEqual(out.bots, [{ id: 'b1', name: 'Alpha' }, { id: 'b2', name: 'Beta Two' }])
+  const out = normalizeBots({ ok: true, result: { bots: [{ id: 'b1', name: 'Alpha' }, { id: 'b2', name: 'Beta Two', slug: 'beta-two', specialty: 'SECRET', paused: true }, { id: 'b3', name: '--evil' }, { id: 'b4', name: 'Alpha' }, { id: 'b5' }, { id: 'b6', name: 'Reed', paused: 'yes' }] } })
+  assert.deepEqual(out.bots, [{ id: 'b1', name: 'Alpha', paused: false }, { id: 'b2', name: 'Beta Two', slug: 'beta-two', paused: true }, { id: 'b6', name: 'Reed', paused: false }])
   assert.equal(out.skipped, 3)
   assert.ok(!JSON.stringify(out).includes('SECRET'))
 })

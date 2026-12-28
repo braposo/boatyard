@@ -128,9 +128,30 @@ export function normalizeBots(page) {
     const id = b && typeof b === 'object' ? str(b.id, ID_RE) : null
     const name = b && typeof b === 'object' ? str(b.name, BOT_NAME_RE) : null
     if (!id || !name || bots.some((x) => x.name === name) || bots.length >= MAX_BOTS) skipped += 1
-    else bots.push({ id, name })
+    else {
+      const bot = { id, name, paused: b.paused === true }
+      // Kept so a private name can match a folder slug, the same way `privateIds` does. Other fields stay off.
+      if (typeof b.slug === 'string' && b.slug) bot.slug = b.slug
+      bots.push(bot)
+    }
   }
   return { bots, skipped }
+}
+
+const sameName = (a, b) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase()
+
+/** Bot names the main board leaves out. A private name matches the way `privateIds` does (name, slug
+ *  or id), one name at a time: a name that matches nothing is skipped, so it cannot hide every bot
+ *  or put a matched one back. Paused is Orca's own flag on the bot list. */
+export function boardHidden(bots, privateNames) {
+  const names = Array.isArray(privateNames) ? privateNames : []
+  const out = []
+  for (const b of bots ?? []) {
+    if (!b || typeof b.name !== 'string') continue
+    const priv = names.some((n) => sameName(b.name, n) || sameName(b.slug, n) || b.id === n)
+    if (b.paused === true || priv) out.push(b.name)
+  }
+  return out
 }
 
 /** What the CLI itself counts as finished: done plus cancelled. */

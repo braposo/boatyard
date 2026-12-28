@@ -28,6 +28,21 @@ export function applicable(sel, data) {
 
 export const matches = (item, sel) => byBot(item, sel) && byProject(item, sel)
 
+/** What the Board and Archive draw. A hidden bot's items stay off, except a Needs you item: that
+ *  is a question waiting on the owner, and the board still shows it. The bot list keeps every other
+ *  bot, including one with nothing open, and a hidden bot only when one of their items is showing. */
+export function forBoard(data) {
+  const hidden = new Set(Array.isArray(data?.hiddenBots) ? data.hiddenBots : [])
+  // A missing list is a broken read, same as calling filter on it. An empty list is a real empty board.
+  const items = data.items.filter((i) => !hidden.has(i.bot) || i.status === 'needs_you')
+  const finished = data.finished.filter((i) => !hidden.has(i.bot))
+  const visible = new Set([...items, ...finished].map((i) => i.bot))
+  const botNames = (data?.botNames ?? []).filter((name) => !hidden.has(name) || visible.has(name))
+  const used = new Set([...items, ...finished].flatMap((i) => i.projects ?? []))
+  const projects = (data?.projects ?? []).filter((p) => used.has(p.id))
+  return { items, finished, botNames, bots: botNames.length, projects }
+}
+
 /** The toggles for the items of one view. Each count is what that toggle holds under the other set. */
 export function choices(items, data, sel) {
   const bots = (data.botNames ?? []).map((name) => ({ key: name, label: name, count: items.filter((i) => i.bot === name && byProject(i, sel)).length }))
