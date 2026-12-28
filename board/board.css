@@ -671,8 +671,8 @@ ol.model-list > .model::before { content: counter(model); flex: none; width: 14p
 .st-problem + .st-problem { border-top: 1px solid var(--by-line); }
 .st-problem-text { margin: 0; padding-left: 22px; font-size: 12px; color: var(--by-warn); overflow-wrap: anywhere; }
 .st-problem-bad .st-problem-text { color: var(--by-danger); }
-/* Violet means Waiting. Under Needs attention the clock is a warning, so it is amber. */
-.st-attention .st-wait { color: var(--by-needs); }
+/* Violet means Waiting. Where it waits for you the clock is a warning, so it is amber. */
+.st-attention .st-wait, .st-urgent .st-wait { color: var(--by-needs); }
 .st-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .st-name { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 13px; font-weight: 500; }
 .st-name .ic { margin-top: 3px; }
