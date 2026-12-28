@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.22.2
+## 0.22.3
 
 No new permissions.
 
@@ -8,6 +8,15 @@ No new permissions.
 
 - Private bots and paused bots stay off the Board, its filters and counts, the Done list and the Archive. They stay on the Bots tab, and a bot's own page still opens from there.
 - An item in Needs you still shows when it belongs to one of those bots, so a question waiting on you is not hidden. The Workers tab is unchanged.
+
+## 0.22.2
+
+No new permissions.
+
+### Home Chat cleanup
+
+- New bots get `home-chat-cleanup` in the core skill pack. It puts open and promised work on items, saves lasting facts, says what it recorded, then starts a fresh Home Chat. Bots you already have do not get it.
+- The Janitor's figures mark heavy chats that are a bot's Home Chat. It asks you on a Needs you item whether to clean one up, and passes your yes into that Home Chat.
 
 ## 0.22.1
 

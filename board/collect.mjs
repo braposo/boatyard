@@ -470,7 +470,7 @@ export function toText(s) {
   if (s.idle?.length) lines.push(`Idle: ${s.idle.join(', ')}`)
   lines.push(`Weekly limits: ${h.limits === null ? NM : h.limits.map((l) => `${l.provider} ${Math.round(l.weeklyPercent)}%${Math.round(l.weeklyPercent) >= 100 ? ' (full)' : l.weeklyPercent >= LIMIT_PERCENT ? ' (high)' : ''}`).join(', ') || 'none reported'}`)
   lines.push(`Stuck items: ${listed(h.stuckTotal, h.stuck, (i) => `${i.bot} #${i.number} (${i.status.replace('_', ' ')}, ${i.days}d)`)}`)
-  lines.push(`Heavy chats: ${listed(h.heavyTotal, h.heavyChats, (c) => `${c.bot ?? 'no bot'} ${c.chat.slice(0, 8)} (${million(c.busiestDay)} in a day, ${Math.round(c.averageContext / 1000)}k average context)`)}`)
+  lines.push(`Heavy chats: ${listed(h.heavyTotal, h.heavyChats, (c) => `${c.bot ?? 'no bot'} ${c.home ? 'Home Chat ' : ''}${c.chat.slice(0, 8)} (${million(c.busiestDay)} in a day, ${Math.round(c.averageContext / 1000)}k average context)`)}`)
   if (h.largeMemory?.length) lines.push(`Large MEMORY.md: ${h.largeMemory.map((m) => `${m.bot} ${m.bytes} bytes`).join(', ')}`)
   if (h.workspacesToClean) lines.push(`Workspaces ready to clean up: ${h.workspacesToClean}`)
   if (s.leftOut.chats || s.leftOut.logs) lines.push(`Left out because Orca does not say whose they are: ${val(s.leftOut.chats)} chats, ${val(s.leftOut.logs)} logs`)

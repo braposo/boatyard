@@ -345,6 +345,26 @@ async function countCleanable(run, hidden) {
   return rows.filter((r) => r.evaluation.action !== 'keep' && !hidden.has(r.worktreeId)).length
 }
 
+/** Says which heavy chats are their bot's Home Chat: true, false, or null when Orca did not say. Only
+ *  the chat's id and Home mark are taken from Orca's list, never a title or any text. A chat of no
+ *  bot, or of a removed one, is no Home Chat. False means every name was looked up. */
+async function markHomes(run, heavy, kept) {
+  const listed = new Set([...kept.values()].filter((b) => b.listed).map((b) => b.name))
+  const homes = new Map()
+  for (const name of new Set(heavy.map((h) => h.bot).filter((n) => listed.has(n)))) {
+    try {
+      const { chats } = await result(run, ['bot', 'chats', '--bot', name, '--json'])
+      homes.set(name, chats.find((c) => c.home === true)?.id ?? null)
+    } catch {
+      homes.set(name, null)
+    }
+  }
+  for (const h of heavy) {
+    const home = homes.get(h.bot)
+    h.home = home === undefined ? false : home === null ? null : h.chat === home
+  }
+}
+
 const memorySizes = (botsRoot, folders, kept) =>
   folders.filter((f) => kept.get(f.id)?.listed).map((f) => ({ botId: f.id, bytes: statSync(join(botsRoot, f.slug, 'MEMORY.md'), { throwIfNoEntry: false })?.size ?? 0 }))
 
@@ -405,6 +425,9 @@ export async function collect(argv, { now = Date.now(), run = runCli, home = hom
   const data = { items: found?.items ?? null, events: found?.events ?? null, turns, responses, workers, usage, automations, limits, workspacesToClean, memory }
   const summary = summarise({ window, now, bots: kept, data, missing })
   const nameOf = (id) => kept.get(id)?.name ?? (id === OUTSIDE && !botId ? 'Not tied to a bot' : null)
+  const heavy = summary.health.heavyChats ?? []
+  await markHomes(run, heavy, kept)
+  if (heavy.some((h) => h.home === null)) summary.notMeasured.push('which heavy chats are Home Chats')
   summary.skills = skills ? summariseSkills(skills, window, nameOf) : null
   if (skills && !skills.antigravity) summary.notMeasured.push('Antigravity skill loads')
   return { summary, json: args.json }
