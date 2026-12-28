@@ -13,7 +13,7 @@
 // After an update it also runs your "Boatyard update check" automation, if you made one.
 import { boardHidden, nameLookup, pathKey, readTitle } from './board/normalize.mjs'
 import { readBoard, readBotStats, readItem, readLedger, readStatus, readStatusTimes, readWorkerSessions, runCli } from './board/read.mjs'
-import { admit, buildChats, createOwnership, projectNamer, quietSince } from './board/status.mjs'
+import { admit, buildChats, createOwnership, isBotPlace, projectNamer, quietSince } from './board/status.mjs'
 import { MAX_FINISHED, liveWorkers, mergeFinished } from './board/ledger.mjs'
 import { closeSummary, controlsFor, keepResult, pickChat, releaseResult, stopResult, stopSummary } from './board/controls.mjs'
 import { normalizeBots } from './board/normalize.mjs'
@@ -333,7 +333,8 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       // The workspace each dispatch ran in, kept even after that workspace is deleted.
       const ranIn = new Map()
       for (const x of ledger.records) if (x.dispatchId && x.workspaceId && (!ranIn.has(x.dispatchId) || x.bot === null)) ranIn.set(x.dispatchId, x.workspaceId)
-      const sessions = await readWorkerSessions([...view.running, ...view.finished.filter((w, i) => w.terminalOpen || (i < MAX_FINISHED && w.outcome === 'failed'))].map((w) => w.dispatchId), run)
+      const asked = [...view.running, ...view.finished.filter((w, i) => w.terminalOpen || (i < MAX_FINISHED && w.outcome === 'failed'))]
+      const sessions = await readWorkerSessions(asked.map((w) => w.dispatchId), run)
       const byAgent = new Map((status.agents ?? []).map((a) => [a.id, a]))
 
       // Hidden bots' work that no terminal id places: a terminal with the same agent and workspace could be it.
@@ -350,7 +351,9 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
         const terminal = !row.dispatchId && Boolean(row.terminalId)
         // While a bot is hidden, a terminal whose workspace Orca does not describe could be in its folder.
         if (terminal && strict && !status.tree?.worktrees.has(worktreeId) && owner.kind !== 'hidden') return { ...admit({ kind: 'unknown', bot: null }, strict), info, sessionId, worktreeId }
-        if (owner.kind === 'unknown' && terminal && !unplaced.some((x) => x.agent === row.agent && x.workspace === row.workspace)) owner = { kind: 'none', bot: null }
+        // In a bot's folder or workspace it stays unknown while a bot is hidden.
+        const botPlace = strict && isBotPlace(status.tree?.worktrees.get(worktreeId))
+        if (owner.kind === 'unknown' && terminal && !botPlace && !unplaced.some((x) => x.agent === row.agent && x.workspace === row.workspace)) owner = { kind: 'none', bot: null }
         return { ...admit(owner, strict), info, sessionId, worktreeId }
       }
 
@@ -414,7 +417,14 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       }
 
       const hostWorkspaces = new Set((r.all ?? r.workspaces).map((w) => w.id))
-      const live = buildChats({ agents: status.agents ?? [], chatsByBot: status.chatsByBot, tree: status.tree, ownerOf, strict, skippedBots: skipped, hiddenBots, names, itemProjects: chatProjects, workerSessions: new Set([...sessions.values()].map((s) => s.sessionId)), now: now() })
+      // Where a worker that may be a hidden bot's has a session nothing could read.
+      const unreadWorkerPlaces = new Set()
+      for (const row of asked) {
+        if (!row.dispatchId || sessions.has(row.dispatchId)) continue
+        const at = place(row)
+        if (!at.show) unreadWorkerPlaces.add(at.worktreeId)
+      }
+      const live = buildChats({ agents: status.agents ?? [], chatsByBot: status.chatsByBot, tree: status.tree, ownerOf, strict, skippedBots: skipped, hiddenBots, names, itemProjects: chatProjects, workerSessions: new Set([...sessions.values()].map((s) => s.sessionId)), unreadWorkerPlaces, now: now() })
       const chats = live.running.map(({ id, worktreeId, unlisted, ...c }) => {
         const key = keyFor(`c:${id}`)
         const workspaceId = worktreeId && hostWorkspaces.has(worktreeId) ? worktreeId : null

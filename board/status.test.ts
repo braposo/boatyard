@@ -37,7 +37,7 @@ test('chats: hidden bots and unlisted chats that could be theirs stay off', () =
 })
 
 test('a bot\u2019s own folder is that bot\u2019s: Orca marks it with bot and botHome, not botOwner', () => {
-  const tree = normalizeWorktrees({ ok: true, result: { worktrees: [WS('folder:h', 'h', { bot: 'Hidden', botHome: true }), WS('folder:o', 'o', { bot: 'Open', botHome: true })] } })
+  const tree = normalizeWorktrees({ ok: true, result: { worktrees: [WS('folder:h', 'h', { bot: 'Hidden', botHome: true }), WS('folder:o', 'o', { bot: 'Open', botHome: true, agents: [{ orcaSessionId: OPEN_CHAT }] })] } })
   const ownerOf = createOwnership({ bots: [{ id: 'b1', name: 'Open' }, { id: 'b2', name: 'Hidden' }], hiddenBots: ['Hidden'], chatOwner: new Map(), workOwner: new Map(), tree })
   assert.equal(ownerOf({ worktreeId: 'folder:h' }).kind, 'hidden')
   assert.deepEqual(ownerOf({ worktreeId: 'folder:o' }), { kind: 'bot', bot: 'Open' })
@@ -155,4 +155,68 @@ test('an item carries the providers of its workers, running first, each once', (
   assert.deepEqual(item.providers, ['codex', 'claude'])
   const bare: any = normalizeItem({ uid: 'u2', number: 2, title: 'T', status: 'planned', links: [] }, 'Alpha')
   assert.equal(bare.providers, undefined)
+})
+
+// Status read with Open (public) and Quill (private), one made-up answer at a time.
+async function statusOf({ worktrees = [] as object[], agents = [] as object[], supervised = [] as object[], work = [] as object[], panes = [] as object[] }) {
+  const run = async (args: string[]) => {
+    const k = args.join(' ')
+    const bot = (id: string, name: string) => ({ id, name, agent: 'claude', paused: false, linked: [], chats: { count: 1, home: true } })
+    if (k === 'bot list --json') return ok({ bots: [bot('b1', 'Open'), bot('b2', 'Quill')] })
+    if (k.startsWith('bot work list --bot ')) return ok({ botName: args[4], items: args[4] === 'Quill' ? work : [], workspaces: [] })
+    if (k.startsWith('bot chats --bot ')) return ok({ bot: args[3], chats: [] })
+    if (k === 'orchestration worker-list --json') return ok({ workers: supervised })
+    if (k === 'agent list --json') return ok({ agents })
+    if (k.startsWith('worktree ps ')) return ok({ worktrees })
+    // worker-show fails too.
+    throw Object.assign(new Error('unexpected'), { code: 'cli_failed' })
+  }
+  const space = { id: 'folder:q', kind: 'folder', name: 'q', path: '/x/q', branch: null, hostId: 'local', status: { state: 'working', unread: false, terminalCount: 1, lastActivityAt: 1 } }
+  const host = mockHost({ results: { 'workspace.list': { workspaces: panes.length ? [space] : [], truncated: false }, 'agents.list': { agents: panes } } })
+  const defaults = { read: async () => ({ privateBots: ['Quill'] }), publish: async () => null, projects: () => ({}) }
+  const w = await mountWorker({ default: createActivate({ read: async () => { throw new Error('unused') }, run, defaults: defaults as any, agents: (h: any) => readAgents(h) }) }, { host })
+  const r: any = await w.request('workers.read')
+  await w.deactivate()
+  assert.equal(r.ok, true, r.message)
+  return r
+}
+const running = (id: string, worktreeId: string) => ({ orcaSessionId: id, kind: 'chat', agent: 'claude', state: 'working', worktreeId, title: 'Secret chat' })
+const counted = (r: any) => {
+  assert.deepEqual([r.chats, r.omittedChats], [[], 1])
+  assert.ok(!JSON.stringify(r).includes('Secret'))
+}
+
+test('a bot folder that matches no listed bot is only counted while a bot is hidden', async () => {
+  for (const mark of [{ bot: 'Gone', botHome: true }, { bot: 'quill', botHome: true }, { botHome: true }]) {
+    const worktrees = [WS('folder:q', 'q', { ...mark, agents: [{ orcaSessionId: OPEN_SPAWN }] })]
+    counted(await statusOf({ worktrees, agents: [running(OPEN_SPAWN, 'folder:q')] }))
+    const r = await statusOf({ worktrees, panes: [{ terminalId: 't1', title: 'Secret pane', agent: 'claude', state: 'working', stateStartedAt: 1 }] })
+    assert.deepEqual([r.running, r.omittedRunning], [[], 1])
+  }
+})
+
+test('a chat with a workspace but no session row is only counted while a bot is hidden', async () => {
+  for (const worktree of [WS('folder:o', 'o', { bot: 'Open', botHome: true }), WS('r::/a', 'a')]) {
+    counted(await statusOf({ worktrees: [worktree], agents: [running(OPEN_SPAWN, (worktree as any).worktreeId)] }))
+  }
+})
+
+test('a private bot\u2019s worker whose session cannot be read does not show as the folder\u2019s chat', async () => {
+  const worktrees = [WS('folder:o', 'o', { bot: 'Open', botHome: true, agents: [{ orcaSessionId: OPEN_SPAWN }] })]
+  const agents = [running(OPEN_SPAWN, 'folder:o')]
+  const work = [{ dispatchId: 'ctx_q', title: 'Secret work', state: 'working', agent: 'claude', workspace: 'o', startedAt: 5 }]
+  const supervised = [{ dispatchId: 'ctx_q', taskId: 't_q', state: 'ready', liveness: 'live', agent: 'claude', terminal: 'sw_q', terminalState: 'active', workspace: 'folder:o' }]
+  counted(await statusOf({ worktrees, agents, work, supervised }))
+  // With no such worker the same chat is the folder's.
+  const r = await statusOf({ worktrees, agents })
+  assert.deepEqual(r.chats.map((c: any) => c.bot), ['Open'])
+})
+
+test('an unlisted chat shows only in a bot\u2019s own folder, though \u2018bot\u2019 still hides', () => {
+  const tree = normalizeWorktrees({ ok: true, result: { worktrees: [WS('r::/o', 'o', { bot: 'Open', agents: [{ orcaSessionId: OPEN_SPAWN }] }), WS('r::/h', 'h', { bot: 'Hidden', agents: [{ orcaSessionId: SECRET_CHAT }] })] } })
+  const ownerOf = createOwnership({ bots: [{ id: 'b1', name: 'Open' }, { id: 'b2', name: 'Hidden' }], hiddenBots: ['Hidden'], chatOwner: new Map(), workOwner: new Map(), tree })
+  assert.equal(ownerOf({ worktreeId: 'r::/h' }).kind, 'hidden')
+  const agents = normalizeAgents({ ok: true, result: { agents: [running(OPEN_SPAWN, 'r::/o'), running(SECRET_CHAT, 'r::/h')] } })
+  const out = buildChats({ agents, chatsByBot: new Map(), tree, ownerOf, strict: true, hiddenBots: ['Hidden'], names: projectNamer(), now: 1 })
+  assert.deepEqual([out.running, out.omitted.running], [[], 0])
 })

@@ -67,8 +67,9 @@ export function normalizeWorktrees(page) {
     if (!w || typeof w !== 'object') continue
     const id = str(w.worktreeId, WORKTREE_RE)
     // A bot's own home folder has no `botOwner`: Orca marks it with `bot` (the name) and `botHome`.
+    // Workspaces a bot made can carry `bot` too, so only `botHome` says it is the folder itself.
     const home = typeof w.bot === 'string' && w.bot ? w.bot : null
-    if (id) worktrees.set(id, { home, botHome: w.botHome === true || home !== null, botId: typeof w.botOwner?.botId === 'string' ? w.botOwner.botId : null, repo: clip(w.repo, 80), origin: CHAT_ID_RE.test(w.botOwner?.originChatSessionId ?? '') ? w.botOwner.originChatSessionId : null })
+    if (id) worktrees.set(id, { home, botHome: w.botHome === true, botId: typeof w.botOwner?.botId === 'string' ? w.botOwner.botId : null, repo: clip(w.repo, 80), origin: CHAT_ID_RE.test(w.botOwner?.originChatSessionId ?? '') ? w.botOwner.originChatSessionId : null })
     for (const a of Array.isArray(w.agents) ? w.agents : []) {
       if (!a || !CHAT_ID_RE.test(a.orcaSessionId ?? '')) continue
       sessions.set(a.orcaSessionId, { parent: sessionOfPane(a.parentPaneKey), worktreeId: id, task: Boolean(a.taskTitle), since: time(a.stateStartedAt) })
@@ -76,6 +77,9 @@ export function normalizeWorktrees(page) {
   }
   return { worktrees, sessions }
 }
+
+/** A bot's own folder, or a workspace Orca ties to a bot, whether or not that bot can be named. */
+export const isBotPlace = (ws) => Boolean(ws && (ws.botHome || ws.home || ws.botId))
 
 /**
  * Which bot a worker or session belongs to. Every signal is collected: the bot's own work list, the
@@ -117,7 +121,7 @@ export function createOwnership({ bots, hiddenBots, chatOwner, workOwner, tree }
     const bot = names.find(Boolean)
     if (bot) return { kind: 'bot', bot }
     // A workspace owned by a bot Orca no longer lists is not proof of anything.
-    if (up.ownChat && !ws?.botId && !ws?.botHome) return { kind: 'none', bot: null }
+    if (up.ownChat && !isBotPlace(ws)) return { kind: 'none', bot: null }
     return { kind: 'unknown', bot: null }
   }
 }
@@ -158,7 +162,7 @@ export const quietSince = (a, now) => (a && a.state === 'working' && a.mainState
  * The running chats, and a tally of the idle ones per bot, project and provider. Terminal agents are
  * left to the worker rows. A session a task or another chat started is a worker, not a chat.
  */
-export function buildChats({ agents, chatsByBot, tree, ownerOf, strict, skippedBots = 0, hiddenBots, names, itemProjects = new Map(), workerSessions = new Set(), now }) {
+export function buildChats({ agents, chatsByBot, tree, ownerOf, strict, skippedBots = 0, hiddenBots, names, itemProjects = new Map(), workerSessions = new Set(), unreadWorkerPlaces = new Set(), now }) {
   const hidden = new Set(hiddenBots)
   const chats = new Map() // id -> { bot, chat }
   for (const [bot, list] of chatsByBot) for (const chat of list) chats.set(chat.id, { bot, chat })
@@ -173,10 +177,11 @@ export function buildChats({ agents, chatsByBot, tree, ownerOf, strict, skippedB
   const listed = new Set()
   // Running chats left off because nothing ties them to a bot: only counted.
   const omitted = { running: 0, waiting: 0 }
-  const leaveOut = (a) => {
+  // `doubtful`: it may not be the bot's whose folder it is in, so it is counted all the same.
+  const leaveOut = (a, doubtful = false) => {
     if (a.state !== 'working' && !personState(a.state)) return
     const { kind } = ownerOf({ sessionId: a.id, worktreeId: a.worktreeId })
-    if (kind === 'hidden' || kind === 'bot') return
+    if (kind === 'hidden' || (kind === 'bot' && !doubtful)) return
     omitted.running += 1
     if (personState(a.state)) omitted.waiting += 1
   }
@@ -190,18 +195,25 @@ export function buildChats({ agents, chatsByBot, tree, ownerOf, strict, skippedB
       // A task's session, or a worker's, shows as a worker.
       if (s?.task || workerSessions.has(a.id)) continue
       // A session another chat started is not listed as a chat. A bot that was not read may own an
-      // unlisted one.
-      if (!tree || s?.parent || skippedBots > 0 || (strict && !tree.worktrees.has(a.worktreeId))) {
-        leaveOut(a)
+      // unlisted one. While a bot is hidden, so may a chat with no session row yet (a helper that began
+      // between the two reads), or one beside a worker whose session could not be read.
+      const doubtful = strict && Boolean(tree) && !s?.parent && (!s || unreadWorkerPlaces.has(a.worktreeId))
+      if (!tree || s?.parent || skippedBots > 0 || doubtful) {
+        leaveOut(a, doubtful)
         continue
       }
       const owner = ownerOf({ worktreeId: a.worktreeId })
       if (owner.kind === 'hidden') continue
+      const ws = tree.worktrees.get(a.worktreeId)
+      // A bot's folder or workspace whose bot cannot be named could be a hidden bot's.
+      if (owner.kind === 'unknown' && strict && isBotPlace(ws)) {
+        leaveOut(a)
+        continue
+      }
       if (owner.kind === 'bot') {
         // In the bot's own folder a chat it does not list is still its chat, shown while it runs.
         // In a workspace the bot made, it is a worker's session.
-        const home = tree.worktrees.get(a.worktreeId)?.home
-        if (!home || (a.state !== 'working' && !personState(a.state))) continue
+        if (!ws?.botHome || (a.state !== 'working' && !personState(a.state))) continue
         bot = owner.bot
         unlisted = true
       }
