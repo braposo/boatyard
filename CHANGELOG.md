@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.21.4
+
+No new permissions.
+
+### Project notes
+
+- At task close, bots save a dated project note only if it would help on a different task. They update the existing line first when it covers the same subject.
+- Close-time sync applies to personal memory, with the same size limits and seven-day cadence.
+- With standing approval, the Janitor's morning run archives and tidies shared project indexes over 30 lines or 4,096 bytes. It asks before changing or dropping decisions.
+
 ## 0.21.3
 
 No new permissions.
