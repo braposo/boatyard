@@ -34,6 +34,10 @@ export const isDispatchRef = (v) => typeof v === 'string' && DISPATCH_RE.test(v)
 const str = (v, re) => (typeof v === 'string' && re.test(v) ? v : null)
 const fail = (code) => Object.assign(new Error(code), { code })
 
+// Orca marks a worker failed when someone closes its chat. That is a choice, not a failure to warn
+// about. An item link carries only this sentence, so any other wording still counts.
+const CLOSED_BY_USER = "The worker's chat was closed in Orca"
+
 // A field Orca does not give is null, never a placeholder. The screen shows only real values.
 function worker(link) {
   return {
@@ -74,7 +78,7 @@ export function normalizeItem(raw, botName) {
     // Real times from Orca only, else null. For the Bots checkup; never shown as a guess.
     createdAt: time(raw.createdAt),
     waitingSince: time(raw.wait && typeof raw.wait === 'object' ? raw.wait.at : null) ?? time(raw.lastActivityAt) ?? time(raw.updatedAt),
-    failedAt: links.filter((l) => l && typeof l === 'object' && l.kind === 'dispatch' && l.state === 'failed').map((l) => time(l.settledAt)),
+    failedAt: links.filter((l) => l && typeof l === 'object' && l.kind === 'dispatch' && l.state === 'failed' && l.reason !== CLOSED_BY_USER).map((l) => time(l.settledAt)),
     workers: links.filter((l) => l && typeof l === 'object' && l.kind === 'dispatch').map(worker)
   }
 }

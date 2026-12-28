@@ -18,6 +18,10 @@ No new permissions.
 - An open question is an amber block where it was asked, with its choices and **Answer in chat**.
 - Status shows what needs you and the running work as rows, and usage as one strip. Bots shows one row per bot.
 
+### Fixed
+
+- Bots no longer counts a worker as failed when its chat was closed in Orca. Other failures still show for 3 days.
+
 ## 0.23.1
 
 No new permissions.
