@@ -45,7 +45,7 @@ test('the Status answer is strict JSON with a running chat worker and one whose 
 })
 
 test('every panel answer leaves as strict JSON, whatever it was built from', async () => {
-  const board = { items: [{ since: undefined, age: NaN, at: [undefined] }], usage: [] }
+  const board = { items: [{ since: undefined, age: NaN, at: [undefined] }], finished: [], usage: [] }
   const answer = await handlers({ read: async () => board })['board.read']()
   assert.deepEqual(refused(answer), [])
   // Every handler is registered through the one function that makes that copy.
