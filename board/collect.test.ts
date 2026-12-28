@@ -229,6 +229,33 @@ test('a whole run: figures per bot, stuck items, health, and nothing of the priv
   }
 })
 
+test('a heavy Home Chat is marked, a heavy work chat is not, and only the chat list of a bot with one is asked', async () => {
+  const c = computer()
+  try {
+    const heavy = async () => (await c.go()).summary
+    // Orca does not answer: the mark is unknown, not no.
+    const unknown = await heavy()
+    assert.deepEqual(unknown.health.heavyChats.map((h: any) => [h.chat, h.home]), [['m1', null]])
+    assert.ok(unknown.notMeasured.includes('which heavy chats are Home Chats'))
+
+    c.answers['bot chats'] = { chats: [{ id: 'm1', home: true, title: 'SECRET' }, { id: 'm2', home: false, title: 'SECRET' }] }
+    const home = await heavy()
+    assert.deepEqual(home.health.heavyChats.map((h: any) => [h.chat, h.home]), [['m1', true]])
+    assert.match(toText(home), /Heavy chats: 1: Mason Home Chat m1 \(/)
+    assert.doesNotMatch(toJson(home) + toText(home), /SECRET/)
+
+    c.answers['bot chats'] = { chats: [{ id: 'm2', home: true }, { id: 'm1', home: false }] }
+    const work = await heavy()
+    assert.deepEqual(work.health.heavyChats.map((h: any) => [h.chat, h.home]), [['m1', false]])
+    assert.match(toText(work), /Heavy chats: 1: Mason m1 \(/)
+    assert.ok(!work.notMeasured.includes('which heavy chats are Home Chats'))
+    // Idle has no heavy chat and Quill is private: neither is ever asked about.
+    assert.deepEqual([...new Set(c.asked.filter((a) => a.startsWith('bot chats')))], ['bot chats --bot Mason --json'])
+  } finally {
+    c.clean()
+  }
+})
+
 test('one bot and another period; a private or unknown name is refused the same way', async () => {
   const c = computer()
   try {

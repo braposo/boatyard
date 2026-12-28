@@ -59,6 +59,15 @@ test('a new bot gets the listed skills shown and what they read hidden', async (
   w.done()
 })
 
+test('every new bot gets the Home Chat cleanup, and it passes the same words the Janitor sends', () => {
+  assert.ok(CORE.includes('home-chat-cleanup'))
+  const message = 'The owner said yes to cleaning up this Home Chat. Put everything still open or promised on items, with the next step and who has it. Save lasting facts to memory. Tell me what you recorded, then start a fresh Home Chat.'
+  const skill = read(join(SKILLS, 'home-chat-cleanup', 'SKILL.md'))
+  for (const text of [skill, read(join(BUNDLED, 'janitor.md'))]) assert.ok(text.includes(`\n  > ${message}`))
+  assert.match(skill, /From any other chat, say it has to be asked in the Home Chat/)
+  assert.match(skill, /`orca bot new-chat`\. If any earlier step or this one fails, say so and stay in this chat\./)
+})
+
 test('a listed poteto-mode is shown, and nothing tells Codex to hide it', async () => {
   const w = await world(['poteto-mode'])
   await w.run(['poteto-mode'])
@@ -69,7 +78,7 @@ test('a listed poteto-mode is shown, and nothing tells Codex to hide it', async 
 })
 
 test('each shipped folder that came from pstack keeps its licence', () => {
-  assert.deepEqual([...shippedNames].sort(), ['blast-radius', 'create-verification-skill', 'deep-research', 'diagnosing-bugs', 'frontend-design', 'grill-me', 'last30days', 'maintain-verification-skill', 'poteto-mode', 'sync-memory', 'unslop', 'writing-for-agents'])
+  assert.deepEqual([...shippedNames].sort(), ['blast-radius', 'create-verification-skill', 'deep-research', 'diagnosing-bugs', 'frontend-design', 'grill-me', 'home-chat-cleanup', 'last30days', 'maintain-verification-skill', 'poteto-mode', 'sync-memory', 'unslop', 'writing-for-agents'])
   for (const n of ['poteto-mode', 'blast-radius', 'unslop', 'create-verification-skill', 'maintain-verification-skill']) {
     const text = read(join(SKILLS, n, 'LICENSE.txt'))
     assert.match(text, /Copyright \(c\) 2026 Lauren Tan[^]*Copyright \(c\) 2026 Asuma Yamada/, n)
@@ -112,7 +121,7 @@ test('a saved pack or template naming a deleted skill still works without it', a
   const skills = all.templates.find((t: any) => t.name === 'Old').skills
   for (const n of ['tdd', 'architect']) assert.deepEqual([skills.find((s: any) => s.name === n).id, skills.find((s: any) => s.name === n).label], [null, 'No longer shipped with Boatyard, left off'], n)
   const card: any = setupCard({ name: 'Old', purpose: 'An invented old template.', packs: ['coordination', 'coding'], skills: ['architect'] }, (await d.read()).packs, shippedNames)
-  assert.ok(card.ok && /add-skills unslop sync-memory poteto-mode\b/.test(card.command) && !/tdd|architect|recall/.test(card.command))
+  assert.ok(card.ok && /add-skills unslop sync-memory home-chat-cleanup poteto-mode\b/.test(card.command) && !/tdd|architect|recall/.test(card.command))
   // Saving the pack again drops the old name instead of refusing the save.
   await (await d.plan({ key: 'pack', id: 'coding', value: ['tdd', 'poteto-mode', 'blast-radius'] })).exec()
   assert.deepEqual(json(d.paths.settingsFile).packs.coding, ['poteto-mode', 'blast-radius'])
@@ -249,7 +258,7 @@ test('the house rules tell only a bot whose instructions name the command to run
   assert.match(every, /restate the goal and the problem first[^]*check the real thing, not a proxy or a self-report/)
   assert.doesNotMatch(rules, /in-your-own-words|principle-prove-it-works|reflect/)
   for (const n of CORE) assert.ok(rules.includes(n), n)
-  assert.match(read(join(w.defaults.paths.live, 'packs.md')), /- core \(Core, every bot\): unslop sync-memory/)
+  assert.match(read(join(w.defaults.paths.live, 'packs.md')), /- core \(Core, every bot\): unslop sync-memory home-chat-cleanup/)
   w.done()
 })
 
