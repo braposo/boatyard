@@ -254,6 +254,18 @@ test('a worker that is running again, or that Orca will continue, is never stopp
   c.done()
 })
 
+test('a promised continuation is waited for even while another provider has room', async () => {
+  const c = computer()
+  c.world.used = { claude: 5, codex: 100 }
+  c.world.messages = [notice({}, { orcaContinues: true, continuesAt: iso(RESET), resetsAt: iso(RESET) })]
+  for (const at of [NOW, NOW + H, RESET + 4 * MIN]) {
+    c.world.now = at
+    await c.recovery.tick()
+    assert.equal(c.did('orchestration', 'worker-stop').length + c.did('automations').length, 0)
+  }
+  c.done()
+})
+
 const chat = (more: any = {}) => ({ id: CHAT, title: 'Timetable', lastActivityAt: NOW - 10 * MIN, closed: false, home: false, ...more })
 
 test('a stalled chat is closed and confirmed closed before a new one carries it on', async () => {

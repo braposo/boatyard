@@ -12,7 +12,7 @@ No new permissions. **New behaviour for bots that already have Switch model by u
 
 ### After a limit
 
-- A worker Orca says it will continue is left until that time. One still stopped, with its limit still used up, is confirmed stopped, then a new chat of the same bot carries the task on with another provider. Titles that name a merge, deploy or release are left to you.
+- A worker Orca says it will continue is left until that time, even when another provider has room, because stopping it does not cancel that continuation. One still stopped, with its limit still used up, is confirmed stopped, then a new chat of the same bot carries the task on with another provider. Titles that name a merge, deploy or release are left to you.
 - A stopped task chat is closed and replaced. If Orca will not close it, the same chat is woken after the reset.
 - A stopped Home Chat moves with the bot and is told to carry on.
 - With no provider with room, you are told when the first one resets.
