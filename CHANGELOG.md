@@ -9,6 +9,10 @@ No new permissions.
 - Private bots and paused bots stay off the Board, its filters and counts, the Done list and the Archive. They stay on the Bots tab, and a bot's own page still opens from there.
 - An item in Needs you still shows when it belongs to one of those bots, so a question waiting on you is not hidden. The Workers tab is unchanged.
 
+### Coordinator
+
+- Before going on with a request likely to take more back and forth, Coordinator asks whether to start a new chat for it. On yes, it hands that chat a short summary. It reaches Coordinators you already have once this version is running, because they read the guide before any work.
+
 ## 0.22.3
 
 No new permissions.
