@@ -44,14 +44,15 @@ export function forBoard(data) {
   return { items, finished, botNames, bots: botNames.length, projects }
 }
 
-/** Bots and projects for the Archive filter. `rows` are the finished rows that view can show.
- *  A Needs you item is not one of them, so it cannot put a hidden bot, or a project only they use, here. */
-export function forArchive(rows, data) {
-  const list = Array.isArray(rows) ? rows : []
-  const present = new Set(list.map((i) => i.bot))
-  const botNames = (data?.botNames ?? []).filter((name) => present.has(name))
-  const used = new Set(list.flatMap((i) => i.projects ?? []))
-  const projects = (data?.projects ?? []).filter((p) => used.has(p.id))
+/** Bots and projects for the Archive filter. The Board's lists, without a hidden bot and without a
+ *  project only a hidden bot uses. A public bot or project with nothing archived stays, at count 0.
+ *  A Needs you item does not put its bot on this list. */
+export function forArchive(board, data) {
+  const hidden = new Set(Array.isArray(data?.hiddenBots) ? data.hiddenBots : [])
+  const botNames = (board?.botNames ?? []).filter((name) => !hidden.has(name))
+  const kept = new Set(botNames)
+  const used = new Set([...(board?.items ?? []), ...(board?.finished ?? [])].filter((i) => kept.has(i.bot)).flatMap((i) => i.projects ?? []))
+  const projects = (board?.projects ?? []).filter((p) => used.has(p.id))
   return { botNames, projects }
 }
 

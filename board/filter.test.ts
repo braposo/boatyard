@@ -134,13 +134,14 @@ test('private and paused bots leave the board, and a Needs you item stays', () =
   assert.equal(all.finished.length, 3)
 })
 
-test('the Archive filter is the visible finished rows, and a Needs you item adds nothing', () => {
+test('the Archive filter keeps public bots and projects, and drops a hidden bot and a project only they use', () => {
   const data = {
-    botNames: ['Alpha', 'Quill', 'Nia'],
+    botNames: ['Alpha', 'Beta', 'Quill', 'Nia'],
     hiddenBots: ['Quill'],
-    projects: [{ id: 'p1', name: 'Site' }, { id: 'p2', name: 'Quiet' }],
+    projects: [{ id: 'p1', name: 'Site' }, { id: 'p2', name: 'Quiet' }, { id: 'p3', name: 'Wide' }],
     items: [
       { bot: 'Alpha', status: 'planned', title: 'Alpha planned', projects: ['p1'] },
+      { bot: 'Beta', status: 'planned', title: 'Beta planned', projects: ['p3'] },
       { bot: 'Quill', status: 'needs_you', title: 'Quill question', projects: ['p2'] }
     ],
     finished: [
@@ -149,15 +150,12 @@ test('the Archive filter is the visible finished rows, and a Needs you item adds
     ]
   }
   const board = forBoard(data)
-  assert.deepEqual(board.items.map((i) => i.title), ['Alpha planned', 'Quill question'])
-  assert.deepEqual(board.botNames, ['Alpha', 'Quill', 'Nia'])
-  assert.deepEqual(board.projects.map((p) => p.name), ['Site', 'Quiet'])
-  const visible = board.finished
-  assert.deepEqual(visible.map((i) => i.title), ['Alpha old'])
-  const arch = forArchive(visible, data)
-  assert.deepEqual(arch.botNames, ['Alpha'])
-  assert.deepEqual(arch.projects, [{ id: 'p1', name: 'Site' }])
-  assert.deepEqual(forArchive([], data), { botNames: [], projects: [] })
+  assert.deepEqual(board.items.map((i) => i.title), ['Alpha planned', 'Beta planned', 'Quill question'])
+  assert.deepEqual(board.botNames, ['Alpha', 'Beta', 'Quill', 'Nia'])
+  assert.deepEqual(board.projects.map((p) => p.name), ['Site', 'Quiet', 'Wide'])
+  const arch = forArchive(board, data)
+  assert.deepEqual(arch.botNames, ['Alpha', 'Beta', 'Nia'])
+  assert.deepEqual(arch.projects.map((p) => p.name), ['Site', 'Wide'])
 })
 
 test('a selection that is gone is forgotten, and an unreadable project list is not applied', () => {

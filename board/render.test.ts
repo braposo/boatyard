@@ -568,6 +568,47 @@ test('private and paused bots stay off the board and archive, and the Bots tab s
   assert.ok(root.textContent.includes('Quill') && root.textContent.includes('Reed') && root.textContent.includes('4 open · 3 bots'), root.textContent)
 })
 
+test('a Board filter survives Archive, which still lists empty public choices and counts hidden Needs you', async () => {
+  const now = Date.now()
+  const day = 86400000
+  const card = (n: number, bot: string, status: string, title: string, projects: string[]) => ({ id: `u${n}`, number: n, bot, title, status, statusLabel: status, origin: null, kind: status === 'needs_you' ? 'action' : null, projects, workers: [], failedAt: [], createdAt: null, waitingSince: null })
+  const answer = {
+    ok: true, botNames: ['Alpha', 'Beta', 'Nia', 'Quill'], hiddenBots: ['Quill'], bots: 4,
+    projects: [{ id: 'p1', name: 'Site' }, { id: 'p2', name: 'Wide' }, { id: 'p3', name: 'Quiet' }], projectsKnown: true,
+    finishedKnown: true, usage: [], usageKnown: true, hidden: 0, skippedBots: 0, workersRead: 0, workersTotal: 0, fetchedAt: now,
+    items: [
+      card(1, 'Alpha', 'planned', 'Alpha planned', ['p1']),
+      card(2, 'Beta', 'planned', 'Beta planned', ['p2']),
+      card(3, 'Nia', 'needs_you', 'Nia question', []),
+      card(4, 'Quill', 'needs_you', 'Quill question', ['p3'])
+    ],
+    finished: [{ id: 'f1', number: 5, bot: 'Beta', title: 'Beta old', outcome: 'Done', closedAt: now - (DONE_DAYS + 2) * day, projects: ['p2'] }]
+  }
+  const root = new Node_('div')
+  mount(root as any, async () => answer)
+  await settle()
+  const chip = (label: string) => root.find((n) => n.tag === 'button' && n.className.startsWith('filter-chip') && n.textContent.includes(label))
+  const status = () => root.find((n) => n.className === 'filter-status')?.textContent ?? ''
+  chip('Alpha')!.click()
+  chip('Site')!.click()
+  assert.equal(chip('Alpha')!.attrs['aria-pressed'], 'true')
+  assert.equal(chip('Site')!.attrs['aria-pressed'], 'true')
+  switchOf(root, 'Archive').click()
+  assert.equal(chip('Alpha')!.attrs['aria-pressed'], 'true')
+  assert.equal(chip('Site')!.attrs['aria-pressed'], 'true')
+  assert.equal(chip('Quill'), null)
+  assert.equal(chip('Quiet'), null)
+  assert.ok(chip('Beta')!.className.includes('filter-chip-none') && chip('Beta')!.textContent.includes('0'))
+  assert.ok(chip('Nia')!.className.includes('filter-chip-none') && chip('Nia')!.textContent.includes('0'))
+  assert.ok(chip('Wide')!.className.includes('filter-chip-none') && chip('Wide')!.textContent.includes('0'))
+  assert.ok(chip('Site')!.className.includes('filter-chip-none'))
+  assert.ok(status().includes('2 Needs you items are hidden.'), status())
+  switchOf(root, 'Board').click()
+  assert.equal(chip('Alpha')!.attrs['aria-pressed'], 'true')
+  assert.equal(chip('Site')!.attrs['aria-pressed'], 'true')
+  assert.ok(chip('Quill') && chip('Quiet'))
+})
+
 const doneBoard = (finished: any[], data: any = {}) => async () => ({ ok: true, items: [], finished, bots: 1, botNames: ['Alpha'], projects: [], projectsKnown: true, usage: [], usageKnown: true, finishedKnown: true, hidden: 0, fetchedAt: Date.now(), workersRead: 0, workersTotal: 0, ...data })
 const finishedRows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `f${i}`, number: i + 1, bot: 'Alpha', title: `[Web] Row ${i + 1}`, project: 'Web', pills: ['Web'], name: `Row ${i + 1}`, projects: ['web'], outcome: 'Done', closedAt: Date.now() - i }))
 

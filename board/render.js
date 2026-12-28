@@ -957,7 +957,8 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     }
     const data = state.data
     // The Board draws this slice, including a hidden bot's Needs you item. The Archive lists the
-    // same finished rows, but its filter is only those rows. The Bots tab keeps `data` whole.
+    // same finished rows. Its filter drops only hidden bots and the projects only they use.
+    // The Bots tab keeps `data` whole.
     const slice = forBoard(data)
     const cutoff = data.fetchedAt - DONE_DAYS * DAY_MS
     const recent = slice.finished.filter((i) => i.closedAt >= cutoff)
@@ -1003,9 +1004,11 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       return
     }
     const viewData = { ...data, items: slice.items, finished: slice.finished, botNames: slice.botNames, projects: slice.projects, bots: slice.bots }
-    const listed = forArchive(older, data)
-    const archiveData = { ...viewData, items: older, finished: older, botNames: listed.botNames, projects: listed.projects }
-    const sel = applicable(selection, view === 'archive' ? archiveData : viewData)
+    const listed = forArchive(slice, data)
+    // Items stay the Board's, so a filter still counts hidden Needs you items. The saved choice is
+    // judged against the Board too: opening Archive must not forget a bot or project with nothing archived.
+    const archiveData = { ...viewData, botNames: listed.botNames, projects: listed.projects }
+    const sel = applicable(selection, viewData)
     const shown = (list) => list.filter((i) => matches(i, sel))
     const clear = () => {
       clearSelection(selection)
