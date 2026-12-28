@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,6 +8,7 @@ import { assert, test } from 'orca/testing'
 import { cleanApply } from './cleanapply.mjs'
 import { cleanFind } from './cleanfind.mjs'
 import { exec as realExec, githubRepo, isSelfContained } from './cleanread.mjs'
+import { removeTree } from './cleansave.mjs'
 import { MAX_CARD, OPTIONS, QUESTION, branchUrl, cardText, linked, parseReply, pickRows, readReplies, tidy } from './cleanup.mjs'
 
 // Made-up bots, items and throwaway repositories. "Quill" is the made-up private bot. SECRET marks what
@@ -38,6 +40,9 @@ test('a reply means exactly one of the known answers, and anything else means no
     else assert.deepEqual([got?.decision ?? undefined, got?.keep], [decision, keep], text)
   }
   for (const o of OPTIONS) assert.ok(parseReply(o, five), o)
+  const mixed = [{ n: 1, safe: true, kind: 'branch' }, { n: 2, safe: false, kind: 'unsaved' }]
+  assert.deepEqual(parseReply('Save uncommitted work, then remove those workspaces', mixed)?.decision, { kind: 'some', numbers: [2] })
+  assert.deepEqual(parseReply('Save uncommitted work, then remove those workspaces', five)?.decision, { kind: 'some', numbers: [] })
 })
 
 test('with several replies, a kept row stays kept, the last answer counts and one unclear reply voids them all', () => {
@@ -281,13 +286,14 @@ test('the finder lists only proven leftovers and nothing private; a yes acts on 
     const text = c.list(card)
     const [safe, eye] = bare(text).split('## Needs your eye')
     assert.deepEqual(whats(safe), ['Chat m-old of Mason "Plan the demo"', 'Record of gone in demo', 'Worker w-done of Mason', 'Workspace built in demo', 'Workspace done in demo', 'far on GitHub in demo', 'fresh in demo', 'squashed in demo'].sort())
-    assert.deepEqual(whats(eye), ['Automation a-fail of Mason', 'Item 1 of Mason', 'Pull request 7 in demo', 'Workspace env in demo', 'Workspace live in demo'])
+    assert.deepEqual(whats(eye), ['Automation a-fail of Mason', 'Item 1 of Mason', 'Pull request 7 in demo', 'Workspace dirty in demo', 'Workspace env in demo', 'Workspace live in demo'])
     assert.match(eye, /Workspace env in demo: .*Can be lost: 1 ignored file \(\.env\)/)
+    assert.match(eye, /Workspace dirty in demo: quiet since 2027-01-18\. Saved: new\.txt \(untracked, nowhere else\)\. Does not look safe to remove without saving\. The branch stays\./)
     assert.match(eye, /1 open terminal would be stopped/)
-    assert.match(eye, /1 quiet workspaces with changes that are not committed/)
-    assert.match(eye, /1 worker terminals someone chose to keep open/)
-    assert.match(eye, /2 of 3 repositories/)
-    assert.deepEqual([seen.rows, card.rows, card.safe], [13, 13, 8])
+    assert.match(eye, /1 worker terminals someone chose to keep open: Worker w-kept of Mason/)
+    assert.match(eye, /2 of 3 repositories, because whose work is in them cannot be told: fog\./)
+    assert.doesNotMatch(text, /hush/)
+    assert.deepEqual([seen.rows, card.rows, card.safe], [14, 14, 8])
     // Nothing of a private bot, of unknown origin, or said in a chat, in anything written or returned.
     const dir = join(c.home, '.orca', 'boatyard', 'janitor')
     assert.doesNotMatch(readdirSync(dir).map((f) => readFileSync(join(dir, f), 'utf8')).join() + JSON.stringify([seen, card]), /secret|quill|w-lost/i)
@@ -304,16 +310,21 @@ test('the finder lists only proven leftovers and nothing private; a yes acts on 
     const squashed = oid(c.demo, 'squashed')
     c.answer(50, 'Yes, everything listed')
     const out = await c.apply(50)
-    assert.deepEqual([out.did, out.done, out.skipped, out.failed, out.ask, out.close], ['all', 8, 4, 0, [{ bot: 'Mason', item: 1 }], 'done'])
+    assert.deepEqual([out.did, out.done, out.skipped, out.failed, out.ask, out.close], ['all', 9, 4, 0, [{ bot: 'Mason', item: 1 }], 'done'])
     const branches = git(c.demo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n')
     assert.ok(!branches.includes('squashed'))
-    for (const b of ['fresh', 'newer', 'moved', 'unmerged', 'develop', 'stacked', 'waiting', 'tree-built']) assert.ok(branches.includes(b), b)
+    for (const b of ['fresh', 'newer', 'moved', 'unmerged', 'develop', 'stacked', 'waiting', 'tree-built', 'tree-dirty']) assert.ok(branches.includes(b), b)
     const remote = git(c.demo, 'ls-remote', '--heads', 'origin')
     assert.ok(!remote.includes('/far'))
     for (const b of ['theirs', 'waiting', 'parent', 'child', 'develop', 'unmerged', 'main']) assert.ok(remote.includes(`heads/${b}`), b)
     const trees = readdirSync(join(c.code, 'trees'))
     assert.ok(!trees.includes('built') && !trees.includes('live'))
-    for (const t of ['done', 'dirty', 'env', 'today', 'pinned', 'busy', 'SECRET-hush', 'SECRET-fog']) assert.ok(trees.includes(t), t)
+    for (const t of ['done', 'env', 'today', 'pinned', 'busy', 'SECRET-hush', 'SECRET-fog']) assert.ok(trees.includes(t), t)
+    assert.ok(!trees.includes('dirty'))
+    const saved = join(c.home, 'orca', 'saved-leftovers', '2027-01-20', 'dirty')
+    const copy = readFileSync(join(saved, 'files', 'new.txt'))
+    assert.equal(copy.toString(), 'x')
+    assert.equal(readFileSync(join(saved, 'SHA256SUMS.txt'), 'utf8'), `${createHash('sha256').update(copy).digest('hex')}  files/new.txt\n`)
     assert.ok(!git(c.demo, 'worktree', 'list').includes('gone'))
     assert.deepEqual([c.world.chats.Mason.length, c.world.automations[0].enabled, c.world.automations[1].enabled, c.world.prs['o/demo'][6].state], [4, false, true, 'CLOSED'])
     const result = readFileSync(out.result, 'utf8')
@@ -770,7 +781,7 @@ test('a chat is offered once all its items are closed, or after a quiet day when
     assert.deepEqual(whats(text), ['Chat answered of Mason "Answered"', 'Chat finished of Mason "Ship the filter now"', 'Chat leaky of Mason', 'Chat quiet of Mason'])
     assert.match(text, /"Ship the filter now": its 2 items are closed \(\[item 1\]\(item:1\), \[item 2\]\(item:2\)\)\./)
     assert.match(text, /Chat quiet of Mason: quiet since [\d-]+, no item\./)
-    assert.match(text, /9 chats that are working or still owed an answer\./)
+    assert.match(text, /9 chats that are working or still owed an answer: Chat turn of Mason "turn"/)
     assert.equal(card.leftOpen.length, 9)
     const turn = card.leftOpen.find((r: any) => r.what.startsWith('Chat turn of Mason'))
     assert.match(turn.why, /A turn is running\. Unread mail is waiting\./)
@@ -827,9 +838,10 @@ test('a row that fails says why, in the words Orca or Git gave', async () => {
       return run(program, args, o)
     }
     const out = await c.apply(50)
-    assert.equal(out.failed, 3)
+    assert.equal(out.failed, 2)
+    assert.deepEqual(out.ask, [{ bot: 'Mason', chat: 'c1', why: 'ask Mason to clear what is left: It has running workers, unread mail or an unanswered request' }])
     const result = bare(readFileSync(out.result, 'utf8'))
-    assert.match(result, /Chat c1 of Mason: it was left as it is: It has running workers, unread mail or an unanswered request\n/)
+    assert.match(result, /Chat c1 of Mason: ask Mason to clear what is left: It has running workers, unread mail or an unanswered request\n/)
     assert.match(result, /Chat c2 of Mason: it was left as it is: Orca cannot close chats on this computer right now\n/)
     assert.match(result, /a1` in demo: it was left as it is: fatal: cannot lock ref 'refs\/heads\/a1'$/)
   } finally {
@@ -891,6 +903,135 @@ test('a card made long by its links folds more groups before it leaves rows for 
     assert.deepEqual([card.rows, card.later], [67, 0])
     assert.ok(text.length <= MAX_CARD)
     assert.match(text, /- 1 to 60: 60 in \[demo\]\(https:\/\/github\.com\/o\/demo\)\./)
+  } finally {
+    c.clean()
+  }
+})
+
+test('removal never follows a junction out of the folder, and an inside junction is unlinked', () => {
+  const root = mkdtempSync(join(tmpdir(), 'clean-rm-'))
+  const outside = mkdtempSync(join(tmpdir(), 'clean-out-'))
+  const links: string[] = []
+  try {
+    writeFileSync(join(outside, 'precious.txt'), 'only copy')
+    mkdirSync(join(root, 'keep'))
+    writeFileSync(join(root, 'keep', 'mine.txt'), 'mine')
+    const leak = join(root, 'leak')
+    symlinkSync(outside, leak, 'junction')
+    links.push(leak)
+    const refused = removeTree(root)
+    assert.equal(refused.ok, false)
+    assert.match(refused.reason, /junction or symlink/)
+    assert.equal(readFileSync(join(outside, 'precious.txt'), 'utf8'), 'only copy')
+    assert.equal(readFileSync(join(root, 'keep', 'mine.txt'), 'utf8'), 'mine')
+    unlinkSync(leak)
+    symlinkSync(join(root, 'keep'), join(root, 'inside'), 'junction')
+    assert.equal(removeTree(root).ok, true)
+    assert.ok(!existsSync(root))
+    assert.equal(readFileSync(join(outside, 'precious.txt'), 'utf8'), 'only copy')
+  } finally {
+    for (const l of links) if (existsSync(l)) try { unlinkSync(l) } catch {}
+    rmSync(root, { recursive: true, force: true })
+    rmSync(outside, { recursive: true, force: true })
+  }
+})
+
+test('save then remove copies untracked, modified, staged and ignored files, keeps the branch, and leaves a rebuildable file behind', async () => {
+  const c = small()
+  try {
+    const dir = c.tree(c.demo, 'kinds')
+    writeFileSync(join(dir, 'base.txt'), 'changed-base')
+    writeFileSync(join(dir, 'only-here.txt'), 'only here')
+    writeFileSync(join(dir, 'extra.txt'), 'gone soon')
+    git(dir, 'add', 'extra.txt')
+    git(dir, 'commit', '-qm', 'extra')
+    unlinkSync(join(dir, 'extra.txt'))
+    const staged = Buffer.from([0, 1, 2, 255])
+    writeFileSync(join(dir, 'staged.bin'), staged)
+    git(dir, 'add', '--', 'staged.bin')
+    writeFileSync(join(dir, 'staged.bin'), 'changed')
+    writeFileSync(join(dir, '.gitignore'), `${readFileSync(join(dir, '.gitignore'), 'utf8')}\n*.tsbuildinfo\n`)
+    writeFileSync(join(dir, '.env'), 'SECRET-ENV')
+    mkdirSync(join(dir, 'node_modules', 'pkg'), { recursive: true })
+    writeFileSync(join(dir, 'node_modules', 'pkg', 'x.js'), 'SECRET-MODULES')
+    writeFileSync(join(dir, 'built.tsbuildinfo'), 'SECRET-INFO')
+    const open = c.tree(c.demo, 'open')
+    writeFileSync(join(open, 'open.txt'), 'still working')
+    c.world.terminals.push({ worktreeId: `demo::${open}` })
+
+    const card = await c.find()
+    const text = bare(c.list(card))
+    assert.match(text, /Workspace kinds in demo/)
+    assert.match(text, /only-here\.txt \(untracked, nowhere else\)/)
+    assert.match(text, /base\.txt \(modified, nowhere else\)/)
+    assert.match(text, /staged\.bin \(staged and modified, nowhere else\)/)
+    assert.match(text, /\.env \(ignored, nowhere else\)/)
+    assert.match(text, /extra\.txt \(deleted here\)/)
+    assert.match(text, /Does not look safe to remove without saving/)
+    assert.match(text, /node_modules\/ \(ignored, rebuilt by the project\)/)
+    assert.match(text, /built\.tsbuildinfo \(ignored, rebuilt by the project\)/)
+    assert.doesNotMatch(text, /SECRET/)
+    assert.doesNotMatch(whats(text).join('\n'), /Workspace open/)
+    assert.match(text, /quiet workspaces with uncommitted changes and an open terminal: open/)
+    c.post(50, card)
+    c.answer(50, 'Yes, the proven safe ones')
+    assert.equal((await c.apply(50)).done, 4)
+    assert.ok(existsSync(dir) && existsSync(open))
+    assert.deepEqual(c.left().sort(), ['tree-kinds', 'tree-open'])
+
+    const again = await c.find(NOW + DAY)
+    c.post(51, again)
+    c.answer(51, 'Save uncommitted work, then remove those workspaces')
+    const out = await c.apply(51, NOW + DAY)
+    assert.deepEqual([out.done, out.skipped, out.failed], [1, 0, 0])
+    assert.ok(!existsSync(dir) && existsSync(open))
+    assert.ok(git(c.demo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n').includes('tree-kinds'))
+    const saved = join(c.home, 'orca', 'saved-leftovers', '2027-01-21', 'kinds')
+    const sums = readFileSync(join(saved, 'SHA256SUMS.txt'), 'utf8')
+    for (const rel of ['files/base.txt', 'files/only-here.txt', 'files/staged.bin', 'files/.env', 'index/staged.bin']) {
+      const body = readFileSync(join(saved, rel))
+      const line = `${createHash('sha256').update(body).digest('hex')}  ${rel}`
+      assert.ok(sums.split('\n').includes(line), rel)
+    }
+    assert.equal(readFileSync(join(saved, 'files', '.env'), 'utf8'), 'SECRET-ENV')
+    assert.deepEqual([...readFileSync(join(saved, 'index', 'staged.bin'))], [...staged])
+    assert.ok(!existsSync(join(saved, 'files', 'node_modules')) && !existsSync(join(saved, 'files', 'built.tsbuildinfo')) && !existsSync(join(saved, 'files', 'extra.txt')))
+    assert.ok(!c.acts().some((a) => a.includes('--force')))
+  } finally {
+    c.clean()
+  }
+})
+
+test('a file that changed, or a junction added after the card, leaves the workspace in place', async () => {
+  const c = computer()
+  try {
+    const demo = c.repo('demo')
+    const changed = c.tree(demo, 'changed')
+    writeFileSync(join(changed, 'new.txt'), 'first')
+    const linked = c.tree(demo, 'linked')
+    writeFileSync(join(linked, 'new.txt'), 'keep')
+    const already = c.tree(demo, 'already')
+    writeFileSync(join(already, 'new.txt'), 'stay')
+    const outside = join(c.code, 'outside')
+    mkdirSync(outside)
+    writeFileSync(join(outside, 'precious.txt'), 'only copy')
+    symlinkSync(outside, join(already, 'leak'), 'junction')
+    const card = await c.find()
+    const listed = bare(c.list(card))
+    assert.match(listed, /junction or symlink that leads outside: already/)
+    assert.doesNotMatch(listed, /^\d+\. Workspace already/m)
+    c.post(50, card)
+    writeFileSync(join(changed, 'new.txt'), 'second')
+    symlinkSync(outside, join(linked, 'leak'), 'junction')
+    c.answer(50, 'Save uncommitted work, then remove those workspaces')
+    const out = await c.apply(50)
+    assert.deepEqual([out.done, out.skipped, out.failed], [0, 2, 0])
+    const result = bare(readFileSync(out.result, 'utf8'))
+    assert.match(result, /Workspace changed in demo: it changed since the card/)
+    assert.match(result, /Workspace linked in demo: a junction or symlink leads outside the workspace/)
+    assert.equal(readFileSync(join(changed, 'new.txt'), 'utf8'), 'second')
+    assert.equal(readFileSync(join(outside, 'precious.txt'), 'utf8'), 'only copy')
+    assert.ok(existsSync(linked) && existsSync(join(linked, 'new.txt')))
   } finally {
     c.clean()
   }

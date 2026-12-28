@@ -16,7 +16,7 @@ export const NO_DAYS = 14
 export const QUESTION = 'Clean these up?'
 /** What the item says counts as done. Anything else there could tell the owner a yes means less. */
 export const DONE_MEANS = 'This card is answered.'
-export const OPTIONS = ['Yes, the proven safe ones', 'Yes, everything listed', 'No', 'Not now']
+export const OPTIONS = ['Yes, the proven safe ones', 'Yes, everything listed', 'Save uncommitted work, then remove those workspaces', 'No', 'Not now']
 
 /** What each kind of row is, what a yes does, and what that can cost. */
 export const KINDS = {
@@ -26,6 +26,7 @@ export const KINDS = {
   remote: { title: 'Branches on GitHub already merged', does: 'deletes the branch on GitHub', undo: 'yes, from the commit id kept in the result or its pull request', lose: 'nothing, the work is in the default branch' },
   worker: { title: 'Terminals of finished workers', does: 'releases the terminal', undo: 'no', lose: 'scrollback; Orca keeps an archive' },
   workspace: { title: 'Quiet workspaces', does: 'removes the folder; its branch stays', undo: 'the branch can be opened in a new workspace; ignored files cannot be brought back', lose: 'ignored files in the folder' },
+  unsaved: { title: 'Workspaces with uncommitted changes', does: 'copies the files the row names into orca/saved-leftovers, checks every copy, and then removes the folder. The branch stays', undo: 'the branch can be opened in a new workspace. The copies stay in orca/saved-leftovers', lose: 'only the rebuildable files the row names. A failed copy, a hash that does not match, a file that changed, a workspace in use, or a junction or symlink that leads outside leaves the folder in place' },
   item: { title: 'Stuck items', does: 'asks the bot that owns the item to close it', undo: 'yes, the bot can reopen it', lose: 'a decision or promise drops out of view' },
   automation: { title: 'Automations', does: 'turns the automation off', undo: 'yes, turn it on again', lose: 'its runs until then' },
   pr: { title: 'Pull requests not updated for 3 days', does: 'closes the pull request; its branch stays', undo: 'yes, reopen it', lose: 'review attention' }
@@ -61,7 +62,10 @@ export function linked(text, links = [], keep = false) {
 }
 
 const waited = (r) => (r.days ? ` Listed for ${r.days} day${r.days === 1 ? '' : 's'}.` : '')
-export const rowLine = (r) => `${r.n}. ${linked(r.what, r.links?.what)}: ${linked(r.why, r.links?.why)}.${r.lose ? ` Can be lost: ${r.lose}.` : ''}${waited(r)}`
+export const rowLine = (r, whole = false) => {
+  const why = whole && r.detail ? r.detail : r.why
+  return `${r.n}. ${linked(r.what, r.links?.what)}: ${linked(why, r.links?.why)}.${r.lose ? ` Can be lost: ${r.lose}.` : ''}${waited(r)}`
+}
 
 function section(rows, whole, long) {
   const out = []
@@ -72,8 +76,8 @@ function section(rows, whole, long) {
     out.push('', `**${k.title}.** Yes ${k.does}. Can be lost: ${k.lose}. Can be undone: ${k.undo}.`, '')
     for (const where of [...new Set(mine.map((r) => r.where))]) {
       const group = mine.filter((r) => r.where === where)
-      // Each chat stays named on the card itself, so the owner can check it.
-      if (whole || kind === 'chat' || group.length <= long) out.push(...group.map(rowLine))
+      // Each chat, and each workspace with uncommitted changes, stays named on the card itself.
+      if (whole || kind === 'chat' || kind === 'unsaved' || group.length <= long) out.push(...group.map((r) => rowLine(r, whole)))
       else out.push(`- ${group[0].n} to ${group.at(-1).n}: ${group.length} in ${linked(where, [[where, group[0].repoUrl]])}. Each one is in the attached list.${waited({ days: Math.max(...group.map((r) => r.days)) })}`)
     }
   }
@@ -89,7 +93,8 @@ export function cardText({ code, date, rows, later = 0, notes = [], replaces = n
   if (eye.length) out.push('', `## Needs your eye (${eye.length})`, ...section(eye, whole, long))
   if (later) out.push('', `${later} more will be on a later card.`)
   if (notes.length) out.push('', '## Left alone', '', ...notes.map((n) => `- ${n}`))
-  out.push('', 'You can also reply `yes except 3, 7` (the proven safe ones without those), `everything except 3`, `only 2 and 5`, or add `keep 4 always`.')
+  if (rows.some((r) => r.kind === 'unsaved')) out.push('', 'Save uncommitted work, then remove those workspaces copies the files the row says are saved, checks every copy, and removes only those workspaces. The branch stays.')
+  out.push('', 'You can also reply `yes except 3, 7` (the proven safe ones without those), `everything except 3`, `only 2 and 5`, `save uncommitted work, then remove those workspaces`, or add `keep 4 always`.')
   return out.join('\n')
 }
 
@@ -97,7 +102,7 @@ export function cardText({ code, date, rows, later = 0, notes = [], replaces = n
 const lines = (s) => String(s ?? '').replaceAll('\r\n', '\n').trim()
 
 /** Is this comment, as Orca keeps it, the card and nothing else: its text, the attached list, its one
- *  question and its four answers? `readFile` gives the text of the attached file. */
+ *  question and its answers? `readFile` gives the text of the attached file. */
 export function isCardPost({ text, ask }, card, readFile) {
   const context = lines(ask?.context)
   const mine = lines(card.text)
@@ -150,6 +155,7 @@ export function parseReply(text, rows) {
   else if ((m = match(`(?:yes|ok|okay)(?:,? please)?(?:,? the proven safe ones)?${except}`))) (named = numbers(m[1] ?? '')), (decision = { kind: 'some', numbers: safe.filter((n) => !named.includes(n)) })
   else if ((m = match(`(?:yes,? )?(?:everything|all)(?: listed)?${except}`))) (named = numbers(m[1] ?? '')), (decision = { kind: 'some', numbers: all.filter((n) => !named.includes(n)) })
   else if ((m = match(`(?:yes,? )?only ${NUMS}`))) (named = numbers(m[1])), (decision = { kind: 'some', numbers: all.filter((n) => named.includes(n)) })
+  else if (rest === 'save uncommitted work, then remove those workspaces') decision = { kind: 'some', numbers: rows.filter((r) => r.kind === 'unsaved').map((r) => r.n) }
   if (decision === undefined || [...named, ...keep].some((n) => !known.has(n))) return null
   return { decision, keep: [...new Set(keep)] }
 }

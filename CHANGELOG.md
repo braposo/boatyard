@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.22.2
+
+No new permissions.
+
+### Cleanup
+
+- Each Left alone line names what it counted. That covers worker terminals, local branches, GitHub branches, workspaces, old bot folders, and repositories whose owner cannot be told. A repository a private bot worked in is still not named. A workspace with uncommitted changes whose junction or symlink leads outside is named there and is not offered.
+- A quiet workspace with uncommitted changes is listed with a summary of untracked, modified, staged and ignored files, which of them exist nowhere else, and whether removal looks safe. The summary comes from the file list and from Git. No model reads the files.
+- The card adds Save uncommitted work, then remove those workspaces. It copies the files the row says are saved, checks a hash of every copy, and removes the folder only when every hash matches, the files are unchanged, nothing is using the workspace, and no junction or symlink leads outside it. The branch is kept. Anything uncertain leaves the folder in place and the result says why.
+- Ignored files a project rebuilds, such as node_modules and dist, are not copied. The row says they would be lost. Other untracked, modified, staged and ignored files are copied.
+- When Orca refuses to close a finished chat, the result asks the bot that owns the chat to clear what is left. The Janitor still removes nothing by hand.
+
 ## 0.22.1
 
 No new permissions.
