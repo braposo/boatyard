@@ -11,7 +11,7 @@ Do Launch and Doctor from [the skill](../SKILL.md) first. Each file says how to 
 | Bots tab | [bots-tab.md](bots-tab.md) | No, unless you press a write button |
 | Bot skills | [bot-skills.md](bot-skills.md) | Yes after Confirm. Throwaway bots only. |
 | Template picker | [templates.md](templates.md) | No, unless you press Save as my template or Add chosen skills |
-| Workers tab | [workers-tab.md](workers-tab.md) | No |
+| Status page | [status-page.md](status-page.md) | No |
 | Worker and bot controls | [controls.md](controls.md) | Yes. Throwaway workers only. |
 | Defaults | [defaults.md](defaults.md) | No, unless you press Confirm |
 | Shipwright and card contents | [shipwright.md](shipwright.md) | No. Cards are never sent. |

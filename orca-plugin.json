@@ -13,7 +13,7 @@
   "screenshots": [
     {
       "path": "images/board.png",
-      "alt": "Boatyard board with usage meters, bot and project filters, four lanes of items and a status bar item showing a sailboat and 3, over a harbour illustration",
+      "alt": "Boatyard board with a bot filter, four lanes of items with the AI provider of each and a status bar item showing a sailboat and 3, over a harbour illustration",
       "caption": "Every bot’s work on one board"
     },
     {
@@ -33,8 +33,8 @@
     },
     {
       "path": "images/workers.png",
-      "alt": "Workers list with a blocked worker first and the last lines of one terminal open",
-      "caption": "Running and finished workers"
+      "alt": "Status page with what needs attention first, usage cards and running chats and workers grouped by bot",
+      "caption": "Everything running now"
     },
     {
       "path": "images/janitor.png",

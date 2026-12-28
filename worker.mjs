@@ -11,9 +11,10 @@
 // (agent status, workspace created or removed), at most once every 5 seconds, to keep the status bar
 // count and the "needs you" alerts current. Alerts and the Workers preview stay on this computer.
 // After an update it also runs your "Boatyard update check" automation, if you made one.
-import { nameLookup, pathKey, readTitle } from './board/normalize.mjs'
-import { readBoard, readBotStats, readItem, readLedger, readStatusTimes, runCli } from './board/read.mjs'
-import { MAX_FINISHED, computeStats, liveWorkers, mergeFinished } from './board/ledger.mjs'
+import { boardHidden, nameLookup, pathKey, readTitle } from './board/normalize.mjs'
+import { readBoard, readBotStats, readItem, readLedger, readStatus, readStatusTimes, readWorkerSessions, runCli } from './board/read.mjs'
+import { admit, buildChats, createOwnership, projectNamer, quietSince } from './board/status.mjs'
+import { MAX_FINISHED, liveWorkers, mergeFinished } from './board/ledger.mjs'
 import { closeSummary, controlsFor, keepResult, pickChat, releaseResult, stopResult, stopSummary } from './board/controls.mjs'
 import { normalizeBots } from './board/normalize.mjs'
 import { createStore } from './board/skillstore.mjs'
@@ -66,6 +67,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     let last = null // { at, result } held in memory only, to absorb repeated clicks
     const openable = new Map() // `${uid} ${ref}` -> workspace id, from the last item.read; memory only
     const askChats = new Map() // uid -> the chat a held question was asked from; memory only
+    const chatProjects = new Map() // chat id -> its item's project, from the last board read; memory only
     const shownItems = new Map() // uid -> { bot, number } of an item that was opened here; memory only
     let known = new Set() // ids from the last board read, in memory only; item.read answers only for these
     const scope = { bot: 'All bots', where: 'This computer' }
@@ -75,6 +77,8 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
 
     // Bots come from Orca's own list; the one you chose to handle create requests is the only thing stored.
     const listBots = async () => normalizeBots(JSON.parse(await run(['bot', 'list', '--json']))).bots
+    // Bots the owner marked private. Throws when the settings cannot be read.
+    const privateBots = async () => (typeof own.read === 'function' ? (await own.read()).privateBots ?? [] : [])
     async function handlerState() {
       const bots = await listBots()
       let saved = null
@@ -126,13 +130,8 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
         try {
           // Private names come from this computer's settings. A list that cannot be read hides no one
           // as private: guessing could take a question off the board. Paused still comes from the bot list.
-          let privateNames = []
-          try {
-            if (typeof own.read === 'function') privateNames = (await own.read()).privateBots ?? []
-          } catch {
-            privateNames = []
-          }
-          const board = await read(undefined, projectNames(), privateNames)
+          const privateNames = await privateBots().catch(() => [])
+          const board = await read(undefined, projectNames(), privateNames, chatProjects)
           result = { ok: true, scope, fetchedAt: now(), ...board }
           if (Array.isArray(board.usage) && board.usage.length) result.usageTrend = await usageTrend(board.usage, result.fetchedAt)
           known = new Set([...board.items, ...board.finished].map((i) => i.id))
@@ -270,7 +269,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       }
     })
 
-    // ---- Workers: running agents across workspaces. Terminal, dispatch and workspace ids never leave the worker. ----
+    // ---- Status: running chats and workers. Terminal, dispatch, chat and workspace ids never leave the worker. ----
     let keys = new Map() // opaque row key -> what the worker knows about that row, from the last workers.read
     const keyOf = new Map() // row identity -> its key, so a key stays the same while the row is listed
     let keySeq = 0
@@ -284,56 +283,15 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       const reading = (async () => {
         let result
         try {
-          const [r, ledger] = await Promise.all([agents(orca.host), readLedger(run)])
-          const built = buildWorkers({
-            workspaces: r.workspaces,
-            agentsByWorkspace: r.agentsByWorkspace,
-            board: last && last.result && last.result.ok ? last.result : null,
-            now: now(),
-            makeKey: (terminalId) => terminalId
-          })
-          const view = workerRows(built, r.all ?? r.workspaces, ledger.records, last && last.result && last.result.ok ? last.result.items : [])
-          const fresh = new Map()
-          const ids = new Set()
-          // Ids stay in this worker: a row leaves with an opaque key and what it may offer.
-          const publish = (row, finished) => {
-            const { terminalId = null, workspaceId = null, dispatchId = null, terminalState = null, autoReleaseAt, live, nameIsFallback, ...shown } = row
-            const { close, ...offers } = controlsFor(row, { finished })
-            const ident = terminalId ? `t:${terminalId}` : dispatchId ? `d:${dispatchId}` : workspaceId ? `w:${workspaceId}:${row.name}:${row.since}` : null
-            if (!ident) return { ...shown, ...offers, key: null }
-            let key = keyOf.get(ident)
-            if (!key) {
-              keySeq += 1
-              key = `w${keySeq.toString(36)}`
-              keyOf.set(ident, key)
-            }
-            ids.add(ident)
-            fresh.set(key, { terminalId, workspaceId, dispatchId, agentWorkspaceId: row.agentWorkspaceId ?? null, name: row.name, close: close ?? null, ...offers })
-            delete shown.agentWorkspaceId
-            return { ...shown, ...offers, key }
-          }
-          const finished = view.finished.slice(0, MAX_FINISHED).map((w) => publish(w, true))
-          const running = view.running.slice(0, MAX_WORKERS).map((w) => publish(w, false))
-          // Stats read only the plain fields, so the hidden older rows need no key or ids.
-          const hidden = view.finished.slice(MAX_FINISHED).map(({ terminalId, workspaceId, dispatchId, agentWorkspaceId, ...w }) => w)
+          const built = await readStatusRows()
           if (epoch === workersEpoch) {
-            keys = fresh
-            for (const id of [...keyOf.keys()]) if (!ids.has(id)) keyOf.delete(id)
+            keys = built.keys
+            for (const id of [...keyOf.keys()]) if (!built.ids.has(id)) keyOf.delete(id)
           }
-          result = {
-            ok: true,
-            fetchedAt: now(),
-            running,
-            finished,
-            finishedHidden: hidden.length,
-            stats: computeStats({ running, finished: [...finished, ...hidden] }),
-            truncated: built.truncated || r.truncated || view.running.length > MAX_WORKERS,
-            skipped: r.skipped,
-            ledger: { bots: ledger.botsKnown, supervised: ledger.supervisedKnown }
-          }
+          result = built.result
         } catch (e) {
           orca.log(`workers.read failed: ${e && typeof e.code === 'string' ? e.code : 'error'}`)
-          result = { ok: false, fetchedAt: now(), message: 'The running agents could not be read.' }
+          result = { ok: false, fetchedAt: now(), message: (e && e.userMessage) || 'The running agents could not be read.' }
         }
         if (epoch === workersEpoch) workersLast = { at: now(), result }
         return result
@@ -343,6 +301,145 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       workersInflight = reading
       return reading
     })
+
+    async function readStatusRows() {
+      const closed = (userMessage) => Object.assign(new Error('closed'), { code: 'refused', userMessage })
+      // Unlike the board, this page shows nothing when it cannot tell which bots to leave out.
+      const privateNames = await privateBots().catch(() => {
+        throw closed('Your private bot list could not be read, so this page is not shown.')
+      })
+      const [r, ledger] = await Promise.all([agents(orca.host), readLedger(run)])
+      if (!ledger.listed) throw closed('The bot list could not be read, so this page is not shown.')
+      const { bots, skipped } = ledger.listed
+      const hiddenBots = boardHidden(bots, privateNames)
+      const status = await readStatus(bots, run)
+      if ([...ledger.unread, ...status.unread].some((name) => hiddenBots.includes(name))) throw closed('A private or paused bot could not be checked, so this page is not shown.')
+      const strict = hiddenBots.length > 0 || skipped > 0
+      const names = projectNamer(projectNames(), status.projects)
+      const workOwner = new Map()
+      const chatOwner = new Map()
+      for (const x of ledger.records) if (x.bot && x.dispatchId) workOwner.set(x.dispatchId, x.bot)
+      for (const [bot, chats] of status.chatsByBot) for (const c of chats) chatOwner.set(c.id, bot)
+      const ownerOf = createOwnership({ bots, hiddenBots, chatOwner, workOwner, tree: status.tree })
+
+      const built = buildWorkers({
+        workspaces: r.workspaces,
+        agentsByWorkspace: r.agentsByWorkspace,
+        board: last && last.result && last.result.ok ? last.result : null,
+        now: now(),
+        makeKey: (terminalId) => terminalId
+      })
+      const view = workerRows(built, r.all ?? r.workspaces, ledger.records, last && last.result && last.result.ok ? last.result.items : [])
+      // The workspace each dispatch ran in, kept even after that workspace is deleted.
+      const ranIn = new Map()
+      for (const x of ledger.records) if (x.dispatchId && x.workspaceId && (!ranIn.has(x.dispatchId) || x.bot === null)) ranIn.set(x.dispatchId, x.workspaceId)
+      const sessions = await readWorkerSessions([...view.running, ...view.finished.filter((w, i) => w.terminalOpen || (i < MAX_FINISHED && w.outcome === 'failed'))].map((w) => w.dispatchId), run)
+      const byAgent = new Map((status.agents ?? []).map((a) => [a.id, a]))
+
+      // Hidden bots' work that no terminal id places: a terminal with the same agent and workspace could be it.
+      const placed = new Set(ledger.records.filter((x) => x.terminal).map((x) => x.dispatchId))
+      const unplaced = ledger.records.filter((x) => hiddenBots.includes(x.bot) && !placed.has(x.dispatchId))
+      // Says whose a row is, and whether it may show at all.
+      function place(row) {
+        const info = sessions.get(row.dispatchId)
+        const sessionId = info?.sessionId ?? null
+        const worktreeId = ranIn.get(row.dispatchId) ?? row.agentWorkspaceId ?? row.workspaceId ?? null
+        let owner = row.bot && hiddenBots.includes(row.bot) ? { kind: 'hidden', bot: row.bot } : ownerOf({ dispatchId: row.dispatchId, sessionId, worktreeId })
+        if (owner.kind === 'unknown' && row.bot) owner = { kind: 'bot', bot: row.bot }
+        // A terminal nobody dispatched is not a worker: only its workspace can tie it to a bot.
+        if (owner.kind === 'unknown' && !row.dispatchId && row.terminalId && !unplaced.some((x) => x.agent === row.agent && x.workspace === row.workspace)) owner = { kind: 'none', bot: null }
+        return { ...admit(owner, strict), info, sessionId, worktreeId }
+      }
+
+      const fresh = new Map()
+      const ids = new Set()
+      const keyFor = (ident) => {
+        let key = keyOf.get(ident)
+        if (!key) {
+          keySeq += 1
+          key = `w${keySeq.toString(36)}`
+          keyOf.set(ident, key)
+        }
+        ids.add(ident)
+        return key
+      }
+      // Ids stay in this worker: a row leaves with an opaque key and what it may offer.
+      const publish = (row, finished, at) => {
+        const { terminalId = null, workspaceId = null, dispatchId = null, terminalState = null, autoReleaseAt, live, nameIsFallback, agentWorkspaceId, ...shown } = row
+        const { close, ...offers } = controlsFor(row, { finished })
+        const session = at.sessionId ? byAgent.get(at.sessionId) : null
+        const title = shown.name
+        Object.assign(shown, {
+          bot: at.bot,
+          name: names.plainTitle(title) || title,
+          project: names.fromTitle(title) ?? names.fromWorktree(at.worktreeId),
+          terminal: !dispatchId
+        })
+        if (!finished) {
+          if (session?.state === 'blocked' || session?.state === 'waiting') shown.state = 'waiting'
+          if (shown.state === 'blocked') shown.state = 'waiting'
+          shown.stateLabel = shown.state === 'waiting' ? 'Waiting for you' : 'Working'
+          const started = status.tree?.sessions.get(at.sessionId)?.since
+          if (started) Object.assign(shown, { since: started, sinceKind: undefined })
+          shown.quietSince = shown.state === 'working' ? quietSince(session, now()) : null
+        } else if (at.info?.completedAt) Object.assign(shown, { since: at.info.completedAt, sinceKind: 'settled' })
+        const ident = terminalId ? `t:${terminalId}` : dispatchId ? `d:${dispatchId}` : workspaceId ? `w:${workspaceId}:${row.name}:${row.since}` : null
+        if (!ident) return { ...shown, ...offers, key: null }
+        const key = keyFor(ident)
+        // `row.name` is the name the confirm sentence uses.
+        fresh.set(key, { terminalId, workspaceId, dispatchId, agentWorkspaceId: agentWorkspaceId ?? null, name: shown.name, close: close ?? null, ...offers })
+        return { ...shown, ...offers, key }
+      }
+
+      let omittedRunning = 0
+      let omittedFinished = 0
+      const running = []
+      for (const row of view.running) {
+        const at = place(row)
+        if (at.counted) omittedRunning += 1
+        if (at.show && running.length < MAX_WORKERS) running.push(publish(row, false, at))
+      }
+      const finished = []
+      let older = 0
+      for (const row of view.finished) {
+        const at = place(row)
+        // Only one that still holds a terminal is worth a mention.
+        if (at.counted && row.terminalOpen) omittedFinished += 1
+        if (!at.show) continue
+        if (finished.length < MAX_FINISHED) finished.push(publish(row, true, at))
+        else older += 1
+      }
+
+      const hostWorkspaces = new Set((r.all ?? r.workspaces).map((w) => w.id))
+      const live = buildChats({ agents: status.agents ?? [], chatsByBot: status.chatsByBot, tree: status.tree, ownerOf, strict, skippedBots: skipped, hiddenBots, names, itemProjects: chatProjects, now: now() })
+      const chats = live.running.map(({ id, worktreeId, ...c }) => {
+        const key = keyFor(`c:${id}`)
+        const workspaceId = worktreeId && hostWorkspaces.has(worktreeId) ? worktreeId : null
+        fresh.set(key, { chatId: id, bot: c.bot, workspaceId })
+        return { ...c, key, canOpenChat: Boolean(c.bot), canOpenWorkspace: !c.bot && Boolean(workspaceId) }
+      })
+
+      return {
+        keys: fresh,
+        ids,
+        result: {
+          ok: true,
+          fetchedAt: now(),
+          bots: bots.map((b) => b.name).filter((n) => !hiddenBots.includes(n)),
+          chats,
+          idle: live.idle,
+          running,
+          finished,
+          finishedHidden: older,
+          omittedRunning,
+          omittedFinished,
+          chatsKnown: status.agents !== null && status.unread.length === 0,
+          truncated: built.truncated || r.truncated || view.running.length > MAX_WORKERS,
+          skipped: r.skipped,
+          ledger: { bots: ledger.botsKnown, supervised: ledger.supervisedKnown }
+        }
+      }
+    }
 
     // Joins the agent panes with supervised workers (by exact terminal id only) and settled work, and
     // keeps a workspace id only when workspace.list really has that workspace.
@@ -401,6 +498,17 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     }
     const rowFor = (input) => (input && typeof input === 'object' && typeof input.key === 'string' ? keys.get(input.key) : null)
     const GONE = { ok: false, message: 'That agent is not listed any more. Refresh the list.' }
+    // Opens one running chat from the Status page. The panel names only the row.
+    orca.panels.handle('workers.openChat', async (input) => {
+      const row = rowFor(input)
+      if (!row?.chatId || !row.bot || row.bot.startsWith('-')) return { ok: false, message: 'That chat is not listed any more. Refresh the list.' }
+      try {
+        await command(['bot', 'chats', 'open', row.chatId, '--bot', row.bot, '--focus', '--json'], 'Orca could not open that chat.')
+        return { ok: true }
+      } catch (e) {
+        return fail('workers.openChat', e)
+      }
+    })
     // Output preview: only on an explicit click, only the last lines, never stored or logged.
     orca.panels.handle('workers.output', async (input) => {
       const id = rowFor(input)?.terminalId

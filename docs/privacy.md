@@ -6,6 +6,8 @@ Boatyard runs locally on your computer and makes no network requests of its own.
 
 Orca's sandboxed panel views cannot run the `orca` CLI. Boatyard uses a `trusted-worker` Node process on your machine so it can read bot, project, automation, usage, and worker state via fixed `execFile` calls to the `orca` CLI (no shell, scrubbed environment, 20-second timeout). Dynamic inputs such as bot names, pagination cursors, and dispatch ids are checked against strict patterns before being passed.
 
+While the panel is open, the Status page reads, at most every minute and on Orca events: your bots, their work and chats (`orca bot list`, `bot work list`, `bot chats --all`), running agents (`orca agent list`, `orca worktree ps`), projects and workers (`orca project list`, `orchestration worker-list`, and `worker-show --full` for the rows on the page). It shows chat and task titles. It reads no message text into the page and stores none of it.
+
 ## Capabilities requested
 
 | Capability | What Boatyard uses it for |
@@ -13,7 +15,7 @@ Orca's sandboxed panel views cannot run the `orca` CLI. Boatyard uses a `trusted
 | `workspace:read` | Lists your workspaces and watches workspace create/remove events to match worker paths and terminals. |
 | `workspace:write` | Opens a workspace when you click **Workspace** / **Show workspace**, and focuses a terminal when you click **Go to terminal**. Orca bundles both host calls under this capability. |
 | `storage:own` | Stores three values in plugin storage: your chosen create-request bot id (`handlerBot`), the version whose update check last ran (`updateCheckVersion`) and provider usage snapshots (`usageHistory`, kept for 14 days, max 1 snapshot per minute and 1,500 per provider). |
-| `agent:read` | Reads active agents (`agents.list`) and listens to `agent.status.changed` to update the Workers view, status bar count, and alerts. |
+| `agent:read` | Reads active agents (`agents.list`) and listens to `agent.status.changed` to update the Status page, status bar count, and alerts. |
 | `terminal:read` | Reads the last 20 lines of a terminal (`terminal.read`) only when you click **Output**. Output stays in memory only and is never saved or logged. |
 | `notifications:show` | Shows desktop notifications when an item newly enters Needs you, an agent becomes blocked or waiting, something new from your own setup reaches your bots, or Switch model by usage changes a bot's provider or stops for it. |
 

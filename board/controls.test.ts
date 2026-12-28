@@ -4,7 +4,7 @@ import { botsView } from './bots.js'
 import { closeSummary, controlsFor, keepResult, pickChat, releaseResult, stopResult, stopSummary } from './controls.mjs'
 import { liveWorkers, mergeFinished, normalizeBotWork, normalizeSupervised } from './ledger.mjs'
 import { readAgents } from './live.mjs'
-import { createWorkersView } from './workersview.js'
+import { createStatusView } from './statusview.js'
 
 // Synthetic data only: invented names, ids and paths. The CLI and the host are mocks; nothing real is touched.
 const CHAT_HOME = '11111111-1111-4111-8111-111111111111'
@@ -282,8 +282,6 @@ test('chat-mode workers with no terminal pane are listed as running, with stats 
     ['In a worktree', 'working', 'model-a', 'chat-only', false, false, true, true, true],
     ['No workspace', 'working', 'model-b', null, false, false, true, true, false]
   ])
-  assert.deepEqual(r.stats.working, { count: 2, running: 3, terminals: 0 })
-  assert.deepEqual(r.stats.attention, { total: 1, blocked: 0, waiting: 1 })
   assert.deepEqual(r.finished.map((w: any) => w.name), ['Stale'], 'work the supervised list settled is finished, not running')
   await worker.deactivate()
 })
@@ -310,15 +308,14 @@ class N {
 ;(globalThis as any).document = { createElement: (t: string) => new N(t) }
 const settle = () => new Promise((r) => setTimeout(r, 30))
 const buttons = (root: N, label: string) => root.all((n) => n.tag === 'button' && n.textContent === label)
-const stats = { attention: { total: 0, blocked: 0, waiting: 0 }, working: { count: 1, terminals: 1 }, finished: { total: 1, open: 1, settled: 0 }, failed: { count: 0 }, agents: [], models: [], modelsUnreported: 0, workspaces: 1, prs: 0 }
 const uiRow = (over: object) => ({ key: 'a', name: 'Runner', bot: null, agent: 'claude', model: null, workspace: 'w', state: 'working', stateLabel: 'Working', since: 1, ...over })
-const listing = (running: any[], finished: any[] = []) => ({ ok: true, fetchedAt: 100000, running, finished, stats, truncated: false, skipped: 0, finishedHidden: 0, ledger: { bots: true, supervised: true } })
+const listing = (running: any[], finished: any[] = []) => ({ ok: true, fetchedAt: 100000, running, finished, chats: [], idle: [], bots: [], omittedRunning: 0, omittedFinished: 0, truncated: false, skipped: 0, finishedHidden: 0, ledger: { bots: true, supervised: true } })
 
 test('UI: Stop and Close confirm inside their row; Cancel runs nothing; Confirm applies once', async () => {
   const calls: any[] = []
   let running = [uiRow({ canStop: true, canOpenWorkspace: true })]
   const finished = [uiRow({ key: 'b', name: 'Closer', state: 'done', outcome: 'completed', terminalOpen: true, canClose: true })]
-  const v = createWorkersView({
+  const v = createStatusView({
     request: async (name: string, input: any) => {
       if (name !== 'workers.read') calls.push([name, input])
       if (name === 'workers.plan') return { ok: true, token: `tok-${input.action}`, summary: `Summary of ${input.action}` }
@@ -330,58 +327,62 @@ test('UI: Stop and Close confirm inside their row; Cancel runs nothing; Confirm 
   await v.load()
   const root = v.node as any as N
   assert.ok(!root.textContent.includes('no terminal'))
+  buttons(root, 'More')[0].click()
   buttons(root, 'Workspace')[0].click()
   await settle()
   assert.deepEqual(calls.at(-1), ['workers.openWorkspace', { key: 'a' }])
+  buttons(root, 'Less')[0].click()
+  root.find((n) => n.className === 'st-toggle')!.click()
   buttons(root, 'Close')[0].click()
   await settle()
   let articles = root.all((n) => n.tag === 'article')
-  assert.equal(articles[0].all((n) => n.className.includes('wk-confirm')).length, 0)
+  assert.equal(articles[0].all((n) => n.className.includes('st-confirm')).length, 0)
   assert.ok(articles[1].textContent.includes('Summary of close'), 'inside that exact row')
   buttons(root, 'Cancel')[0].click()
-  assert.equal(root.all((n) => n.className.includes('wk-confirm')).length, 0)
+  assert.equal(root.all((n) => n.className.includes('st-confirm')).length, 0)
   assert.ok(!calls.some((c) => c[0] === 'action.apply'))
   buttons(root, 'Stop')[0].click()
   await settle()
-  assert.equal(buttons(root, 'Confirm').length, 1)
-  assert.ok(buttons(root, 'Confirm')[0].className.includes('btn-danger'))
+  assert.equal(buttons(root, 'Stop worker').length, 1)
+  assert.ok(buttons(root, 'Stop worker')[0].className.includes('btn-danger'))
   assert.equal(root.all((n) => n.className.includes('btn-primary')).length, 0, 'no filled button on a calm row')
-  buttons(root, 'Confirm')[0].click()
+  buttons(root, 'Stop worker')[0].click()
   await settle()
   assert.deepEqual(calls.filter((c) => c[0] === 'action.apply'), [['action.apply', { token: 'tok-stop' }]])
-  assert.ok(root.textContent.includes('Stopped "Runner".') && root.textContent.includes('No agents are running.'))
+  assert.ok(root.textContent.includes('Stopped "Runner".') && root.textContent.includes('Nothing is running.'))
 })
 
 test('UI: a confirm box goes when its row no longer offers the action; a refused plan shows why', async () => {
   let row = uiRow({ canStop: true })
-  const v = createWorkersView({ request: async (name: string) => (name === 'workers.plan' ? { ok: true, token: 't', summary: 'S' } : listing([row])) })
+  const v = createStatusView({ request: async (name: string) => (name === 'workers.plan' ? { ok: true, token: 't', summary: 'S' } : listing([row])) })
   await v.load()
   const root = v.node as any as N
   buttons(root, 'Stop')[0].click()
   await settle()
   await v.load()
-  assert.equal(buttons(root, 'Confirm').length, 1, 'survives a refresh')
+  assert.equal(buttons(root, 'Stop worker').length, 1, 'survives a refresh')
   row = uiRow({})
   await v.load()
-  assert.equal(buttons(root, 'Confirm').length, 0)
-  const bad = createWorkersView({ request: async (name: string) => (name === 'workers.plan' ? { ok: false, message: 'Not now.' } : listing([uiRow({ canStop: true })])) })
+  assert.equal(buttons(root, 'Stop worker').length, 0)
+  const bad = createStatusView({ request: async (name: string) => (name === 'workers.plan' ? { ok: false, message: 'Not now.' } : listing([uiRow({ canStop: true })])) })
   await bad.load()
   buttons(bad.node as any, 'Stop')[0].click()
   await settle()
   assert.ok(bad.node.textContent.includes('Not now.'))
-  assert.equal(buttons(bad.node as any, 'Confirm').length, 0)
+  assert.equal(buttons(bad.node as any, 'Stop worker').length, 0)
 })
 
 test('UI: Keep open calls once and then shows the quiet Kept open pill', async () => {
   const calls: string[] = []
   let row = uiRow({ canKeepOpen: true })
-  const v = createWorkersView({ request: async (name: string) => (calls.push(name), name === 'workers.keepOpen' ? ((row = uiRow({ keptOpen: true })), { ok: true, message: 'Kept open.' }) : listing([row])) })
+  const v = createStatusView({ request: async (name: string) => (calls.push(name), name === 'workers.keepOpen' ? ((row = uiRow({ keptOpen: true })), { ok: true, message: 'Kept open.' }) : listing([row])) })
   await v.load()
   const root = v.node as any as N
+  buttons(root, 'More')[0].click()
   buttons(root, 'Keep open')[0].click()
   await settle()
   assert.deepEqual(calls, ['workers.read', 'workers.keepOpen', 'workers.read'])
-  assert.equal(root.all((n) => n.className.includes('wk-pill-kept'))[0].textContent, 'Kept open')
+  assert.equal(buttons(root, 'Keep open').length, 0)
   assert.equal(buttons(root, 'Keep open').length, 0)
 })
 

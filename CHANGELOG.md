@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+No new permissions.
+
+### Status page
+
+- **Status**, next to Board, replaces the Workers tab. It shows what needs you, provider usage, and the chats and workers running now, grouped by bot, project or AI provider, with finished workers below. Chats have **Open chat**.
+- Private and paused bots stay off it, including their workers. While a bot is private or paused, a worker Orca ties to no bot is only counted, so its terminal cannot be closed from Boatyard.
+- Usage moved from the Board and Archive to Status.
+- The page shows nothing if the private bot list or the bot list cannot be read.
+
+### Board
+
+- Each card names the AI provider of its workers, or of its chat.
+
 ## 0.22.2
 
 No new permissions.

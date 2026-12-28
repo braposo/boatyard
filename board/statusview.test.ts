@@ -1,0 +1,169 @@
+import { assert, test } from 'orca/testing'
+import { age, createStatusView, groupRows, usageProblems } from './statusview.js'
+
+// A minimal DOM, just enough for statusview.js. Synthetic data only.
+class N {
+  tag: string; className = ''; children: N[] = []; attrs: Record<string, string> = {}; handlers: Record<string, Function[]> = {}
+  hidden = false; disabled = false; id = ''; type = ''; tabIndex = 0; dataset: Record<string, string> = {}; style = { setProperty() {} }; title = ''; _text = ''
+  constructor(tag: string) { this.tag = tag }
+  get textContent(): string { return this._text + this.children.map((c) => c.textContent).join(' ') }
+  set textContent(v: string) { this._text = v; this.children = [] }
+  append(...n: N[]) { this.children.push(...n) }
+  replaceChildren(...n: N[]) { this.children = n; this._text = '' }
+  setAttribute(k: string, v: string) { this.attrs[k] = v }
+  addEventListener(t: string, f: Function) { (this.handlers[t] ??= []).push(f) }
+  focus() {}
+  contains() { return false }
+  querySelectorAll() { return this.all((n) => n.tag === 'button') }
+  click() { for (const f of this.handlers.click ?? []) f() }
+  all(pred: (n: N) => boolean): N[] { return [...(pred(this) ? [this] : []), ...this.children.flatMap((c) => c.all(pred))] }
+}
+;(globalThis as any).document = { createElement: (t: string) => new N(t) }
+const settle = () => new Promise((r) => setTimeout(r, 30))
+const button = (root: N, label: string) => root.all((n) => n.tag === 'button' && n.textContent === label)
+const cls = (root: N, name: string) => root.all((n) => n.className.split(' ').includes(name))
+const press = (root: N, label: string) => button(root, label)[0].click()
+
+const NOW = 100 * 60 * 60000
+const M = 60000
+const worker = (over: object = {}) => ({ key: 'k1', name: 'Parser fix', bot: 'Alpha', project: 'Ferry', agent: 'claude', model: 'model-a', state: 'working', since: NOW - 125 * M, canRead: true, canFocus: true, canStop: true, ...over })
+const chat = (over: object = {}) => ({ key: 'c1', title: 'Plan the release', bot: 'Beta', project: null, agent: 'codex', state: 'working', since: NOW - 5 * M, quietSince: null, canOpenChat: true, ...over })
+const fin = (over: object = {}) => ({ key: 'f1', name: 'Done thing', bot: 'Alpha', project: null, agent: 'codex', model: null, state: 'done', since: NOW - 60 * M, sinceKind: 'settled', outcome: 'completed', terminalOpen: true, canClose: true, pr: { number: 142, url: 'https://github.com/example/repo/pull/142' }, canRead: true, canFocus: true, ...over })
+const list = (over: object = {}) => ({ ok: true, fetchedAt: NOW, bots: ['Alpha', 'Beta', 'Gamma'], chats: [], idle: [], running: [], finished: [], finishedHidden: 0, omittedRunning: 0, omittedFinished: 0, chatsKnown: true, truncated: false, skipped: 0, ledger: { bots: true, supervised: true }, ...over })
+
+async function view(data: () => any, extra: (name: string, input: any) => any = () => ({ ok: true }), opts: object = {}) {
+  const calls: [string, any][] = []
+  const v = createStatusView({ now: () => NOW, request: async (name: string, input: any) => (calls.push([name, input]), name === 'workers.read' ? data() : extra(name, input)), ...opts })
+  await v.load()
+  return { v, root: v.node as any as N, calls }
+}
+
+test('age is plain and compact', () => {
+  assert.equal(age(0, 30000), 'under 1m')
+  assert.equal(age(0, 5 * M), '5m')
+  assert.equal(age(0, 125 * M), '2h 5m')
+  assert.equal(age(0, 26 * 60 * M), '1d 2h')
+})
+
+test('each running chat and worker is one card; grouping switches; no output until asked', async () => {
+  const { v, root, calls } = await view(() => list({ chats: [chat()], running: [worker()], idle: [{ bot: 'Gamma', project: null, provider: 'claude', count: 2 }] }))
+  const columns = () => cls(root, 'st-column').map((c) => c.attrs['aria-label'])
+  assert.deepEqual(columns(), ['Alpha', 'Beta'])
+  assert.ok(root.textContent.includes('1 chat, 1 worker'))
+  assert.ok(root.textContent.includes('Nothing running: Gamma (2 idle chats)'))
+  assert.equal(cls(root, 'st-card').length, 2)
+  assert.deepEqual(calls.map((c) => c[0]), ['workers.read'])
+  press(root, 'Project')
+  assert.deepEqual(columns(), ['Ferry', 'No project'])
+  press(root, 'AI provider')
+  assert.deepEqual(columns(), ['Claude', 'Codex'])
+  assert.equal(button(root, 'AI provider')[0].attrs['aria-pressed'], 'true')
+  assert.ok(v.headline()!.includes('2 running'))
+})
+
+test('a chat card opens its chat; a worker card stops after a confirm and holds the rest under More', async () => {
+  const { root, calls } = await view(
+    () => list({ chats: [chat()], running: [worker({ canOpenWorkspace: true, canKeepOpen: true })] }),
+    (name) => (name === 'workers.plan' ? { ok: true, token: 't', summary: 'Sum' } : { ok: true })
+  )
+  press(root, 'Open chat')
+  await settle()
+  assert.deepEqual(calls.at(-1), ['workers.openChat', { key: 'c1' }])
+  assert.equal(button(root, 'Output').length, 0)
+  press(root, 'More')
+  for (const label of ['Output', 'Workspace', 'Go to terminal', 'Keep open']) assert.equal(button(root, label).length, 1, label)
+  assert.equal(cls(root, 'st-narrow').length, 1, 'the sidebar has Stop under More')
+  press(root, 'Stop')
+  await settle()
+  assert.ok(root.textContent.includes('Sum'))
+  press(root, 'Keep running')
+  assert.ok(!root.textContent.includes('Sum'))
+  assert.ok(!calls.some((c) => c[0] === 'action.apply'))
+})
+
+test('Output reads once on click; it survives a refresh and goes with its row', async () => {
+  let running = [worker()]
+  const { v, root, calls } = await view(() => list({ running }), (name) => (name === 'workers.output' ? { ok: true, lines: ['hello', 'world'] } : { ok: true }))
+  press(root, 'More')
+  press(root, 'Output')
+  await settle()
+  assert.deepEqual(calls.at(-1), ['workers.output', { key: 'k1' }])
+  const pre = () => root.all((n) => n.tag === 'pre')
+  assert.equal(pre()[0].textContent, 'hello\nworld')
+  await v.load()
+  assert.equal(pre()[0].textContent, 'hello\nworld')
+  press(root, 'Go to terminal')
+  await settle()
+  assert.deepEqual(calls.at(-1), ['workers.focus', { key: 'k1' }])
+  running = []
+  await v.load()
+  assert.ok(root.textContent.includes('Nothing is running.'))
+  running = [worker()]
+  await v.load()
+  assert.equal(pre().length, 0)
+})
+
+test('Needs attention lists waiting, recent failed, quiet and usage problems, each with Open', async () => {
+  const { v, root, calls } = await view(() =>
+    list({
+      chats: [chat({ state: 'waiting' })],
+      running: [worker({ quietSince: NOW - 20 * M })],
+      finished: [fin({ outcome: 'failed' }), fin({ key: 'f2', name: 'Long ago', outcome: 'failed', since: NOW - 30 * 60 * M })]
+    })
+  )
+  v.setUsage({ node: null, providers: [], problems: [{ key: 'u', tone: 'bad', title: 'Codex', text: 'Week used up' }] })
+  v.draw()
+  const rows = cls(root, 'st-problem').map((n) => n.textContent)
+  assert.equal(rows.length, 4)
+  assert.ok(rows[0].includes('Plan the release') && rows[0].includes('waiting for you'))
+  assert.ok(rows[1].includes('Done thing') && rows[1].includes('failed'))
+  assert.ok(rows[2].includes('no activity for 20m'))
+  assert.ok(rows[3].includes('Week used up'))
+  assert.equal(v.attention(), 4)
+  press(cls(root, 'st-problem')[0], 'Open')
+  await settle()
+  assert.deepEqual(calls.at(-1), ['workers.openChat', { key: 'c1' }])
+})
+
+test('finished workers are closed by default; opened they offer Close, More and the PR link', async () => {
+  const links: string[] = []
+  const { root } = await view(() => list({ finished: [fin()], finishedHidden: 3 }), undefined, { openExternal: async (u: string) => (links.push(u), { opened: true }) })
+  assert.equal(cls(root, 'st-row').length, 0)
+  cls(root, 'st-toggle')[0].click()
+  assert.equal(cls(root, 'st-row').length, 1)
+  assert.ok(root.textContent.includes('3 older finished workers are not shown.'))
+  assert.equal(button(root, 'Close').length, 1)
+  press(root, 'More')
+  press(root, 'PR #142 ↗')
+  await settle()
+  assert.deepEqual(links, ['https://github.com/example/repo/pull/142'])
+})
+
+test('workers of no known bot are counted, even with the finished list closed', async () => {
+  const { root } = await view(() => list({ omittedRunning: 1, omittedFinished: 10 }))
+  assert.ok(root.textContent.includes('1 running worker with no known bot is not shown.'))
+  assert.ok(root.textContent.includes('10 workers with no known bot are not shown.'))
+  const none = await view(() => list())
+  assert.ok(!none.root.textContent.includes('no known bot'))
+})
+
+test('a failed read says so and can be tried again', async () => {
+  let ok = false
+  const { root } = await view(() => (ok ? list() : { ok: false, message: 'Not read.' }))
+  assert.ok(root.textContent.includes('Not read.'))
+  ok = true
+  press(root, 'Try again')
+  await settle()
+  assert.ok(root.textContent.includes('Nothing is running.'))
+})
+
+test('groups and usage problems', () => {
+  const g = groupRows({ chats: [], running: [worker({ bot: null })], idle: [], bots: ['Alpha'], mode: 'bot' })
+  assert.deepEqual([g.columns.map((c) => c.label), g.quiet.map((c) => c.label)], [['No known bot'], ['Alpha']])
+  const p = groupRows({ chats: [], running: [], idle: [], bots: [], mode: 'provider', providers: ['claude', 'codex'] })
+  assert.deepEqual(p.columns.map((c) => c.label), ['Claude', 'Codex'])
+  const until = () => 'in 1h'
+  const usage = [{ provider: 'codex', session: { usedPercent: 40 }, weekly: { usedPercent: 100, resetsAt: NOW + M } }]
+  const trend = [{ provider: 'codex', session: { verdict: 'runs-out', runsOutAt: NOW + M } }]
+  assert.deepEqual(usageProblems(usage, trend, NOW, until).map((x: any) => x.text), ['Session runs out in 1h, before reset', 'Week used up, back in 1h'])
+})

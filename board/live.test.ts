@@ -201,6 +201,12 @@ test('worker list shape: name, agent, model, workspace, status, since; ids stay 
 const board = (items: any[]) => ({ items, bots: 1, skippedBots: 0, pageCount: 1, truncated: false, countsMatch: true, usage: [], usageKnown: true, finished: [], finishedKnown: true, workersRead: 0, workersTotal: 0 })
 const item = (id: string, status: string) => ({ id, number: Number(id.replace(/\D/g, '')) || 1, title: `Synthetic ${id}`, bot: 'Alpha', status, workers: [] })
 
+// No bots, so the Status page has only the host's terminals to show. Every other command fails.
+const noBots = async (args: string[]) => {
+  if (args.join(' ') === 'bot list --json') return JSON.stringify({ ok: true, result: { bots: [] } })
+  throw Object.assign(new Error('cli_missing'), { code: 'cli_missing' })
+}
+
 async function live(opts: { reads: any[]; results?: Record<string, unknown> }) {
   const time = fakeTime()
   const notes: any[] = []
@@ -208,7 +214,7 @@ async function live(opts: { reads: any[]; results?: Record<string, unknown> }) {
   const h = mockHost({ results: { 'notifications.show': (p: any) => { notes.push(p); return { delivered: true } }, 'statusBar.update': (p: any) => { bar.push(p); return { ok: true } }, ...opts.results } })
   let reads = 0
   const worker = await mountWorker(
-    { default: createActivate({ run: async () => { throw Object.assign(new Error('cli_missing'), { code: 'cli_missing' }) }, read: async () => { const b = opts.reads[Math.min(reads, opts.reads.length - 1)]; reads += 1; return b }, now: time.now, agents: (hh: any) => readAgents(hh), timers: { setTimer: time.setTimer, clearTimer: time.clearTimer } }) },
+    { default: createActivate({ run: noBots, read: async () => { const b = opts.reads[Math.min(reads, opts.reads.length - 1)]; reads += 1; return b }, now: time.now, agents: (hh: any) => readAgents(hh), timers: { setTimer: time.setTimer, clearTimer: time.clearTimer } }) },
     { host: h }
   )
   return { time, notes, bar, worker, h, reads: () => reads }

@@ -1,0 +1,584 @@
+// The Status page: what needs you, provider usage, the chats and workers running now (grouped by bot,
+// project or provider), and the finished workers. A terminal's output is read only when you press
+// Output. Open chat, Go to terminal, Workspace and Keep open act on a click; Stop and Close ask you
+// to confirm inside the row first. Nothing is sent to a terminal, and nothing is kept: the output
+// lives in this view's memory.
+import { isGithubPrUrl } from './normalize.mjs'
+import { friendlyModel, providerName } from './names.js'
+
+const el = (tag, cls, text) => {
+  const n = document.createElement(tag)
+  if (cls) n.className = cls
+  if (text !== undefined) n.textContent = text
+  return n
+}
+const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+
+/** "5m", "2h 5m", "3d 4h": how long ago `since` was, as of `now`. */
+export function age(since, now) {
+  const mins = Math.max(0, Math.floor((now - since) / 60000))
+  if (mins < 1) return 'under 1m'
+  if (mins < 60) return `${mins}m`
+  const h = Math.floor(mins / 60)
+  if (h < 24) return `${h}h ${mins % 60}m`
+  return `${Math.floor(h / 24)}d ${h % 24}h`
+}
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
+const FAILED_MS = 24 * 60 * 60 * 1000
+export const GROUPS = [['bot', 'Bot'], ['project', 'Project'], ['provider', 'AI provider']]
+const NO_BOT = 'No known bot'
+const NO_PROJECT = 'No project'
+const NO_PROVIDER = 'Provider unknown'
+
+/** Providers used up or on course to be, from the same numbers the usage cards show. */
+export function usageProblems(usage, trend, now, until) {
+  const out = []
+  for (const u of usage ?? []) {
+    const t = Array.isArray(trend) ? trend.find((x) => x && x.provider === u.provider) : null
+    for (const [key, label] of [['session', 'Session'], ['weekly', 'Week']]) {
+      const w = u[key]
+      if (!w) continue
+      const name = providerName(u.provider)
+      if (Math.round(w.usedPercent) >= 100) out.push({ key: `u:${u.provider}:${key}`, tone: 'bad', title: name, text: `${label} used up${w.resetsAt ? `, back ${until(w.resetsAt, now)}` : ''}` })
+      else if (t?.[key]?.verdict === 'runs-out' && t[key].runsOutAt > now) out.push({ key: `u:${u.provider}:${key}`, tone: 'warn', title: name, text: `${label} runs out ${until(t[key].runsOutAt, now)}, before reset` })
+    }
+  }
+  return out
+}
+
+const keyOfRow = (row, mode) => (mode === 'bot' ? row.bot ?? NO_BOT : mode === 'project' ? row.project ?? NO_PROJECT : providerName(row.agent ?? row.provider) || NO_PROVIDER)
+
+/**
+ * The columns for one grouping: each running chat and worker once. A group with nothing running is
+ * listed on one line below, except by provider, where each provider keeps its column.
+ */
+export function groupRows({ chats, running, idle, bots, mode, providers = [] }) {
+  const groups = new Map()
+  const at = (label) => {
+    let g = groups.get(label)
+    if (!g) groups.set(label, (g = { label, rows: [], idle: 0 }))
+    return g
+  }
+  if (mode === 'provider') for (const p of providers) at(providerName(p))
+  if (mode === 'bot') for (const b of bots ?? []) at(b)
+  for (const c of chats) at(keyOfRow(c, mode)).rows.push({ ...c, kind: 'chat' })
+  for (const w of running) at(keyOfRow(w, mode)).rows.push({ ...w, kind: 'worker' })
+  for (const t of idle ?? []) at(keyOfRow({ bot: t.bot, project: t.project, agent: t.provider }, mode)).idle += t.count
+  const all = [...groups.values()]
+  const last = (g) => (g.label === NO_BOT || g.label === NO_PROJECT || g.label === NO_PROVIDER ? 1 : 0)
+  all.sort((a, b) => last(a) - last(b) || b.rows.length - a.rows.length || a.label.localeCompare(b.label))
+  if (mode === 'provider') return { columns: all.filter((g) => g.label !== NO_PROVIDER || g.rows.length || g.idle), quiet: [] }
+  return { columns: all.filter((g) => g.rows.length), quiet: all.filter((g) => !g.rows.length) }
+}
+
+/**
+ * One long-lived controller, so open output, the grouping and focus survive a refresh. `request` is
+ * the plugin bridge; `openExternal` opens a pull request link on a click; `onChange` lets the header
+ * and the tab show what was read.
+ */
+export function createStatusView({ request, openExternal, onChange, timeoutMs = 30000, now = Date.now }) {
+  const root = el('div', 'status')
+  let state = { phase: 'idle' } // idle | loading | ok | error
+  let extras = { node: null, providers: [], problems: [] } // the usage panel node and the providers' problems
+  let group = 'bot'
+  let finishedOpen = false
+  const more = new Set() // row keys whose More panel is open
+  const open = new Map() // row key -> { phase: loading | ok | error, lines?, message?, at? }
+  let notes = new Map() // row key -> a short status line after an action
+  const confirms = new Map() // row key -> { action: stop | close, phase: planning | ready | applying | error, token?, summary?, message? }
+  const busy = new Set() // row keys with a Keep open on its way
+  let flash = null // { ok, text }: the answer to the last Stop or Close
+  let seq = 0
+
+  const call = (name, input) =>
+    new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('timeout')), timeoutMs)
+      Promise.resolve()
+        .then(() => request(name, input))
+        .then((v) => (clearTimeout(t), resolve(v)), (e) => (clearTimeout(t), reject(e)))
+    })
+
+  const rowsOf = (d) => [...d.chats, ...d.running, ...d.finished]
+  const changed = () => onChange && onChange()
+
+  /** Everything that needs a person, worst first within the order: waiting, failed, quiet, usage. */
+  function problems() {
+    const list = []
+    if (state.phase === 'ok') {
+      const d = state.data
+      const t = now()
+      const live = [...d.chats.map((c) => ({ ...c, kind: 'chat', name: c.title })), ...d.running.map((w) => ({ ...w, kind: 'worker' }))]
+      for (const r of live) {
+        const who = r.kind === 'chat' ? 'Chat' : 'Worker'
+        if (r.state === 'waiting') list.push({ key: r.key, tone: 'warn', title: r.name, text: `${who} waiting for you${r.since ? `, ${age(r.since, t)}` : ''}`, row: r })
+      }
+      for (const w of d.finished) {
+        if (w.outcome === 'failed' && w.sinceKind === 'settled' && w.since && t - w.since < FAILED_MS) list.push({ key: w.key, tone: 'bad', title: w.name, text: `Worker failed ${age(w.since, t)} ago`, row: { ...w, kind: 'finished' } })
+      }
+      for (const r of live) {
+        const who = r.kind === 'chat' ? 'Chat' : 'Worker'
+        if (r.state !== 'waiting' && r.quietSince) list.push({ key: r.key, tone: 'warn', hollow: true, title: r.name, text: `${who} with no activity for ${age(r.quietSince, t)}`, row: r })
+      }
+    }
+    return [...list, ...extras.problems]
+  }
+
+  const headline = () => {
+    if (state.phase !== 'ok') return null
+    const d = state.data
+    return `Updated ${clock(d.fetchedAt)}, ${d.chats.length + d.running.length} running, ${problems().length} need attention`
+  }
+
+  async function load() {
+    const mine = (seq += 1)
+    if (state.phase !== 'ok') state = { phase: 'loading' }
+    draw()
+    let next
+    try {
+      const a = await call('workers.read')
+      next = a && a.ok === true && Array.isArray(a.running) && Array.isArray(a.finished) && Array.isArray(a.chats) ? { phase: 'ok', data: a } : { phase: 'error', message: (a && a.message) || 'The running agents could not be read.' }
+    } catch {
+      next = { phase: 'error', message: 'The running agents could not be read.' }
+    }
+    if (mine !== seq) return
+    state = next
+    if (state.phase === 'ok') {
+      const rows = rowsOf(state.data)
+      const keys = new Set(rows.map((w) => w.key))
+      for (const k of [...open.keys()]) if (!keys.has(k)) open.delete(k)
+      for (const k of [...notes.keys()]) if (!keys.has(k)) notes.delete(k)
+      for (const k of [...more]) if (!keys.has(k)) more.delete(k)
+      // A confirm box goes when its row no longer offers that action.
+      for (const [k, c] of [...confirms]) if (c.phase !== 'applying' && !rows.some((w) => w.key === k && (c.action === 'stop' ? w.canStop : w.canClose))) confirms.delete(k)
+    }
+    draw()
+    changed()
+  }
+
+  /** An action with no result to show but a refusal. `progress` is said while it runs. */
+  async function act(row, name, refusal, act, progress) {
+    if (progress) notes.set(row.key, progress)
+    else notes.delete(row.key)
+    draw(act)
+    let message = ''
+    try {
+      const a = await call(name, { key: row.key })
+      if (!a || a.ok !== true) message = (a && a.message) || refusal
+    } catch {
+      message = refusal
+    }
+    if (message) notes.set(row.key, message)
+    else notes.delete(row.key)
+    draw(act)
+  }
+  const focus = (w) => act(w, 'workers.focus', 'Orca could not move to that terminal.', `focus:${w.key}`, 'Moving to the terminal…')
+  const openWorkspace = (w) => act(w, 'workers.openWorkspace', 'Orca could not show that workspace.', `ws:${w.key}`)
+  const openChat = (c) => act(c, 'workers.openChat', 'Orca could not open that chat.', `chat:${c.key}`)
+
+  async function showOutput(w) {
+    open.set(w.key, { phase: 'loading' })
+    draw(`out:${w.key}`)
+    try {
+      const a = await call('workers.output', { key: w.key })
+      if (!open.has(w.key)) return
+      open.set(w.key, a && a.ok === true && Array.isArray(a.lines) ? { phase: 'ok', lines: a.lines, at: now() } : { phase: 'error', message: (a && a.message) || 'The output could not be read.' })
+    } catch {
+      if (!open.has(w.key)) return
+      open.set(w.key, { phase: 'error', message: 'The output could not be read.' })
+    }
+    draw(`out:${w.key}`)
+  }
+
+  async function keepOpen(w) {
+    if (busy.has(w.key)) return
+    busy.add(w.key)
+    notes.set(w.key, 'Keeping it open…')
+    draw()
+    let message = 'Orca did not keep that worker open.'
+    let ok = false
+    try {
+      const a = await call('workers.keepOpen', { key: w.key })
+      ok = Boolean(a && a.ok === true)
+      message = (a && a.message) || message
+    } catch {}
+    busy.delete(w.key)
+    if (ok) {
+      notes.delete(w.key)
+      await load()
+    } else {
+      notes.set(w.key, message)
+      draw(`keep:${w.key}`)
+    }
+  }
+
+  async function plan(w, action) {
+    const box = { action, phase: 'planning' }
+    confirms.set(w.key, box)
+    flash = null
+    draw()
+    let a = null
+    try {
+      a = await call('workers.plan', { key: w.key, action })
+    } catch {}
+    if (confirms.get(w.key) !== box) return
+    if (a && a.ok === true && typeof a.token === 'string') Object.assign(box, { phase: 'ready', token: a.token, summary: a.summary })
+    else Object.assign(box, { phase: 'error', message: (a && a.message) || 'That could not be prepared.' })
+    draw(`cancel:${w.key}`)
+  }
+
+  function cancel(w) {
+    const box = confirms.get(w.key)
+    confirms.delete(w.key)
+    draw(box ? `${box.action}:${w.key}` : null)
+  }
+
+  async function confirm(w) {
+    const box = confirms.get(w.key)
+    if (!box || box.phase !== 'ready') return
+    box.phase = 'applying'
+    draw()
+    let a = null
+    try {
+      a = await call('action.apply', { token: box.token })
+    } catch {}
+    confirms.delete(w.key)
+    flash = { ok: Boolean(a && a.ok === true), text: (a && a.message) || 'Orca did not answer. Check the list again.' }
+    await load()
+  }
+
+  function button(label, cls, act, onClick, aria) {
+    const b = el('button', cls, label)
+    b.type = 'button'
+    if (act) b.dataset.act = act
+    if (aria) b.setAttribute('aria-label', aria)
+    b.addEventListener('click', onClick)
+    return b
+  }
+
+  const note = (text, cls = '') => {
+    const p = el('p', `st-note${cls}`, text)
+    p.setAttribute('role', 'status')
+    return p
+  }
+
+  function confirmBox(w, box) {
+    const wrap = el('div', 'confirm st-confirm')
+    wrap.setAttribute('role', 'group')
+    wrap.setAttribute('aria-label', `${box.action === 'stop' ? 'Stop' : 'Close'} ${w.name}`)
+    const text = box.phase === 'planning' ? 'Preparing…' : box.phase === 'error' ? box.message : box.summary
+    const p = el('p', `confirm-line${box.phase === 'error' ? ' st-error' : ''}`, text)
+    p.setAttribute('role', 'status')
+    const actions = el('div', 'st-buttons')
+    if (box.phase === 'ready' || box.phase === 'applying') {
+      const word = box.action === 'stop' ? 'Stop worker' : 'Close terminal'
+      const yes = button(box.phase === 'applying' ? 'Working…' : word, 'btn btn-danger', `confirm:${w.key}`, () => confirm(w), `Confirm ${box.action === 'stop' ? 'stopping' : 'closing'} ${w.name}`)
+      yes.disabled = box.phase === 'applying'
+      actions.append(yes)
+    }
+    if (box.phase !== 'applying') actions.append(button(box.action === 'stop' ? 'Keep running' : 'Cancel', 'btn', `cancel:${w.key}`, () => cancel(w), `Cancel, keep ${w.name}`))
+    wrap.append(p, actions)
+    return wrap
+  }
+
+  function prChip(w) {
+    const key = w.key || `pr:${w.pr.url}`
+    return button(`PR #${w.pr.number} ↗`, 'chip', `pr:${key}`, () => {
+      if (!isGithubPrUrl(w.pr.url)) return
+      Promise.resolve()
+        .then(() => (openExternal ? openExternal(w.pr.url) : Promise.reject(new Error('unavailable'))))
+        .then((r) => r && r.opened === false && (notes.set(key, 'The link was not opened.'), draw()), () => (notes.set(key, 'The link could not be opened.'), draw()))
+    }, `Open pull request ${w.pr.number} on GitHub`)
+  }
+
+  /** Stop or Close, held while its confirm box is up. */
+  function danger(w, action, cls, act) {
+    const label = action === 'stop' ? 'Stop' : 'Close'
+    const b = button(label, cls, act ?? `${action}:${w.key}`, () => plan(w, action), `${label} ${action === 'close' ? 'the terminal of ' : ''}${w.name}`)
+    b.disabled = Boolean(confirms.get(w.key))
+    return b
+  }
+
+  /** Everything a row can do besides its own button. */
+  function extraButtons(w) {
+    const out = []
+    if (!w.key) return out
+    const o = open.get(w.key)
+    if (w.canRead) {
+      if (o) out.push(button('Hide output', 'btn', `hide:${w.key}`, () => (open.delete(w.key), draw(`out:${w.key}`)), `Hide output of ${w.name}`))
+      else out.push(button('Output', 'btn', `out:${w.key}`, () => showOutput(w), `Show output of ${w.name}`))
+    }
+    if (w.canOpenWorkspace) out.push(button('Workspace', 'btn', `ws:${w.key}`, () => openWorkspace(w), `Open the workspace of ${w.name}`))
+    if (w.canFocus) out.push(button('Go to terminal', 'btn', `focus:${w.key}`, () => focus(w), `Go to the terminal of ${w.name}`))
+    if (w.canKeepOpen) {
+      const keep = button('Keep open', 'btn', `keep:${w.key}`, () => keepOpen(w), `Keep ${w.name} open`)
+      keep.disabled = busy.has(w.key)
+      out.push(keep)
+    }
+    if (w.pr) out.push(prChip(w))
+    return out
+  }
+
+  const moreButton = (w) => {
+    const on = more.has(w.key)
+    const b = button(on ? 'Less' : 'More', 'btn', `more:${w.key}`, () => (on ? more.delete(w.key) : more.add(w.key), draw(`more:${w.key}`)), `${on ? 'Less' : 'More'} for ${w.name}`)
+    b.setAttribute('aria-expanded', String(on))
+    return b
+  }
+
+  /** The output, the note and the confirm box of one row, under it. */
+  function under(card, w) {
+    const box = w.key ? confirms.get(w.key) : null
+    if (box) card.append(confirmBox(w, box))
+    const n = w.key ? notes.get(w.key) : null
+    if (n) card.append(note(n))
+    const o = w.key ? open.get(w.key) : null
+    if (o && o.phase === 'loading') card.append(el('p', 'st-note', 'Reading…'))
+    if (o && o.phase === 'ok') {
+      const out = el('div', 'st-out')
+      const bar = el('div', 'st-out-bar')
+      bar.append(el('p', 'st-note', `Last ${plural(o.lines.length, 'line', 'lines')}, read ${clock(o.at)}. Stays on this computer.`), button('Refresh output', 'btn', `out:${w.key}`, () => showOutput(w), `Refresh output of ${w.name}`))
+      const pre = el('pre', 'st-pre', o.lines.length ? o.lines.join('\n') : '(no output)')
+      pre.tabIndex = 0
+      pre.setAttribute('aria-label', `Output of ${w.name}`)
+      out.append(bar, pre)
+      card.append(out)
+    } else if (o && o.phase === 'error') {
+      card.append(note(o.message, ' st-error'), button('Refresh output', 'btn', `out:${w.key}`, () => showOutput(w), `Try the output of ${w.name} again`))
+    }
+  }
+
+  const dot = (tone, hollow) => {
+    const d = el('span', `st-dot st-dot-${tone}${hollow ? ' st-dot-hollow' : ''}`)
+    d.setAttribute('aria-hidden', 'true')
+    return d
+  }
+
+  /** "Worker, Ferry, Claude Sonnet 5.6": what the column does not already say. */
+  function facts(row) {
+    const out = [row.kind === 'chat' ? 'Chat' : row.terminal ? 'Terminal' : 'Worker']
+    if (group !== 'bot') out.push(row.bot ?? NO_BOT)
+    if (group !== 'project') out.push(row.project ?? NO_PROJECT)
+    if (row.model) {
+      const name = friendlyModel(row.agent, row.model)
+      out.push(group === 'provider' ? name.replace(/^Claude /, '') : name)
+    } else if (group !== 'provider' && row.agent) out.push(providerName(row.agent))
+    return out.join(', ')
+  }
+
+  function stateLine(row, t) {
+    if (row.state === 'waiting') return { text: `Waiting for you${row.since ? ` ${age(row.since, t)}` : ''}`, warn: true }
+    if (row.quietSince) return { text: `No activity for ${age(row.quietSince, t)}`, warn: true }
+    if (!row.since) return { text: 'Working' }
+    return { text: row.sinceKind === 'started' ? `Started ${age(row.since, t)} ago` : `Working ${age(row.since, t)}` }
+  }
+
+  function card(row, t) {
+    const w = row.kind === 'chat' ? { ...row, name: row.title } : row
+    const c = el('article', `st-card${w.state === 'waiting' ? ' st-urgent' : ''}`)
+    const line = stateLine(w, t)
+    c.setAttribute('aria-label', `${w.name}, ${line.text}`)
+    const text = el('div', 'st-text')
+    const name = el('p', 'st-name')
+    name.append(dot(w.state === 'waiting' || w.quietSince ? 'warn' : 'run', Boolean(w.quietSince && w.state !== 'waiting')), el('span', 'st-title', w.name))
+    text.append(name, el('p', 'st-facts', facts(w)), el('p', `st-state${line.warn ? ' st-warn' : ''}`, line.text))
+    const side = el('div', 'st-side')
+    if (w.kind === 'chat') {
+      if (w.canOpenChat) side.append(button('Open chat', 'btn', `chat:${w.key}`, () => openChat(w), `Open the chat ${w.name}`))
+      else if (w.canOpenWorkspace) side.append(button('Workspace', 'btn', `ws:${w.key}`, () => openWorkspace(w), `Open the workspace of ${w.name}`))
+    } else if (w.key) {
+      // Wide: Stop sits beside the card. Narrow: it moves under More.
+      if (w.canStop) side.append(danger(w, 'stop', 'btn st-wide'))
+      if (w.canStop || extraButtons(w).length) side.append(moreButton(w))
+    }
+    c.append(text, side)
+    if (w.kind !== 'chat' && w.key && more.has(w.key)) {
+      const panel = el('div', 'st-buttons st-more')
+      panel.append(...extraButtons(w))
+      if (w.canStop) panel.append(danger(w, 'stop', 'btn st-narrow', `stop-narrow:${w.key}`))
+      c.append(panel)
+    }
+    under(c, w)
+    return c
+  }
+
+  function finishedRow(w, t) {
+    const c = el('article', 'st-row')
+    const outcome = w.outcome === 'failed' ? 'failed' : w.outcome === 'stopped' ? 'stopped' : 'finished'
+    const when = w.since ? `${w.sinceKind === 'started' ? 'started' : outcome} ${age(w.since, t)} ago` : outcome
+    const bits = [w.bot ?? NO_BOT, w.agent || w.model ? friendlyModel(w.agent, w.model) : null, when, w.terminalOpen ? 'terminal still open' : 'terminal closed', w.keptOpen ? 'kept open' : null]
+    c.setAttribute('aria-label', `${w.name}, ${outcome}`)
+    const text = el('div', 'st-text')
+    const name = el('p', 'st-name')
+    name.append(dot(w.outcome === 'failed' ? 'bad' : w.outcome === 'stopped' ? 'off' : 'ok'), el('span', 'st-title', w.name))
+    text.append(name, el('p', 'st-facts', bits.filter(Boolean).join(', ')))
+    const side = el('div', 'st-side st-side-row')
+    const extras = extraButtons(w)
+    if (w.key && w.canClose) side.append(danger(w, 'close', 'btn'))
+    else if (w.canOpenWorkspace) side.append(extras.splice(extras.findIndex((b) => b.dataset.act === `ws:${w.key}`), 1)[0])
+    if (extras.length) side.append(moreButton(w))
+    c.append(text, side)
+    if (w.key && more.has(w.key)) {
+      const panel = el('div', 'st-buttons st-more')
+      panel.append(...extras)
+      c.append(panel)
+    }
+    under(c, w)
+    return c
+  }
+
+  function attentionSection(list) {
+    const sec = el('section', 'st-attention')
+    sec.setAttribute('aria-labelledby', 'st-attention-head')
+    const h = el('h2', 'st-head', 'Needs attention')
+    h.id = 'st-attention-head'
+    h.append(el('span', 'count', String(list.length)))
+    const ul = el('ul', 'st-attention-list')
+    for (const p of list) {
+      const li = el('li', `st-problem st-problem-${p.tone}`)
+      const text = el('div', 'st-text')
+      const name = el('p', 'st-name')
+      name.append(dot(p.tone, p.hollow), el('span', 'st-title', p.title))
+      text.append(name, el('p', 'st-problem-text', p.text))
+      li.append(text)
+      const go = p.row && opener(p.row)
+      if (go) li.append(button('Open', 'btn', `open:${p.key}:${p.text.split(' ')[0]}`, go, `Open ${p.title}`))
+      ul.append(li)
+    }
+    sec.append(h, ul)
+    return sec
+  }
+
+  /** What Open does for a problem row: the nearest thing Orca can show. */
+  function opener(row) {
+    if (row.kind === 'chat') return row.canOpenChat ? () => openChat(row) : row.canOpenWorkspace ? () => openWorkspace(row) : null
+    if (row.canFocus) return () => focus(row)
+    return row.canOpenWorkspace ? () => openWorkspace(row) : null
+  }
+
+  function runningSection(d, t, providers) {
+    const sec = el('section', 'st-running')
+    sec.setAttribute('aria-labelledby', 'st-running-head')
+    const head = el('div', 'st-bar')
+    const h = el('h2', 'st-head', 'Running now')
+    h.id = 'st-running-head'
+    const count = el('p', 'st-count', `${plural(d.chats.length, 'chat', 'chats')}, ${plural(d.running.length, 'worker', 'workers')}`)
+    const by = el('div', 'st-group')
+    by.setAttribute('role', 'group')
+    by.setAttribute('aria-label', 'Group by')
+    const label = el('span', 'st-group-label', 'Group by')
+    label.setAttribute('aria-hidden', 'true')
+    const seg = el('div', 'seg')
+    for (const [id, text] of GROUPS) {
+      const b = button(text, 'seg-btn', `group:${id}`, () => {
+        group = id
+        draw(`group:${id}`)
+      })
+      b.setAttribute('aria-pressed', String(group === id))
+      seg.append(b)
+    }
+    by.append(label, seg)
+    head.append(h, count, by)
+    sec.append(head)
+
+    const warn = []
+    if (d.chatsKnown === false) warn.push('Some chats could not be read.')
+    if (d.truncated) warn.push('More agents or workspaces exist than are listed.')
+    if (d.skipped > 0) warn.push(`${plural(d.skipped, 'workspace was', 'workspaces were')} not read.`)
+    if (d.ledger && !d.ledger.bots) warn.push('Some bot work could not be read.')
+    if (d.ledger && !d.ledger.supervised) warn.push('Supervised workers could not be read.')
+    if (warn.length) sec.append(note(warn.join(' ')))
+    if (flash) sec.append(note(flash.text, flash.ok ? '' : ' st-error'))
+
+    const { columns, quiet } = groupRows({ chats: d.chats, running: d.running, idle: d.idle, bots: d.bots, mode: group, providers })
+    const grid = el('div', 'st-columns')
+    for (const g of columns) {
+      const col = el('section', 'st-column')
+      col.setAttribute('aria-label', g.label)
+      const ch = el('h3', 'st-column-head')
+      if (group === 'bot' && g.label !== NO_BOT) {
+        const d0 = el('span', 'bot-dot')
+        let hue = 0
+        for (const x of g.label) hue = (hue * 31 + x.charCodeAt(0)) % 360
+        d0.style.setProperty('--bot-hue', String(hue))
+        d0.setAttribute('aria-hidden', 'true')
+        ch.append(d0)
+      }
+      ch.append(el('span', 'st-column-name', g.label), el('span', 'count', String(g.rows.length)))
+      col.append(ch)
+      if (!g.rows.length) col.append(el('p', 'lane-empty', 'Nothing running.'))
+      for (const r of g.rows) col.append(card(r, t))
+      if (g.idle) col.append(el('p', 'st-idle', plural(g.idle, 'idle chat', 'idle chats')))
+      grid.append(col)
+    }
+    if (columns.length) sec.append(grid)
+    else sec.append(el('p', 'lane-empty', 'Nothing is running.'))
+    if (quiet.length) sec.append(el('p', 'st-quiet', `Nothing running: ${quiet.map((g) => (g.idle ? `${g.label} (${plural(g.idle, 'idle chat', 'idle chats')})` : g.label)).join(', ')}`))
+    if (d.omittedRunning > 0) sec.append(el('p', 'st-quiet', d.omittedRunning === 1 ? '1 running worker with no known bot is not shown.' : `${d.omittedRunning} running workers with no known bot are not shown.`))
+    return sec
+  }
+
+  function finishedSection(d, t) {
+    const sec = el('section', 'st-finished')
+    const toggle = button('', 'st-toggle', 'finished', () => {
+      finishedOpen = !finishedOpen
+      draw('finished')
+    })
+    toggle.setAttribute('aria-expanded', String(finishedOpen))
+    const chev = el('span', 'st-chev', finishedOpen ? '▾' : '▸')
+    chev.setAttribute('aria-hidden', 'true')
+    toggle.append(chev, el('span', null, 'Finished workers'), el('span', 'count', String(d.finished.length)))
+    sec.append(toggle)
+    if (finishedOpen) {
+      if (!d.finished.length) sec.append(el('p', 'lane-empty st-foot', 'Nothing has finished recently.'))
+      for (const w of d.finished) sec.append(finishedRow(w, t))
+      if (d.finishedHidden > 0) sec.append(el('p', 'st-foot', `${d.finishedHidden} older finished workers are not shown.`))
+    }
+    // Said whether or not the list is open or has anything in it.
+    if (d.omittedFinished > 0) sec.append(el('p', 'st-foot', d.omittedFinished === 1 ? '1 worker with no known bot is not shown.' : `${d.omittedFinished} workers with no known bot are not shown.`))
+    return sec
+  }
+
+  /** Redraws, and puts focus back on the control that had it (named by data-act). */
+  function draw(refocus) {
+    const had = refocus ?? (typeof document !== 'undefined' && document.activeElement && root.contains(document.activeElement) ? document.activeElement.dataset.act : null)
+    root.replaceChildren()
+    const list = problems()
+    if (list.length) root.append(attentionSection(list))
+    if (extras.node) {
+      const slot = el('div', 'st-usage')
+      slot.append(extras.node)
+      root.append(slot)
+    }
+    if (state.phase === 'loading' || state.phase === 'idle') {
+      root.append(el('p', 'info', 'Reading the running agents…'))
+      return
+    }
+    if (state.phase === 'error') {
+      const box = el('div', 'message')
+      box.append(el('p', 'error', state.message), button('Try again', 'refresh', 'retry', load))
+      root.append(box)
+      return
+    }
+    const d = state.data
+    const t = now()
+    root.append(runningSection(d, t, extras.providers ?? []), finishedSection(d, t))
+    if (had) {
+      const target = [...root.querySelectorAll('button')].find((b) => b.dataset.act === had && !b.disabled)
+      if (target && typeof target.focus === 'function') target.focus()
+    }
+  }
+
+  return {
+    node: root,
+    load,
+    draw,
+    headline,
+    /** How many things need a person, or null before the first read. */
+    attention: () => (state.phase === 'ok' ? problems().length : null),
+    /** The usage panel to place, the providers it lists, and their problems. */
+    setUsage(next) {
+      extras = next
+    }
+  }
+}

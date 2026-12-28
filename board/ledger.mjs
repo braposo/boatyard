@@ -222,34 +222,3 @@ export function mergeFinished({ open, records, now }) {
   rows.sort((a, b) => Number(b.terminalOpen) - Number(a.terminalOpen) || (b.since ?? 0) - (a.since ?? 0))
   return rows
 }
-
-const tally = (list) => {
-  const m = new Map()
-  for (const v of list) if (v) m.set(v, (m.get(v) ?? 0) + 1)
-  return [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-}
-
-/** The honest numbers for the stats card. Every count comes from rows Orca reported. */
-export function computeStats({ running, finished }) {
-  const blocked = running.filter((r) => r.state === 'blocked').length
-  const waiting = running.filter((r) => r.state === 'waiting').length
-  const working = running.filter((r) => r.state === 'working').length
-  const openDone = finished.filter((r) => r.terminalOpen && !(r.settled && r.outcome !== 'completed')).length
-  const settledDone = finished.filter((r) => r.settled && r.outcome === 'completed' && !r.terminalOpen).length
-  const failed = finished.filter((r) => r.settled && (r.outcome === 'failed' || r.outcome === 'stopped')).length
-  const all = [...running, ...finished]
-  const prs = new Set(all.filter((r) => r.pr).map((r) => r.pr.url))
-  const ws = new Set(all.map((r) => r.workspace).filter(Boolean))
-  const models = tally(all.map((r) => r.model))
-  return {
-    attention: { total: blocked + waiting, blocked, waiting },
-    working: { count: working, running: running.length, terminals: running.filter((r) => r.canRead || r.canFocus).length },
-    finished: { total: openDone + settledDone, open: openDone, settled: settledDone },
-    failed: { count: failed },
-    agents: tally(all.map((r) => r.agent)),
-    models,
-    modelsUnreported: all.filter((r) => !r.model).length,
-    workspaces: ws.size,
-    prs: prs.size
-  }
-}

@@ -58,11 +58,13 @@ const cli = async (args: string[]) => {
   if (alpha) return JSON.stringify({ ok: true, result: { botId: 'b1', botName: 'Alpha', items: [item(1, 'in_progress', [link('ctx_1', 'claude')]), item(2, 'needs_you', [], { text: 'q?' })], counts: { in_progress: 1, needs_you: 1, done: 2, canceled: 1 } } })
   return JSON.stringify({ ok: true, result: { botId: 'b2', botName: 'Beta', items: [item(3, 'planned', []), item(4, 'waiting', [link('ctx_4', 'codex')])], counts: { planned: 1, waiting: 1, done: 1 } } })
 }
+// The panel also reads the Status page when it opens. No test here may reach the real Orca.
+const offline = async (): Promise<string> => { throw Object.assign(new Error('offline'), { code: 'cli_missing' }) }
 const all = (root: Node_, pred: (n: Node_) => boolean) => { const out: Node_[] = []; const walk = (n: Node_) => { if (pred(n)) out.push(n); n.children.forEach(walk) }; walk(root); return out }
 const switchOf = (root: Node_, label: string) => root.find((n) => n.tag === 'button' && n.className.includes('view') && n.textContent === label)!
 
 test('the real worker answer renders four lanes, the Done list and usage, with no unknowns', async () => {
-  const worker = await mountWorker({ default: createActivate({ read: () => readBoard(cli) }) }, { host: mockHost({}) })
+  const worker = await mountWorker({ default: createActivate({ run: offline, read: () => readBoard(cli) }) }, { host: mockHost({}) })
   const root = new Node_('div')
   mount(root as any, () => worker.request('board.read'))
   await settle()
@@ -78,23 +80,26 @@ test('the real worker answer renders four lanes, the Done list and usage, with n
   assert.ok(!text.includes('Synthetic title 7') && !text.includes('Synthetic title 8'))
   assert.equal(root.find((n) => n.id === 'tab-done'), null)
   assert.equal(all(root, (n) => n.attrs.role === 'tab').length, 4)
-  // Usage: one card per provider Orca reports, tied to no item, showing what is used.
+  // Usage is on the Status page, not the board: one card per provider Orca reports, tied to no item.
+  assert.equal(root.find((n) => n.className === 'usage'), null)
+  switchOf(root, 'Status').click()
   const usage = root.find((n) => n.className === 'usage')!.textContent
   assert.ok(usage.includes('claude') && usage.includes('Session  36%') && usage.includes('Week  51%') && usage.includes('codex') && usage.includes('Session  100%') && usage.includes('resets'))
   assert.ok(!usage.includes('gemini'))
   // Nothing Orca does not provide is shown.
   for (const t of ['unknown', 'Unknown', 'Tokens', 'Cost', 'Quota', 'No linked workers', 'Type', 'model model-a']) assert.ok(!text.includes(t), t)
+  switchOf(root, 'Board').click()
   assert.equal(root.find((n) => n.className.includes('card'))?.tag, 'article')
   assert.equal(refreshOf(root).disabled, false)
   await worker.deactivate()
 })
 
 test('Archive lists finished items older than the cutoff, newest first, with outcome and date', async () => {
-  const worker = await mountWorker({ default: createActivate({ read: () => readBoard(cli) }) }, { host: mockHost({}) })
+  const worker = await mountWorker({ default: createActivate({ run: offline, read: () => readBoard(cli) }) }, { host: mockHost({}) })
   const root = new Node_('div')
   mount(root as any, () => worker.request('board.read'))
   await settle()
-  assert.deepEqual(all(root, (n) => n.tag === 'button' && n.className.includes('view')).map((b) => b.textContent), ['Board', 'Bots', 'Workers', 'Archive'])
+  assert.deepEqual(all(root, (n) => n.tag === 'button' && n.className.includes('view')).map((b) => b.textContent), ['Board', 'Status', 'Bots', 'Archive'])
   switchOf(root, 'Archive').click()
   const rows = root.find((n) => n.className === 'archive')!
   const list: Node_[] = []
@@ -106,7 +111,7 @@ test('Archive lists finished items older than the cutoff, newest first, with out
   assert.ok(list[0].textContent.includes('Synthetic title 7') && list[0].textContent.includes('Alpha') && list[0].textContent.includes('Done'))
   assert.ok(rows.textContent.includes('2'))
   assert.ok(!root.textContent.includes('Synthetic title 5'))
-  assert.ok(root.find((n) => n.className === 'usage')!.textContent.includes('claude'))
+  assert.equal(root.find((n) => n.className === 'usage'), null)
   switchOf(root, 'Board').click()
   assert.ok(root.find((n) => n.className === 'done')!.textContent.includes('Synthetic title 5'))
   await worker.deactivate()
@@ -138,7 +143,7 @@ const buttonWith = (root: Node_, text: string) => root.find((n) => n.tag === 'bu
 
 test('clicking a card reads that item on demand and shows its real fields, then Back returns', async () => {
   const asked: string[] = []
-  const worker = await mountWorker({ default: createActivate({ read: () => readBoard(cli), readOne: (uid: string) => (asked.push(uid), readItem(uid, cli)) }) }, { host: mockHost({}) })
+  const worker = await mountWorker({ default: createActivate({ run: offline, read: () => readBoard(cli), readOne: (uid: string) => (asked.push(uid), readItem(uid, cli)) }) }, { host: mockHost({}) })
   const root = new Node_('div')
   const opened: string[] = []
   mount(root as any, (name: string, input?: any) => worker.request(name, input), { openExternal: async (url: string) => (opened.push(url), { opened: true }) })
@@ -165,7 +170,7 @@ test('clicking a card reads that item on demand and shows its real fields, then 
 })
 
 test('an item the board did not list is refused and a failed read shows an error with Try again', async () => {
-  const worker = await mountWorker({ default: createActivate({ read: () => readBoard(cli), readOne: async () => { throw Object.assign(new Error('x'), { code: 'cli_failed' }) } }) }, { host: mockHost({}) })
+  const worker = await mountWorker({ default: createActivate({ run: offline, read: () => readBoard(cli), readOne: async () => { throw Object.assign(new Error('x'), { code: 'cli_failed' }) } }) }, { host: mockHost({}) })
   assert.equal(((await worker.request('item.read', { uid: 'nope' })) as any).code, 'not_listed')
   const root = new Node_('div')
   mount(root as any, (name: string, input?: any) => worker.request(name, input))
@@ -180,7 +185,7 @@ test('an item the board did not list is refused and a failed read shows an error
 test('Show workspace appears only for a worker whose workspace resolves to a real id, and opens exactly that', async () => {
   const host = mockHost({ results: { 'workspace.list': { workspaces: [{ id: 'ws-id-1', kind: 'worktree', name: 'ws-one', path: 'C:\\a\\b\\WS-One', branch: null, hostId: null }], truncated: false }, 'workspace.open': { opened: true } } })
   const readOne = (uid: string, _run: unknown, paths: Map<string, string>) => readItem(uid, async (a: string[]) => { const j = JSON.parse(await cli(a)); if (a[0] === 'orchestration') j.result.workspace = 'c:/a/b/ws-one/'; return JSON.stringify(j) }, paths)
-  const worker = await mountWorker({ default: createActivate({ read: () => readBoard(cli), readOne }) }, { host })
+  const worker = await mountWorker({ default: createActivate({ run: offline, read: () => readBoard(cli), readOne }) }, { host })
   const root = new Node_('div')
   mount(root as any, (name: string, input?: any) => worker.request(name, input))
   await settle()
@@ -201,7 +206,7 @@ test('Show workspace appears only for a worker whose workspace resolves to a rea
 
 test('no Show workspace button when no listed workspace sits at the worker path', async () => {
   const host = mockHost({ results: { 'workspace.list': { workspaces: [{ id: 'z', kind: 'folder', name: 'x', path: '/elsewhere', branch: null, hostId: null }], truncated: false } } })
-  const worker = await mountWorker({ default: createActivate({ read: () => readBoard(cli), readOne: (uid: string, _r: unknown, paths: Map<string, string>) => readItem(uid, cli, paths) }) }, { host })
+  const worker = await mountWorker({ default: createActivate({ run: offline, read: () => readBoard(cli), readOne: (uid: string, _r: unknown, paths: Map<string, string>) => readItem(uid, cli, paths) }) }, { host })
   const root = new Node_('div')
   mount(root as any, (name: string, input?: any) => worker.request(name, input))
   await settle()
@@ -213,7 +218,7 @@ test('no Show workspace button when no listed workspace sits at the worker path'
 })
 
 test('cards put the title first and one meta line after it, with no repeated status rows', async () => {
-  const worker = await mountWorker({ default: createActivate({ read: () => readBoard(cli) }) }, { host: mockHost({}) })
+  const worker = await mountWorker({ default: createActivate({ run: offline, read: () => readBoard(cli) }) }, { host: mockHost({}) })
   const root = new Node_('div')
   mount(root as any, () => worker.request('board.read'))
   await settle()
@@ -235,6 +240,7 @@ test('cards put the title first and one meta line after it, with no repeated sta
   const tags = all(root, (n) => n.className === 'bot')
   assert.ok(tags.length >= 6)
   // Usage meters are real meters with a value.
+  switchOf(root, 'Status').click()
   const meters = all(root, (n) => n.attrs.role === 'meter')
   assert.ok(meters.length >= 4 && meters.every((m) => m.attrs['aria-valuenow'] !== undefined))
   await worker.deactivate()
@@ -250,7 +256,7 @@ test('the detail names who wrote what, sets owner entries apart, groups by day a
       { id: 'c', kind: 'status', actor: { kind: 'bot', botId: 'zz' }, data: { from: 'planned', to: 'waiting' }, at: t0 - 1000 }
     ] } })
   const readOne = (uid: string) => readItem(uid, async (a: string[]) => (a[0] === 'bot' && a[1] === 'item' && a[2] === 'show' ? JSON.stringify(show(a[3])) : cli(a)))
-  const worker = await mountWorker({ default: createActivate({ read: () => readBoard(cli), readOne }) }, { host: mockHost({}) })
+  const worker = await mountWorker({ default: createActivate({ run: offline, read: () => readBoard(cli), readOne }) }, { host: mockHost({}) })
   const root = new Node_('div')
   const opened: string[] = []
   mount(root as any, (name: string, input?: any) => worker.request(name, input), { openExternal: async (url: string) => (opened.push(url), { opened: true }) })
@@ -293,10 +299,11 @@ test('usage shows a trend per provider: an estimate when the readings support it
   ]
   const board = { items: [], bots: 1, skippedBots: 0, pageCount: 1, truncated: false, countsMatch: true, usage, usageKnown: true, finished: [], finishedKnown: true, workersRead: 0, workersTotal: 0 }
   const host = mockHost({ storage: { usageHistory: { v: 1, providers: { claude: rows } } } })
-  const worker = await mountWorker({ default: createActivate({ read: async () => board }) }, { host })
+  const worker = await mountWorker({ default: createActivate({ run: offline, read: async () => board }) }, { host })
   const root = new Node_('div')
   mount(root as any, () => worker.request('board.read'))
   await settle()
+  switchOf(root, 'Status').click()
   const rowsEl = all(root, (n) => n.className === 'usage-row')
   assert.equal(rowsEl.length, 2)
   const claude = rowsEl[0].textContent
@@ -328,7 +335,7 @@ const proofCli = (links: any[], status = 'done') => async (args: string[]) => {
 }
 const openFinished = async (links: any[], uid = 'u5') => {
   const run = proofCli(links)
-  const worker = await mountWorker({ default: createActivate({ read: () => readBoard(run), readOne: (id: string) => readItem(id, run) }) }, { host: mockHost({}) })
+  const worker = await mountWorker({ default: createActivate({ run: offline, read: () => readBoard(run), readOne: (id: string) => readItem(id, run) }) }, { host: mockHost({}) })
   const root = new Node_('div')
   mount(root as any, (n: string, i: any) => worker.request(n, i))
   await settle()
@@ -369,7 +376,7 @@ test('with no report it says there is no proof, and a failure or a silent stop n
 test('the Archive marks a done item without proof and leaves a cancelled one alone, with no extra reads', async () => {
   const calls: string[] = []
   const run = async (args: string[]) => (calls.push(args.join(' ')), cli(args))
-  const worker = await mountWorker({ default: createActivate({ read: () => readBoard(run) }) }, { host: mockHost({}) })
+  const worker = await mountWorker({ default: createActivate({ run: offline, read: () => readBoard(run) }) }, { host: mockHost({}) })
   const root = new Node_('div')
   mount(root as any, () => worker.request('board.read'))
   await settle()
@@ -403,6 +410,7 @@ test('the usage card warns only when used up, counts down while open, and keeps 
   const root = new Node_('div')
   mount(root as any, answer, { now: () => now, every: ((f: Function) => { ticks.push(f) }) as any })
   await settle()
+  switchOf(root, 'Status').click()
   const summary = () => root.find((n) => n.className === 'usage-summary')!
   const alerts = () => all(root, (n) => n.className.startsWith('usage-alert')).map((n) => n.textContent)
   // 92% used is not a warning by itself; 100% is.
@@ -443,7 +451,7 @@ test('Open chat on a question opens the chat that asked, and no chat id reaches 
     if (k.startsWith('bot chats open ')) return JSON.stringify({ ok: true, result: {} })
     return cli(args)
   }
-  const worker = await mountWorker({ default: createActivate({ read: () => readBoard(run), readOne: (uid: string, _r: any, paths: any, asked: any) => readItem(uid, run, paths, asked), run }) }, { host: mockHost({}) })
+  const worker = await mountWorker({ default: createActivate({ run: offline, read: () => readBoard(run), readOne: (uid: string, _r: any, paths: any, asked: any) => readItem(uid, run, paths, asked), run }) }, { host: mockHost({}) })
   await worker.request('board.read')
   const answer: any = await worker.request('item.read', { uid: 'u2' })
   assert.equal(answer.item.canChat, true)
@@ -458,7 +466,7 @@ test('a question item shows its context, question line and choices, with nothing
   const show = showAnswer('u2') as any
   show.result.item = { ...show.result.item, status: 'needs_you', question: { eventId: 'e9', text: 'Synthetic context.', gist: 'Short', decisions: [{ question: 'Synthetic question line?', replies: [{ label: 'Synthetic first', recommended: true }, { label: 'Synthetic second' }] }] } }
   const run = async (args: string[]) => (args.join(' ').startsWith('bot item show ') ? JSON.stringify(show) : cli(args))
-  const worker = await mountWorker({ default: createActivate({ read: () => readBoard(run), readOne: (uid: string, _r: any, paths: any, asked: any) => readItem(uid, run, paths, asked), run }) }, { host: mockHost({}) })
+  const worker = await mountWorker({ default: createActivate({ run: offline, read: () => readBoard(run), readOne: (uid: string, _r: any, paths: any, asked: any) => readItem(uid, run, paths, asked), run }) }, { host: mockHost({}) })
   const root = new Node_('div')
   mount(root as any, (name: string, input?: any) => worker.request(name, input))
   await settle()

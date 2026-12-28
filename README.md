@@ -26,7 +26,7 @@ https://github.com/user-attachments/assets/10054d33-1fd5-4f38-b6ee-2ac2afaef6d2
 - **[Look back at what got done](#what-got-done)**, read what each worker reported, and spot finished work that has no report.
 - **[Make the decisions](#what-needs-me)** your bots are waiting on, with their choices in front of you.
 - **[Set up your team](#who-is-on-the-team)** from a ready-made setup, or design a bot for any role you need, then write the rules it reads and choose its models.
-- **[Watch and stop workers](#what-is-running-right-now)**, read their output or jump to their terminal.
+- **[See what is running](#what-is-running-right-now)**: open a chat, stop a worker, read its output or jump to its terminal.
 - **[Watch your limits](#will-my-limits-last)** and see whether a provider will run out before it resets.
 - **[Improve over time](#how-does-it-get-better)** with suggestions based on how your bots are doing, which you approve or turn down.
 
@@ -58,9 +58,9 @@ You need Orca 1.4.291 or newer.
 
 ## Every bot's work on one board
 
-<img src="images/board.png" alt="The Boatyard board: usage meters for Claude and Codex, filters for bots and projects, and the lanes Planned, In progress, Waiting and Needs you, with three items in Needs you. The status bar item shows a sailboat and the number 3.">
+<img src="images/board.png" alt="The Boatyard board: a filter for bots and the lanes Planned, In progress, Waiting and Needs you. Each card with a worker shows its AI provider. The status bar item shows a sailboat and the number 3.">
 
-The **Board** shows open items in four lanes, from Planned to Needs you, with finished work listed below. Private bots and paused bots stay off the board, the Done list and the Archive, and an item that needs you still shows. They stay on the Bots tab. You can filter the board by bot or project. Start an item's title with `[Project]` and the card shows the project as a pill. The house rules ask bots to title new items that way.
+The **Board** shows open items in four lanes, from Planned to Needs you, with finished work listed below. Private bots and paused bots stay off the board, the Done list and the Archive, and an item that needs you still shows. They stay on the Bots tab. Each card names the AI provider its workers or chat use. You can filter the board by bot or project. Start an item's title with `[Project]` and the card shows the project as a pill. The house rules ask bots to title new items that way.
 
 ## What got done?
 
@@ -136,18 +136,18 @@ For models, each type of work has its own order to try, and the model picker tak
 
 ## What is running right now?
 
-**Workers** lists your running agents, with blocked and waiting ones first. You can read the last 20 lines of a terminal without leaving the page, or go straight to it. Stop and Close ask you to confirm.
+**Status** lists what needs you first: chats and workers waiting for you, workers that failed, ones with no activity for 15 minutes, and providers near their limit. Under that are your usage cards and every chat and worker running now, grouped by bot, project or AI provider. Open a chat, or stop a worker, read the last 20 lines of its terminal or go to it. Finished workers are at the bottom. Stop and Close ask you to confirm. Private and paused bots stay off this page.
 
 <picture>
-  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/workers-phone-dark.gif">
-  <source media="(max-width: 600px)" srcset="docs/images/workers-phone-light.gif">
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/workers-dark.gif">
-  <img src="docs/images/workers-light.gif" alt="Animation: a list of running workers. Pressing Output shows the last lines of one terminal. Pressing Stop asks for confirmation, and the worker is then stopped.">
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/status-phone-dark.png">
+  <source media="(max-width: 600px)" srcset="docs/images/status-phone-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/status-dark.png">
+  <img src="docs/images/status-light.png" alt="The Status page: four things under Needs attention, usage cards for Claude and Codex, and running chats and workers in a column for each bot.">
 </picture>
 
 ## Will my limits last?
 
-Each provider has a card showing how much of its session and week is used and how long until each resets. Boatyard compares your recent pace with the reset time and warns you if you will run out first. Click a card for its history.
+Each provider has a card on the Status page showing how much of its session and week is used and how long until each resets. Boatyard compares your recent pace with the reset time and warns you if you will run out first. Click a card for its history.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/usage-phone-dark.png">

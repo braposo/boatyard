@@ -6,6 +6,7 @@ import { execFile } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { launcherPath } from './orcapath.mjs'
 import { normalizeBotWork, normalizeSupervised } from './ledger.mjs'
+import { normalizeAgents, normalizeChats, normalizeWorktrees, sessionOfPane } from './status.mjs'
 import { TIMED, chatSummary, median, runSummary, statusTimes } from './botstats.mjs'
 import { MAX_PAGES, MAX_WORKERS, applyProjects, applyWorkerInfo, askedFrom, boardHidden, normalizeProjects, normalizeWorkerRepos, normalizeDetail, isItemRef, workspacePath, isCursor, isDispatchRef, normalizeBots, normalizePages, normalizeUsage, normalizeWorkList, normalizeWorkerInfo } from './normalize.mjs'
 
@@ -48,6 +49,9 @@ const projectListArgs = () => ['project', 'list', '--json']
 const workerPageArgs = (cursor) => [...workerListArgs(), '--limit', '100', ...(cursor === undefined ? [] : ['--cursor', cursor])]
 const accountListArgs = () => ['account', 'list', '--json']
 const chatListArgs = (bot) => ['bot', 'chats', '--bot', bot, '--all', '--json']
+const agentListArgs = () => ['agent', 'list', '--json']
+const worktreeArgs = () => ['worktree', 'ps', '--limit', '200', '--json']
+const workerFullArgs = (ref) => ['orchestration', 'worker-show', '--dispatch', ref, '--full', '--json']
 const automationListArgs = () => ['automations', 'list', '--json']
 const runListArgs = (id) => ['automations', 'runs', '--id', id, '--json']
 const itemShowArgs = (uid, after) => ['bot', 'item', 'show', uid, '--json', ...(after === undefined ? [] : ['--after', after])]
@@ -168,7 +172,7 @@ async function readProjects(run) {
 /** Reads every open and finished item of every bot, and provider usage. `run(args)` is injectable
  *  so tests never start the CLI. `privateNames` are the owner's private bots; paused comes from the
  *  bot list. Both are named in `hiddenBots`. The items themselves stay, for the Bots panel. */
-export async function readBoard(run = runCli, names = {}, privateNames = []) {
+export async function readBoard(run = runCli, names = {}, privateNames = [], chatProjects = new Map()) {
   const { bots, skipped } = normalizeBots(await getJson(run, botListArgs()))
   const hiddenBots = boardHidden(bots, privateNames)
   const usageRead = getJson(run, accountListArgs()).then(normalizeUsage, () => null)
@@ -195,7 +199,24 @@ export async function readBoard(run = runCli, names = {}, privateNames = []) {
   const found = await projectRead
   const every = [...items, ...fin.finished]
   const projects = applyProjects(every, found?.known ?? null, found?.repoByDispatch, names)
+  await chatProviders(run, items)
+  chatProjects.clear()
+  for (const it of items) {
+    if (it.chatId && it.pills.length) chatProjects.set(it.chatId, it.pills[0])
+    delete it.chatId
+  }
   return { projects, projectsKnown: found !== null, items, hidden, bots: bots.length, botNames: bots.map((b) => b.name), hiddenBots, skippedBots: skipped, pageCount, truncated, countsMatch, usage: usage ?? [], usageKnown: usage !== null, workersRead, workersTotal, ...fin }
+}
+
+/** An item with no worker shows its chat's provider, unless it is still only planned. One call, and
+ *  only when some item needs it. A chat Orca does not list gets no pill: a bot's default could be wrong. */
+async function chatProviders(run, items) {
+  const lacking = items.filter((i) => !i.workers.length && i.chatId && i.status !== 'planned')
+  if (!lacking.length) return
+  const agents = await getJson(run, agentListArgs()).then(normalizeAgents, () => null)
+  if (!agents) return
+  const byId = new Map(agents.map((a) => [a.id, a.agent]))
+  for (const it of lacking) if (byId.get(it.chatId)) it.providers = [byId.get(it.chatId)]
 }
 
 const MAX_EVENT_PAGES = 40
@@ -255,8 +276,11 @@ export async function readLedger(run = runCli) {
   const records = []
   let botsKnown = false
   let supervisedKnown = false
+  let listed = null // { bots, skipped }, null when the bot list could not be read
+  const unread = [] // bots whose work list could not be read
   try {
-    const { bots } = normalizeBots(await getJson(run, botListArgs()))
+    listed = normalizeBots(await getJson(run, botListArgs()))
+    const { bots } = listed
     const names = bots.map((b) => b.name)
     let ok = 0
     let at = 0
@@ -268,7 +292,7 @@ export async function readLedger(run = runCli) {
           records.push(...normalizeBotWork(await getJson(run, workListArgs(name)), name))
           ok += 1
         } catch {
-          // this bot's work stays out
+          unread.push(name) // this bot's work stays out
         }
       }
     }
@@ -278,12 +302,74 @@ export async function readLedger(run = runCli) {
     // no bots read
   }
   try {
-    records.push(...normalizeSupervised(await getJson(run, workerListArgs())))
+    // Every page: an old worker that still holds a terminal is often past the first.
+    let page = await getJson(run, workerListArgs())
+    records.push(...normalizeSupervised(page))
+    let cursor
+    for (let i = 1; i < MAX_WORKER_PAGES; i += 1) {
+      const next = page.result?.nextCursor
+      if (next === undefined || next === null) break
+      if (typeof next !== 'string' || !WORKER_CURSOR_RE.test(next) || next === cursor) throw badOutput()
+      cursor = next
+      page = await getJson(run, workerPageArgs(cursor))
+      records.push(...normalizeSupervised(page))
+    }
     supervisedKnown = true
   } catch {
     // supervised workers stay out
   }
-  return { records, botsKnown, supervisedKnown }
+  return { records, botsKnown, supervisedKnown, listed, unread }
+}
+
+/** What the Status page needs beyond the ledger: every chat and terminal agent, each bot's chats,
+ *  who started each session, and the projects. A part that cannot be read is null or named. */
+export async function readStatus(bots, run = runCli) {
+  const chatsByBot = new Map()
+  const unread = []
+  let at = 0
+  const lane = async () => {
+    while (at < bots.length) {
+      const { name } = bots[at]
+      at += 1
+      const chats = await getJson(run, chatListArgs(name)).then((p) => normalizeChats(p, name), () => null)
+      if (chats) chatsByBot.set(name, chats)
+      else unread.push(name)
+    }
+  }
+  const [agents, tree, projects] = await Promise.all([
+    getJson(run, agentListArgs()).then(normalizeAgents, () => null),
+    getJson(run, worktreeArgs()).then(normalizeWorktrees, () => null),
+    getJson(run, projectListArgs()).then(normalizeProjects).catch(() => null),
+    lane(),
+    lane(),
+    lane()
+  ])
+  return { agents, tree, projects, chatsByBot, unread }
+}
+
+/** The chat session and completion time of each worker asked about. One that cannot be read is left
+ *  out, so it keeps an unknown session. */
+export async function readWorkerSessions(refs, run = runCli) {
+  const out = new Map()
+  const list = [...new Set(refs.filter(isDispatchRef))].slice(0, MAX_WORKERS)
+  let at = 0
+  const lane = async () => {
+    while (at < list.length) {
+      const ref = list[at]
+      at += 1
+      try {
+        const d = (await getJson(run, workerFullArgs(ref)))?.result?.dispatch
+        if (!d || d.id !== ref) continue
+        // Orca writes this as UTC without a zone.
+        const done = typeof d.completedAt === 'string' ? Date.parse(`${d.completedAt.replace(' ', 'T')}${/[zZ]|[+-]\d\d:?\d\d$/.test(d.completedAt) ? '' : 'Z'}`) : NaN
+        out.set(ref, { sessionId: sessionOfPane(d.assigneePaneKey), completedAt: Number.isFinite(done) ? done : null })
+      } catch {
+        // stays unknown
+      }
+    }
+  }
+  await Promise.all([lane(), lane(), lane(), lane()])
+  return out
 }
 
 /** One bot's chat count and automation runs. Each part is null when it could not be read. */

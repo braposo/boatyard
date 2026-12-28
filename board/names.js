@@ -3,8 +3,10 @@
 const AGENTS = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', cursor: 'Cursor', grok: 'Grok' }
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1)
 
+export const providerName = (agent) => (agent ? AGENTS[agent] ?? cap(agent) : '')
+
 export function friendlyModel(agent, model) {
-  const from = agent ? AGENTS[agent] ?? cap(agent) : ''
+  const from = providerName(agent)
   if (!model) return from || 'Worker'
   let m = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?:-\d{6,})?$/.exec(model)
   if (m) return `Claude ${cap(m[1])} ${m[2]}${m[3] ? `.${m[3]}` : ''}`

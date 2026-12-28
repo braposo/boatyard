@@ -58,10 +58,14 @@ export function normalizeItem(raw, botName) {
   // item when it waits on a decision. Only its presence is read, never its text. Orca has no
   // field that marks an item as "review", so everything else stays unknown. Never inferred.
   const asked = status === 'needs_you' && raw.question !== null && typeof raw.question === 'object'
+  const providers = providersOf(links)
   return {
     id,
     number,
     bot: botName,
+    // `providers` feeds the card's pill; `chatId` is only for the board read, which removes it.
+    ...(providers.length ? { providers } : {}),
+    ...(CHAT_ID_RE.test(raw.chat?.id ?? '') ? { chatId: raw.chat.id } : {}),
     title: raw.title, // exact, never trimmed or truncated
     status,
     statusLabel: STATUS[status] ?? 'Unknown status',
@@ -73,6 +77,13 @@ export function normalizeItem(raw, botName) {
     failedAt: links.filter((l) => l && typeof l === 'object' && l.kind === 'dispatch' && l.state === 'failed').map((l) => time(l.settledAt)),
     workers: links.filter((l) => l && typeof l === 'object' && l.kind === 'dispatch').map(worker)
   }
+}
+
+/** Each provider an item's workers ran on, once: running workers first, then the latest. */
+function providersOf(links) {
+  const rank = (l) => (RUNNING.has(l.state) ? 1 : 0)
+  const sorted = links.filter((l) => l && typeof l === 'object' && l.kind === 'dispatch' && str(l.agent, AGENT_RE)).sort((a, b) => rank(b) - rank(a) || (time(b.startedAt) ?? 0) - (time(a.startedAt) ?? 0))
+  return [...new Set(sorted.map((l) => l.agent))]
 }
 
 /** A finished item: done or cancelled, with Orca's own `closedAt` completion time. A missing or

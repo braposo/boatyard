@@ -1,7 +1,8 @@
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { createActivate } from '../worker.mjs'
 import { readAgents } from './live.mjs'
-import { computeStats, mergeFinished, normalizeBotWork, normalizeSupervised } from './ledger.mjs'
+import { readLedger } from './read.mjs'
+import { mergeFinished, normalizeBotWork, normalizeSupervised } from './ledger.mjs'
 
 // Synthetic data only.
 const botWork = (items: any[]) => ({ ok: true, result: { items, workspaces: [], botName: 'Alpha' } })
@@ -50,29 +51,18 @@ test('an open terminal and a settled worker match by agent and workspace only wh
   assert.equal(two.length, 3, 'two open terminals could each be it: nothing is merged on a guess')
 })
 
-test('stats count only what Orca reported: no cost, no tokens, unreported models stay uncounted', () => {
-  const running = [
-    { key: 'a', state: 'blocked', agent: 'codex', model: null, workspace: 'w1', pr: null },
-    { key: 'b', state: 'waiting', agent: 'claude', model: 'sonnet-x', workspace: 'w2', pr: null },
-    { key: 'c', state: 'working', agent: 'claude', model: 'sonnet-x', workspace: 'w2', pr: null }
-  ]
-  const finished = [
-    { key: 'd', terminalOpen: true, settled: false, outcome: 'completed', agent: 'gemini', model: null, workspace: 'w3', pr: null },
-    { key: null, terminalOpen: false, settled: true, outcome: 'completed', agent: 'claude', model: 'sonnet-x', workspace: 'w1', pr: { number: 1, url: PR } },
-    { key: null, terminalOpen: false, settled: true, outcome: 'failed', agent: 'codex', model: 'gpt-x', workspace: 'w4', pr: { number: 1, url: PR } },
-    { key: null, terminalOpen: false, settled: true, outcome: 'stopped', agent: 'codex', model: null, workspace: null, pr: null }
-  ]
-  const st = computeStats({ running, finished })
-  assert.deepEqual(st.attention, { total: 2, blocked: 1, waiting: 1 })
-  assert.deepEqual(st.working, { count: 1, running: 3, terminals: 0 })
-  assert.deepEqual(st.finished, { total: 2, open: 1, settled: 1 })
-  assert.equal(st.failed.count, 2, 'failed and stopped')
-  assert.deepEqual(st.agents, [['claude', 3], ['codex', 3], ['gemini', 1]])
-  assert.deepEqual(st.models, [['sonnet-x', 3], ['gpt-x', 1]])
-  assert.equal(st.modelsUnreported, 3)
-  assert.equal(st.workspaces, 4)
-  assert.equal(st.prs, 1, 'one PR linked twice is one PR')
-  assert.ok(!JSON.stringify(st).match(/token|cost/i))
+test('the supervised list is read to its last page', async () => {
+  const ran: string[] = []
+  const run = async (args: string[]) => {
+    const k = args.join(' ')
+    ran.push(k)
+    if (k === 'bot list --json') return JSON.stringify({ ok: true, result: { bots: [] } })
+    const row = (id: string) => ({ dispatchId: id, taskId: `t_${id}`, state: 'succeeded' })
+    return JSON.stringify({ ok: true, result: args.includes('--cursor') ? { workers: [row('ctx_old')] } : { workers: [row('ctx_new')], nextCursor: 'page2' } })
+  }
+  const r = await readLedger(run)
+  assert.deepEqual(r.records.map((x: any) => x.dispatchId), ['ctx_new', 'ctx_old'])
+  assert.equal(ran.at(-1), 'orchestration worker-list --json --limit 100 --cursor page2')
 })
 
 test('worker: workers.read merges terminals with bot work and supervised workers over fixed argv', async () => {
@@ -97,13 +87,20 @@ test('worker: workers.read merges terminals with bot work and supervised workers
   assert.equal(r.ok, true)
   assert.equal(r.running.length, 1)
   assert.equal(r.finished.length, 2, 'the open done terminal merged with its bot work, plus the failed one')
-  assert.equal(r.stats.finished.total, 1)
-  assert.equal(r.stats.failed.count, 1)
-  assert.equal(r.stats.attention.blocked, 1)
-  assert.equal(r.stats.prs, 1)
+  assert.deepEqual(r.finished.map((w: any) => w.outcome).sort(), ['completed', 'failed'])
+  assert.deepEqual(r.running.map((w: any) => w.state), ['waiting'], 'a blocked terminal waits for you')
+  assert.equal(r.finished.find((w: any) => w.outcome === 'completed').pr.number, 142)
   assert.equal(r.truncated, false, 'a workspace with no terminals is not a truncation')
   assert.ok(!JSON.stringify(r).includes('t1') && !JSON.stringify(r).includes('/x/'), 'no terminal ids or paths')
-  assert.deepEqual(ran.filter((a) => a[0] !== 'bot' || a[1] !== 'list').map((a) => a.join(' ')).sort(), ['bot work list --bot Alpha --json', 'orchestration worker-list --json'])
+  assert.deepEqual(ran.filter((a) => a.join(' ') !== 'bot list --json').map((a) => a.join(' ')).sort(), [
+    'agent list --json',
+    'bot chats --bot Alpha --all --json',
+    'bot work list --bot Alpha --json',
+    'orchestration worker-list --json',
+    'orchestration worker-show --dispatch ctx_f --full --json',
+    'project list --json',
+    'worktree ps --limit 200 --json'
+  ])
   assert.deepEqual(worker.refusals, [])
   await worker.deactivate()
 })

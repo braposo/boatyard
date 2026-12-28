@@ -1,9 +1,9 @@
 import { botsView } from './bots.js'
 import { botPageView } from './botpage.js'
-import { createWorkersView } from './workersview.js'
+import { createStatusView, usageProblems } from './statusview.js'
 import { applicable, clearSelection, createSelection, forArchive, forBoard, matches } from './filter.mjs'
 import { filterBar } from './filterbar.js'
-import { friendlyModel, projectPills } from './names.js'
+import { friendlyModel, projectPills, providerName } from './names.js'
 // Finished items stay in the Done list for this many days after Orca's completion time (`closedAt`);
 // older ones move to the Archive list. The one place to change it.
 export const DONE_DAYS = 3
@@ -13,6 +13,8 @@ const ARCHIVE_PAGE = 50
 const DONE_ROWS = 10
 const DONE_ROWS_NARROW = 5
 const NARROW_PX = 760
+// Orca raises no event when a chat closes or goes quiet, so an open Status page also reads on a timer.
+const STATUS_EVERY_MS = 60000
 
 const LANES = [
   { id: 'planned', label: 'Planned', empty: 'Nothing planned.' },
@@ -111,15 +113,18 @@ function cardHead(item, onOpen) {
   return head
 }
 
-/** Open work: title first, then one meta line (bot, project). Status is the lane's job; the chat and
- *  the workers are on the item's own page. */
+/** Open work: title first, then one meta line (bot, project, provider). Status is the lane's job; the
+ *  chat and the workers are on the item's own page. */
 function card(item, onOpen) {
   const asks = item.kind === 'action'
   const c = el('article', `card${asks ? ' card-action' : ''}`)
   c.setAttribute('aria-label', `Item ${item.number}, ${item.statusLabel}`)
   const badge = asks ? text('badge badge-action', 'Question') : null
   if (badge) badge.title = 'Orca holds a question for you on this item'
-  c.append(cardHead(item, onOpen), metaLine([itemTags(item), badge]))
+  const names = (item.providers ?? []).map(providerName)
+  const provider = names.length ? text('provider-pill', names.join(' + ')) : null
+  if (provider) provider.title = `AI provider: ${names.join(', ')}`
+  c.append(cardHead(item, onOpen), metaLine([itemTags(item), badge, provider]))
   return c
 }
 
@@ -749,7 +754,7 @@ const withTimeout = (p, ms) =>
 export function mount(root, request, { timeoutMs = 30000, openExternal, subscribe, fullView = false, now = Date.now, every = setInterval } = {}) {
   root.classList.add('by')
   let active = 'planned'
-  let view = 'board' // board | archive | bots | workers
+  let view = 'board' // board | status | bots | archive
   let busy = false
   let detail = null // { item, phase: loading | ok | error, data?, message?, note? } while one item is open
   let botPage = null // { bot, tab, filter, cache } while one bot's page is open, under any open item
@@ -776,14 +781,17 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   views.setAttribute('role', 'group')
   views.setAttribute('aria-label', 'View')
   const viewButtons = {}
-  for (const [id, label] of [['board', 'Board'], ['bots', 'Bots'], ['workers', 'Workers'], ['archive', 'Archive']]) {
+  const attention = el('span', 'count count-warn')
+  attention.hidden = true
+  for (const [id, label] of [['board', 'Board'], ['status', 'Status'], ['bots', 'Bots'], ['archive', 'Archive']]) {
     const b = el('button', 'view', label)
     b.type = 'button'
     b.addEventListener('click', () => {
       view = id
       if (state.phase === 'ok') draw()
-      if (id === 'workers') workersView.load()
+      if (id === 'status') statusView.load()
     })
+    if (id === 'status') b.append(attention)
     viewButtons[id] = b
     views.append(b)
   }
@@ -822,15 +830,24 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   const done = el('div', 'done-wrap')
   const archive = el('div', 'archive-wrap')
   const botsBox = el('div', 'bots-wrap')
-  const usage = el('div', 'usage-wrap')
   const back = el('button', 'btn back')
   back.type = 'button'
   back.hidden = true
   const detailBox = el('div', 'detail-wrap')
   detailBox.hidden = true
-  const workersView = createWorkersView({ request, openExternal, timeoutMs, onChange: () => { if (view === 'workers' && !detail && state.phase === 'ok' && workersView.summary()) fresh.textContent = workersView.summary() } })
-  workersView.node.hidden = true
-  root.append(head, fullNote, back, message, usage, filterBox, tabs, board, done, archive, botsBox, workersView.node, detailBox)
+  const statusView = createStatusView({ request, openExternal, timeoutMs, now, onChange: () => showStatus() })
+  statusView.node.hidden = true
+  root.append(head, fullNote, back, message, filterBox, tabs, board, done, archive, botsBox, statusView.node, detailBox)
+
+  /** The tab's problem count, and the header line while the Status page is open. */
+  function showStatus() {
+    const n = statusView.attention()
+    attention.hidden = !n
+    attention.textContent = n ? String(n) : ''
+    if (n === null) viewButtons.status.removeAttribute?.('aria-label')
+    else viewButtons.status.setAttribute('aria-label', n ? `Status, ${n} need attention` : 'Status')
+    if (view === 'status' && !detail && state.phase === 'ok' && statusView.headline()) fresh.textContent = statusView.headline()
+  }
 
   function showMessage(text, tone, retry) {
     message.replaceChildren(el('p', tone, text))
@@ -895,11 +912,11 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   if (typeof document.addEventListener === 'function') document.addEventListener('keydown', (e) => e.key === 'Escape' && goBack())
 
   function drawDetail() {
-    tabs.hidden = board.hidden = done.hidden = archive.hidden = botsBox.hidden = usage.hidden = filterBox.hidden = views.hidden = workersView.node.hidden = true
+    tabs.hidden = board.hidden = done.hidden = archive.hidden = botsBox.hidden = filterBox.hidden = views.hidden = statusView.node.hidden = true
     notice.hidden = true
     message.hidden = true
     back.hidden = false
-    back.textContent = detail.prev ? `← Back to #${detail.prev.item.number}` : `← Back to ${botPage ? botPage.bot : view === 'archive' ? 'Archive' : view === 'bots' ? 'Bots' : view === 'workers' ? 'Workers' : 'Board'}`
+    back.textContent = detail.prev ? `← Back to #${detail.prev.item.number}` : `← Back to ${botPage ? botPage.bot : view === 'archive' ? 'Archive' : view === 'bots' ? 'Bots' : view === 'status' ? 'Status' : 'Board'}`
     detailBox.hidden = false
     const { item, phase } = detail
     if (phase === 'loading') return void detailBox.replaceChildren(el('p', 'info', `Reading item #${item.number}…`))
@@ -940,9 +957,8 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     done.replaceChildren()
     archive.replaceChildren()
     botsBox.replaceChildren()
-    usage.replaceChildren()
     filterBox.replaceChildren()
-    tabs.hidden = board.hidden = done.hidden = archive.hidden = botsBox.hidden = usage.hidden = filterBox.hidden = workersView.node.hidden = true
+    tabs.hidden = board.hidden = done.hidden = archive.hidden = botsBox.hidden = filterBox.hidden = statusView.node.hidden = true
     views.hidden = state.phase !== 'ok'
     for (const id of Object.keys(viewButtons)) viewButtons[id].setAttribute('aria-pressed', String(view === id))
     notice.hidden = true
@@ -964,9 +980,19 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     const recent = slice.finished.filter((i) => i.closedAt >= cutoff)
     const older = slice.finished.filter((i) => i.closedAt < cutoff)
     fresh.textContent = headline(data, view)
-    if (view === 'workers') {
-      workersView.node.hidden = false
-      if (workersView.summary()) fresh.textContent = workersView.summary()
+    const section = data.usage.length ? usageSection(data.usage, data.usageTrend, usageOpen, now) : null
+    usageTick = section?.tick ?? null
+    statusView.setUsage({ node: view === 'status' ? section?.node ?? null : null, providers: data.usage.map((u) => u.provider), problems: usageProblems(data.usage, data.usageTrend, now(), until) })
+    // Drawn even while hidden, so the usage panel is only ever on the page you are looking at.
+    statusView.draw()
+    showStatus()
+    if (view === 'status') {
+      statusView.node.hidden = false
+      if (!data.usageKnown) {
+        notice.textContent = 'Usage could not be read.'
+        notice.hidden = false
+      }
+      showStatus()
       return
     }
     const warnings = []
@@ -974,7 +1000,6 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     if (data.finishedTruncated) warnings.push(`Showing the newest ${data.finished.length} finished items; older ones exist.`)
     if (data.skippedBots > 0) warnings.push(`${data.skippedBots} bot(s) were not read.`)
     if (!data.finishedKnown) warnings.push('Finished items could not be read, so Done and Archive are empty.')
-    if (!data.usageKnown) warnings.push('Usage could not be read.')
     if (data.projectsKnown === false) warnings.push('Projects could not be read, so the board cannot be filtered by project.')
     if (data.hidden > 0) warnings.push(`${data.hidden} open item(s) with an unrecognised status are not shown.`)
     if (data.finishedHidden > 0) warnings.push(`${data.finishedHidden} finished item(s) without a completion time are not shown.`)
@@ -990,13 +1015,6 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       botsBox.replaceChildren(botPageView({ page: botPage, data, request, onOpen: openItem }))
       botsBox.hidden = false
       return
-    }
-    if (data.usage.length && view !== 'bots') {
-      usage.dataset.view = view
-      const section = usageSection(data.usage, data.usageTrend, usageOpen, now)
-      usageTick = section.tick
-      usage.replaceChildren(section.node)
-      usage.hidden = false
     }
     if (view === 'bots') {
       botsBox.replaceChildren(botsView({ data, now: data.fetchedAt, request, openExternal, onBot: openBot, draft }))
@@ -1143,7 +1161,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     // A bot page's Work tab follows the board like the lanes do; its other tabs stay as they are.
     if (silent && (state.phase !== 'ok' || detail || (view === 'bots' && botPage?.tab !== 'work') || typing(root))) {
       // Keep the new data for the next draw, but leave the screen alone.
-      if (state.phase === 'ok') fresh.textContent = headline(state.data, view)
+      if (state.phase === 'ok') fresh.textContent = (view === 'status' && statusView.headline()) || headline(state.data, view)
       return
     }
     try {
@@ -1159,17 +1177,24 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
 
   refresh.addEventListener('click', () => {
     load()
-    if (view === 'workers') workersView.load()
+    statusView.load()
   })
   // Orca's events reach the worker, which re-reads (at most every 5 seconds) and tells us.
   if (typeof subscribe === 'function') {
     subscribe('board.changed', () => {
       load({ silent: true })
-      if (view === 'workers' && !detail) workersView.load()
+      if (!detail) statusView.load()
     })
   }
   // Relative reset times move on while the board is open, without a redraw that would take focus.
   every(() => usageTick?.(), 15000)?.unref?.()
   if (typeof document.addEventListener === 'function') document.addEventListener('visibilitychange', () => usageTick?.())
+  every(() => {
+    if (view === 'status' && !detail && !(typeof document !== 'undefined' && document.hidden)) {
+      statusView.load()
+      load({ silent: true })
+    }
+  }, STATUS_EVERY_MS)?.unref?.()
   load()
+  statusView.load() // for the count on the Status tab
 }
