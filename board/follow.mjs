@@ -36,7 +36,7 @@ const keep = (note) => ({ change: false, note })
  * last change of provider), models (readModels), usage (readUsage), eff (effective), now }
  * -> { change: false, note } | { change: true, agent, model, effort, why }
  */
-export function decide({ type, agent, model = null, switchedAt = null, models, usage, eff, now }) {
+export function decide({ type, agent, model = null, switchedAt = null, held = false, models, usage, eff, now }) {
   if (!FOLLOW_TYPES.includes(type)) return keep('its type of work is not recognised')
   if (!agent) return keep('Orca does not report its agent')
   if (!Object.keys(models).length) return keep('Orca listed no models')
@@ -65,12 +65,16 @@ export function decide({ type, agent, model = null, switchedAt = null, models, u
   if (best.agent !== agent) {
     if (signedOut) return change(`${agent} is signed out`)
     if (atLimit) return change(`${agent} is ${mine.note}`)
+    if (theirs.tight) return keep(`${best.agent} is nearly full too: ${theirs.note}`)
+    if (mine.tight) return change(`${agent} is nearly full: ${mine.note}`)
+    if (held) return keep(`it stays on ${agent}, which was chosen by hand, until that is nearly full`)
     const gap = theirs.weekLeft != null && mine.weekLeft != null ? theirs.weekLeft - mine.weekLeft : null
     if (gap === null || gap < SWITCH_GAP) return keep(`${best.agent} does not have ${SWITCH_GAP} points more of its week left than ${agent}`)
     return change(`${best.agent} has ${Math.floor(gap)} points more of its week left than ${agent}`)
   }
 
   // The same provider. A newer or different model alone is never a reason.
+  if (held) return keep(`it stays on ${agent}, which was chosen by hand, until that is nearly full`)
   if (!model) return change(`it is the model to use for ${TYPE_NAMES[type]} right now, from your Defaults list`)
   if (best.model === model) return keep('its model is still the one for this work')
   if (!models[agent].some((m) => m.id === model)) return change(`Orca no longer lists ${model}`)

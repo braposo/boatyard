@@ -14,6 +14,8 @@ const RESERVED = ['carbon', 'orchestrator']
 const ROUTINE = ['gemini-pro-orchestrator-neon']
 const reserved = (model, family) => RESERVED.includes(family) && !ROUTINE.includes(model)
 const STALE_MS = 30 * 60 * 1000
+/** A short (5-hour) window this used is nearly full: parallel work can finish it within minutes. */
+const SHORT_PERCENT = 70
 const AGENT_RE = /^[a-z][a-z0-9-]{0,39}$/
 const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,100}$/
 const ROUTE_RE = /^([a-z][a-z0-9-]{0,39}):([A-Za-z0-9._/-]{1,100}|\*)(?:@([a-z]{1,12}))?$/
@@ -61,7 +63,7 @@ export function effective(defaults, settings) {
   })
   const number = (key) => (Number.isFinite(s[key]) && s[key] >= 0 ? s[key] : defaults[key])
   const list = (key, fallback) => (Array.isArray(s[key]) ? s[key].filter((x) => typeof x === 'string') : fallback)
-  return { rules, routes, packs, setups, projects: projectNames(s), waitMinutes: number('waitMinutes'), aheadPoints: number('aheadPoints'), limitPercent: number('limitPercent'), avoid: list('avoid', defaults.avoid), privateBots: list('privateBots', []), ownRules: list('ownRules', []) }
+  return { rules, routes, packs, setups, projects: projectNames(s), waitMinutes: number('waitMinutes'), shortPercent: number('shortPercent') ?? SHORT_PERCENT, aheadPoints: number('aheadPoints'), limitPercent: number('limitPercent'), avoid: list('avoid', defaults.avoid), privateBots: list('privateBots', []), ownRules: list('ownRules', []) }
 }
 
 /** The house rules as the text every bot reads. */
@@ -191,15 +193,19 @@ export function standing(candidate, usage, eff, now) {
     const until = full.every((w) => w.resetsAt !== null) ? Math.max(...full.map((w) => w.resetsAt)) : null
     return { known: true, saved: false, waitMs: until === null ? Infinity : until - now, until, note: until === null ? 'at its limit, reset time unknown' : `at its limit for ${inHours(until - now)}` }
   }
+  // The short window fills fast and stops running work, so it counts long before it reads full.
+  const short = windows.filter((w) => w.kind === 'session').sort((a, b) => b.used - a.used)[0]
+  const tight = Boolean(short) && short.used >= (eff.shortPercent ?? SHORT_PERCENT)
+  const shortNote = tight ? `${short.minutes === 300 ? '5-hour' : 'short'} limit ${Math.round(short.used)}% used` : ''
   // How far a window's use is ahead of the share of it already gone.
   const lead = (w) => (w.resetsAt !== null && w.minutes ? w.used - 100 * (1 - (w.resetsAt - now) / (w.minutes * 60_000)) : -Infinity)
   // Fable has a weekly window of its own beside Claude's, and either one can be the tighter.
   const longs = windows.filter((w) => w.kind !== 'session')
   const long = longs.find((w) => w.group === 'fable' && lead(w) > lead(longs[0])) ?? longs[0]
-  if (!long) return { known: true, saved: false, waitMs: 0, note: `session ${Math.round(windows[0].used)}% used` }
+  if (!long) return { known: true, saved: false, tight, waitMs: 0, note: shortNote || `session ${Math.round(windows[0].used)}% used` }
   // Saved for later: used more than `aheadPoints` ahead of the share of the window already gone.
   const saved = lead(long) > eff.aheadPoints
-  return { known: true, saved, waitMs: 0, weekLeft: long.kind === 'weekly' ? 100 - long.used : null, note: `${long.group === 'fable' ? 'Fable ' : ''}${long.kind} ${Math.round(long.used)}% used${long.resetsAt === null ? '' : `, resets in ${inHours(long.resetsAt - now)}`}` }
+  return { known: true, saved, tight, waitMs: 0, weekLeft: long.kind === 'weekly' ? 100 - long.used : null, note: `${shortNote ? `${shortNote}, ` : ''}${long.group === 'fable' ? 'Fable ' : ''}${long.kind} ${Math.round(long.used)}% used${long.resetsAt === null ? '' : `, resets in ${inHours(long.resetsAt - now)}`}` }
 }
 
 /** When every usable choice is ahead of the clock, this much more of a week left beats the order. */
@@ -265,8 +271,8 @@ export function pick({ type, models, usage, eff, now, author = null, current = n
     if (same.length) pool = same
     else if (switched) pool = []
   }
-  // Ready first, then saved for later, then a short wait; the route order decides within each.
-  const tier = (c) => (c.s.waitMs > limitMs ? 3 : c.s.waitMs > 0 ? 2 : c.s.saved ? 1 : 0)
+  // Ready first, then saved for later, then a nearly full short window, then a short wait; the route order decides within each.
+  const tier = (c) => (c.s.waitMs > limitMs ? 4 : c.s.waitMs > 0 ? 3 : c.s.tight ? 2 : c.s.saved ? 1 : 0)
   const ordered = [...pool].sort((a, b) => tier(a) - tier(b) || a.order - b.order)
   let best = ordered[0]
   // Nothing is ready and everything is ahead: the order alone would ignore how much each has left.
@@ -286,6 +292,7 @@ export function pick({ type, models, usage, eff, now, author = null, current = n
     const c = rated.filter((x) => x.agent === agent).sort((a, b) => tier(a) - tier(b))[0]
     if (best && agent === best.agent) continue
     if (c.s.waitMs > limitMs) skipped.push(`${agent}: ${c.s.note}`)
+    else if (c.s.tight) skipped.push(`${agent}: ${c.s.note}, nearly full`)
     else if (c.s.saved) skipped.push(`${agent}: ${c.s.note}, saved for later`)
   }
   const held = routed.find((c) => usable(c.agent) && !avoided(c, eff.avoid) && unbacked(c, usage, now))
@@ -302,7 +309,7 @@ export function pick({ type, models, usage, eff, now, author = null, current = n
   }
   const notes = [
     best.outside ? 'not in your model order, so its own default, untested' : `first fit for ${TYPE_NAMES[type]}`,
-    `${best.agent} ${best.s.note}${roomier ? ', ahead of the clock like the rest but with more of its week left' : best.s.saved ? ', ahead of the clock but nothing better is usable' : ''}`,
+    `${best.agent} ${best.s.note}${roomier ? ', ahead of the clock like the rest but with more of its week left' : best.s.tight ? ', nearly full but nothing better is usable' : best.s.saved ? ', ahead of the clock but nothing better is usable' : ''}`,
     best.untested ? 'untested provider' : '',
     label,
     best.s.waitMs > 0 ? `wait ${inHours(best.s.waitMs)} first` : '',

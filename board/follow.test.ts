@@ -70,3 +70,17 @@ test('no usage data or a failed listing changes nothing', () => {
   assert.match(ask({ usage: usage(100, 100) }).note, /no model is available/)
   assert.equal(ask({ agent: null }).change, false)
 })
+
+// The 28 December stall: the week looked fine while the 5-hour limit was about to run out.
+const short = (claude: number, codex: number) =>
+  readUsage({ rateLimits: { claude: provider('claude', 30, { session: { usedPercent: claude, resetsAt: NOW + 2 * H, windowMinutes: 300 } }), codex: provider('codex', 26, { session: { usedPercent: codex, resetsAt: NOW + 2 * H, windowMinutes: 300 } }) } })
+
+test('a nearly full 5-hour limit moves the bot, and is never moved onto', () => {
+  const on = { agent: 'codex', model: 'gpt-6.2-sol' }
+  const away = ask({ ...on, usage: short(10, 73) })
+  assert.deepEqual([away.change, away.agent], [true, 'claude'])
+  assert.equal(away.why, 'codex is nearly full: 5-hour limit 73% used, weekly 26% used, resets in 4 d')
+  assert.equal(ask({ ...on, usage: short(10, 69) }).change, false)
+  assert.match(ask({ usage: short(5, 73) }).note ?? '', /still the one/)
+  assert.equal(ask({ ...on, usage: short(75, 80) }).change, false, 'nowhere better to go')
+})

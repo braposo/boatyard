@@ -343,19 +343,17 @@ function followInto(host, a, ctx) {
     box.append(el('p', 'bp-box-title', 'Off'), note('When on, Boatyard changes this bot’s model, and sometimes its provider, without asking.'))
     box.append(type.node, button('Turn on', 'btn', () => confirm({ kind: 'follow.on', type: type.input.value })))
   } else {
-    if (a.stopped) {
-      box.append(el('p', 'bp-box-title', 'Stopped'), note(`Its provider was changed to ${a.stopped.agent} outside Boatyard on ${when(a.stopped.at)}, so Boatyard leaves it alone.`))
-    } else {
-      box.append(el('p', 'bp-box-title', a.since ? `On: ${friendlyModel(a.agent, a.model)} since ${when(a.since)}, because ${a.reason}.` : 'On. Nothing has changed yet.'))
-      if (a.note) box.append(note(`Last check${a.checkedAt ? `, ${when(a.checkedAt)}` : ''}: ${a.note}.`))
-    }
+    const line = a.since && !a.held ? `On: ${friendlyModel(a.agent, a.model)} since ${when(a.since)}, because ${a.reason}.` : 'On. Nothing has changed yet.'
+    box.append(el('p', 'bp-box-title', a.held ? `On: staying on ${a.held.agent}` : line))
+    if (a.held) box.append(note(`Its provider was changed outside Boatyard on ${when(a.held.at)}. Boatyard keeps that until ${a.held.agent} is nearly full or signed out.`))
+    if (a.note) box.append(note(`Last check${a.checkedAt ? `, ${when(a.checkedAt)}` : ''}: ${a.note}.`))
     if (a.changes.length) {
       const list = el('ul', 'bp-changes')
       for (const c of a.changes) list.append(el('li', 'field-hint', `${when(c.at)}: ${c.agent}, ${friendlyModel(c.agent, c.model)}, because ${c.why}.`))
       box.append(el('p', 'field-label', 'Recent changes'), list)
     }
     box.append(note('A later change overwrites a model you set for the same provider in Orca’s settings.'))
-    box.append(type.node, button(a.stopped ? 'Turn on again' : 'Change type of work', 'btn', () => confirm({ kind: 'follow.on', type: type.input.value })))
+    box.append(type.node, button('Change type of work', 'btn', () => confirm({ kind: 'follow.on', type: type.input.value })))
     const restore = select('When turned off', [['', 'Keep the current model'], ['default', `Put back ${a.before}, default model`], ...a.beforeModels.map((m) => [m.id, `Put back ${a.before}, ${friendlyModel(a.before, m.id)}`])], '')
     const efforts = () => {
       const picked = a.beforeModels.find((m) => m.id === restore.input.value)

@@ -25,16 +25,29 @@ When you click **Open in Orca**, the worker also runs your system's link opener 
 
 ## Changes without a click: switch model by usage
 
-Every other change waits for your **Confirm**. There is one exception, which is off for every bot until you turn it on for that bot, on its page under **Setup**. With **Switch model by usage** on, Boatyard runs `orca bot set` on its own to change that bot's default agent (the provider), model and effort.
+Every other change waits for your **Confirm**. There is one exception, which is off for every bot until you turn it on for that bot, on its page under **Setup**. With **Switch model by usage** on, Boatyard runs `orca bot set` on its own to change that bot's default agent (the provider), model and effort. It also [moves work that stopped at a usage limit](#work-stopped-at-a-usage-limit).
 
-It looks when Boatyard starts and then on the Orca events it already receives, at most every half hour. Each look runs `orca bot list`, `orca agent models` and `orca account list`, and reads the `bot.json` of your bot folders only when you have private bots. With it off for every bot, it runs nothing.
+It looks when Boatyard starts, every five minutes, and on the Orca events it already receives. Each look runs `orca bot list`, `orca agent models` and `orca account list`, and reads the `bot.json` of your bot folders only when you have private bots. With it off for every bot, it runs nothing.
 
-- It changes provider only when the current one is at its limit or signed out, or another has at least 20 points more of its week left.
+- It changes provider only when the current one is at its limit, its 5-hour limit is 70% used or more (`shortPercent` in `settings.json`) or it is signed out, or another has at least 20 points more of its week left.
+- It never moves a bot onto a provider whose 5-hour limit is that full.
 - It never changes a model only because a newer one appeared.
 - With no current usage data, no available model or an unreadable `settings.json` or `follow.json`, it changes nothing.
 - A private bot is never offered the switch or changed. Marking a bot private turns it off.
-- Changing a bot's model on its page turns it off. If the bot's agent was changed somewhere else, Boatyard stops and tells you.
+- Changing a bot's model on its page turns it off. If the bot's agent was changed somewhere else, Boatyard keeps that choice until that provider is nearly full or signed out, and tells you.
 - It overwrites a model you set for the same provider in Orca's own settings, which it cannot see.
+
+### Work stopped at a usage limit
+
+For bots with the switch on, and no others, each look also reads `orca orchestration inbox` for Orca's own notice that a worker hit its limit. While some provider is used up it also reads `orca agent list`, the bot's `orca bot chats` and the last entry of a stopped chat. Only the kind and author of that entry are used, never its words, and none of it is stored.
+
+- **Worker:** after five minutes, so the bot can deal with it first, Boatyard runs `orca orchestration worker-stop`, checks that the process exited, then starts a one-time run of the same bot on another provider to carry the task on. Not when Orca continues it within 45 minutes, and not when its title names a merge, deploy, release or similar: then it tells you.
+- **Task chat:** Orca cannot change a chat's provider. Boatyard closes it, checks that it is closed, and starts a new chat of the bot. If Orca will not close it (open items, workers or unread mail), the same chat is woken when the limit resets.
+- **Home Chat:** it moves with the bot's default, and is then told to carry on.
+- A replacement starts only after the old one is confirmed stopped or closed. An unconfirmed step is never retried, and work is moved once.
+- With no provider with room, it says when the first one resets.
+
+The one-time runs are Orca automations named **Boatyard recovery**. Reading and deciding costs no model tokens; the runs themselves use them like any chat. It never uses paid overage or a usage reset.
 
 Orca applies a new default to open chats on their next turn. In a trial with Orca 1.4.323, a new model from the same provider reached every open chat of the bot, the Home Chat, an older work chat and a chat with a hand-picked model included. A change of provider moved only the Home Chat and chats started afterwards; the other open chats kept their provider and model.
 
@@ -51,7 +64,7 @@ If you make an Orca automation named exactly `Boatyard update check` and leave i
 - **Read and written only by the message digest script, when you or the Janitor run it:** the same databases, and the text of the messages you typed in active item chats, written to one temporary file.
 - **Read and written only by the cleanup scripts, when the Janitor or you run them:** Orca's lists and the same databases, your repositories through read-only `git` and `gh` commands, and your replies on cleanup cards. The keep list and cards are saved in `<home>/.orca/boatyard/janitor/`, with the title of each listed chat; cards go after 60 days. The apply script changes only the rows you said yes to.
 - **Written automatically on start:** helper scripts (the Janitor's collector and digest among them), house rules, the handoff check commands, setup charts, and bundled skills under `<home>/.orca/boatyard/live/` (a skill file an earlier version published there and this one no longer ships is removed, if its content is still what Boatyard wrote), plus `<home>/.orca/boatyard/projects/index.md` once if missing (never overwritten).
-- **Written for Switch model by usage:** `<home>/.orca/boatyard/follow.json`: for each bot you turned it on for, its id and name, type of work, agent before, the agent, model and effort last set, the times, the last five changes and the reason for each (usage percentages and reset times, no account data). Written when you turn it on or off and after each look.
+- **Written for Switch model by usage:** `<home>/.orca/boatyard/follow.json`: for each bot you turned it on for, its id and name, type of work, agent before, the agent, model and effort last set, the times, the last five changes and the reason for each (usage percentages and reset times, no account data). Written when you turn it on or off and after each look. `<home>/.orca/boatyard/recovery.json`: for each worker or chat that stopped at a limit, its id, the bot's name, what was done and when; entries go after seven days.
 - **Written on first Full view click:** `<home>/.orca/boatyard/Boatyard/Board.boatyard.json` (never overwritten).
 - **Written only after you click Confirm under Bots, Outside:** a bot's own `.claude/settings.local.json`, `.codex/config.toml` or `.agents/skills.json` and `plugins.json`; or, where there is no per-bot switch and after it says so, one of your own rule files or Codex skill folders renamed or moved aside. **Undo** reverses it.
 - **Written only after you click Confirm:** changes and your own rules in `<home>/.orca/boatyard/settings.json`, user templates, copying or moving skills inside a bot's `skills/` or `skills-disabled/` folder, and updating a bot's default agent, model, or effort via `orca bot set`. Confirmation tokens work once and expire after 5 minutes. (A newly created bot whose own `SOUL.md` includes Boatyard's `add-skills` line can also run `live/add-skills` once into its own `skills/` folder.)

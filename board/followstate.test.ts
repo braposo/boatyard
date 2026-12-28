@@ -91,14 +91,14 @@ test('a saved effort is left alone unless Boatyard set it', async () => {
   c.done()
 })
 
-test('a check looks at most every half hour', async () => {
+test('a check looks at most every four minutes', async () => {
   const c = computer()
   await c.turnOn('Alpha')
   await c.follower.tick()
   const before = c.world.calls.length
-  await c.later(29 * 60_000)
+  await c.later(4 * 60_000 - 1)
   assert.equal(c.world.calls.length, before)
-  await c.later(60_000)
+  await c.later(1)
   assert.ok(c.world.calls.length > before)
   c.done()
 })
@@ -140,31 +140,45 @@ test('a change Orca saved but never confirmed is taken as Boatyard’s own', asy
   await c.turnOn('Alpha')
   c.world.bots[0].agent = 'codex'
   await c.later()
-  assert.equal(c.state().b1.stopped, undefined)
+  assert.equal(c.state().b1.held, undefined)
   assert.equal(c.state().b1.agent, 'codex')
   c.done()
 })
 
-test('an agent changed outside Boatyard stops it, and it says so', async () => {
+test('a provider chosen outside Boatyard is kept until it is nearly full, then left', async () => {
   const c = computer()
   c.world.used = { claude: 10, codex: 10 }
   await c.turnOn('Alpha')
   c.world.bots[0].agent = 'codex'
-  c.world.used = { claude: 10, codex: 100 }
+  c.world.used = { claude: 10, codex: 80 }
   const count = c.sets().length
   await c.later()
   await c.later()
-  assert.equal(c.sets().length, count)
-  assert.equal(c.state().b1.stopped.agent, 'codex')
+  assert.equal(c.sets().length, count, 'far more week left elsewhere does not undo a choice made by hand')
+  assert.equal(c.state().b1.held.agent, 'codex')
+  assert.match(c.state().b1.note, /chosen by hand/)
   assert.equal(c.world.notes.length, 1)
 
-  // Confirming again starts over, also when no check has seen the change yet.
+  c.world.used = { claude: 10, codex: 100 }
+  await c.later()
+  assert.equal(c.world.bots[0].agent, 'claude')
+  assert.equal(c.state().b1.held, undefined)
+  c.done()
+})
+
+test('a bot that 0.21.4 stopped following is followed again', async () => {
+  const c = computer()
   c.world.used = { claude: 10, codex: 10 }
   await c.turnOn('Alpha')
-  c.world.bots[0].agent = 'claude'
-  await c.turnOn('Alpha')
+  const file = join(c.root, 'follow.json')
+  const saved = json(file)
+  saved.bots.b1.stopped = { at: START, agent: 'codex' }
+  writeFileSync(file, JSON.stringify(saved))
+  c.world.bots[0].agent = 'codex'
+  c.world.used = { claude: 10, codex: 100 }
+  await c.later()
   assert.equal(c.state().b1.stopped, undefined)
-  assert.equal(c.state().b1.before, 'claude')
+  assert.equal(c.world.bots[0].agent, 'claude')
   c.done()
 })
 

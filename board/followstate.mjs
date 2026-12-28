@@ -8,7 +8,7 @@ import { decide, privateIds, roleType } from './follow.mjs'
 import { normalizeBots } from './normalize.mjs'
 import { writeWhole } from './write.mjs'
 
-const CHECK_GAP_MS = 30 * 60 * 1000
+const CHECK_GAP_MS = 4 * 60 * 1000
 const CHANGES_KEPT = 5
 const AGENT_RE = /^[a-z0-9][a-z0-9._-]{0,39}$/
 
@@ -91,7 +91,7 @@ export function createFollower({ own, home, run, now = () => Date.now(), notify 
     const [models, accounts] = await Promise.all([result(['agent', 'models', '--json']), result(['account', 'list', '--json']).catch(() => null)])
     return { models: readModels(models), usage: accounts ? readUsage(accounts) : {} }
   }
-  const decideFor = (entry, bot, lists, eff) => decide({ type: entry.type, agent: bot.agent, model: entry.model ?? null, switchedAt: entry.switchedAt ?? null, ...lists, eff, now: now() })
+  const decideFor = (entry, bot, lists, eff) => decide({ type: entry.type, agent: bot.agent, model: entry.model ?? null, switchedAt: entry.switchedAt ?? null, held: Boolean(entry.held), ...lists, eff, now: now() })
 
   /** Forget every bot that is private now, or can no longer be offered the switch. */
   function forget(state, hidden, listed) {
@@ -106,7 +106,7 @@ export function createFollower({ own, home, run, now = () => Date.now(), notify 
     return dropped
   }
 
-  /** One bot: stop if a person changed it, else change its default if the decision says so. */
+  /** One bot: keep a person's own change of provider, and change its default if the decision says so. */
   async function follow(id, lists) {
     // Read again for each bot, just before writing: the one before it may have taken a while.
     const listed = await listBots()
@@ -116,17 +116,22 @@ export function createFollower({ own, home, run, now = () => Date.now(), notify 
     if (forget(state, hidden, listed)) await save(state)
     const entry = state.bots[id]
     const bot = listed.find((b) => b.id === id)
-    if (!entry || entry.stopped || !bot || bot.name.startsWith('-') || !bot.agent) return null
+    if (!entry || !bot || bot.name.startsWith('-') || !bot.agent) return null
     // A change Boatyard began and never heard back about.
     if (entry.pending && bot.agent === entry.pending.agent && entry.pending.agent !== entry.agent) applied(entry, entry.pending)
     delete entry.pending
     entry.name = bot.name
     entry.checkedAt = now()
+    // Up to 0.21.4 an outside change stopped following for good, and the bot then ran into its limit.
+    if (entry.stopped) {
+      entry.held = { at: entry.stopped.at, agent: entry.stopped.agent }
+      Object.assign(entry, { agent: entry.stopped.agent, model: null, effort: null })
+      delete entry.stopped
+    }
     if (bot.agent !== entry.agent) {
-      entry.stopped = { at: now(), agent: bot.agent }
-      await save(state)
-      notify({ title: 'Switch model by usage stopped', body: `${bot.name} was changed to ${bot.agent} outside Boatyard, so it is left alone.` })
-      return 'Stopped: its provider was changed outside Boatyard.'
+      entry.held = { at: now(), agent: bot.agent }
+      Object.assign(entry, { agent: bot.agent, model: null, effort: null })
+      notify({ title: `${bot.name} stays on ${bot.agent}`, body: 'It was changed outside Boatyard. Switch model by usage keeps that until the provider is nearly full.' })
     }
     const d = decideFor(entry, bot, lists, eff)
     if (!d.change) {
@@ -161,12 +166,13 @@ export function createFollower({ own, home, run, now = () => Date.now(), notify 
     if (change.agent !== entry.agent) entry.switchedAt = change.at
     Object.assign(entry, { agent: change.agent, model: change.model, effort: change.effort, since: change.at, reason: change.why })
     delete entry.note
+    delete entry.held
     entry.changes = [change, ...entry.changes].slice(0, CHANGES_KEPT)
   }
 
   async function checkAll() {
     const state = await load()
-    const ids = Object.entries(state?.bots ?? {}).filter(([, e]) => !e.stopped).map(([id]) => id)
+    const ids = Object.entries(state?.bots ?? {}).map(([id]) => id)
     // Nobody follows: no command is run.
     if (!ids.length || own.settingsBroken()) return
     const lists = await pickerLists()
@@ -217,7 +223,7 @@ export function createFollower({ own, home, run, now = () => Date.now(), notify 
       if (!state) throw refuse(UNREADABLE.state)
       const old = state.bots[bot.id]
       // Changed elsewhere, even if no check has seen it yet: this confirm starts over from what it is now.
-      const fresh = !old || old.stopped || (old.agent !== bot.agent && old.pending?.agent !== bot.agent)
+      const fresh = !old || old.stopped || old.held || (old.agent !== bot.agent && old.pending?.agent !== bot.agent)
       const start = () => (fresh ? { name: bot.name, type, before: bot.agent, agent: bot.agent, model: null, changes: [] } : { ...old, type, model: old.type === type ? old.model : null })
       const d = decideFor(start(), bot, await pickerLists(), eff)
       return {
@@ -248,6 +254,19 @@ export function createFollower({ own, home, run, now = () => Date.now(), notify 
           if (ids.length) await save(state)
         } else if (!then) throw refuse(UNREADABLE.state)
         return then?.()
+      }),
+
+    /** The bots that follow now and may be acted for, with the rules to do it by. Null when none may. */
+    followed: () =>
+      inTurn(async () => {
+        const state = await load()
+        if (!state || !Object.keys(state.bots).length || own.settingsBroken()) return null
+        const listed = await listBots()
+        const { eff, hidden } = await rules(listed)
+        const bots = listed
+          .filter((b) => state.bots[b.id] && !hidden.has(b.id) && roleType(b.name) !== null && !b.name.startsWith('-'))
+          .map((b) => ({ id: b.id, name: b.name, agent: b.agent, type: state.bots[b.id].type }))
+        return { eff, bots, lists: await pickerLists() }
       }),
 
     /** Whether this bot follows now, for the summary of a change made by hand. */

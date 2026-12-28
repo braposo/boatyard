@@ -229,3 +229,16 @@ test('the week-left rule leaves reviews in their order', () => {
   assert.equal((ask('review', { models, usage }) as any).agent, 'codex')
   assert.equal((ask('complex', { models, usage }) as any).agent, 'claude')
 })
+
+test('a nearly full 5-hour limit sends new work elsewhere, even to a week that is saved for later', () => {
+  const models = readModels([CLAUDE, CODEX])
+  const usage = (codex5h: number) => usageOf({ claude: limits('claude', { session: session(6, 4 * H), weekly: weekly(90, 2 * DAY) }), codex: limits('codex', { session: session(codex5h, 2 * H), weekly: weekly(22, 6 * DAY) }) })
+  assert.equal((ask('complex', { models, usage: usage(55) }) as any).agent, 'codex')
+  const r: any = ask('complex', { models, usage: usage(73) })
+  assert.equal(r.agent, 'claude')
+  assert.match(r.reason, /codex: 5-hour limit 73% used, .*nearly full/)
+  // Work already running stays where it is, and a full list of nearly full providers still answers.
+  assert.equal((ask('complex', { models, usage: usage(73), current: 'codex' }) as any).agent, 'codex')
+  assert.equal((ask('complex', { models: readModels([CODEX]), usage: usage(73) }) as any).agent, 'codex')
+  assert.equal((ask('complex', { models, usage: usage(73), eff: { ...eff, shortPercent: 80 } }) as any).agent, 'codex')
+})

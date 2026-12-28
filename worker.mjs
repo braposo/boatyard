@@ -2,10 +2,12 @@
 // an item or a bot's chat, keep a supervised worker open, and (each only after an explicit confirm) stop a worker, close a
 // finished terminal, copy or move a skill inside a bot's skills folders, save a template, or change a bot's
 // default agent, model or effort, or switch off something from your own setup (and undo it). For a bot you turned
-// "Switch model by usage" on for, and no other, it also changes that default by itself. The only things stored are
+// "Switch model by usage" on for, and no other, it also changes that default by itself, and moves that bot's work
+// when it stops at a usage limit (stops or closes it, then creates a one-time bot run). The only things stored are
 // the bot you chose to handle create requests, usage history, the last version whose update check ran, and what the
-// outside check remembers (kept, already alerted, changes made) and which bots have Switch model by usage on.
-// Nothing is logged or polled. Reads come from an open panel or editor, or from Orca's own events
+// outside check remembers (kept, already alerted, changes made) which bots have Switch model by usage on, and what was done
+// about stopped work. Nothing is logged. Reads come from an open panel or editor, a five-minute timer for usage
+// limits, or Orca's own events
 // (agent status, workspace created or removed), at most once every 5 seconds, to keep the status bar
 // count and the "needs you" alerts current. Alerts and the Workers preview stay on this computer.
 // After an update it also runs your "Boatyard update check" automation, if you made one.
@@ -28,6 +30,7 @@ import { updateCheck } from './board/updatecheck.mjs'
 import { TYPE_NAMES, pick, readModels, readUsage } from './bundled/pick.mjs'
 import { FOLLOW_TYPES, SWITCH_GAP } from './board/follow.mjs'
 import { createFollower } from './board/followstate.mjs'
+import { createRecovery } from './board/recoverstate.mjs'
 import { BUILTIN_TEMPLATES } from './board/templates.mjs'
 import { HISTORY_KEY, addSnapshot, analyzeUsage, sanitize, toStored } from './board/history.mjs'
 import { OUTPUT_LINES, buildWorkers, cleanOutput, createAgentAlerts, createThrottle, diffNeedsYou, needsYouNotice, readAgents, statusBarState, MAX_WORKERS } from './board/live.mjs'
@@ -42,6 +45,7 @@ const MESSAGES = {
   wrong_bot: 'A board answer was for a different bot than asked, so it was discarded.'
 }
 const MIN_GAP_MS = 2000
+const LIMIT_GAP_MS = 5 * 60 * 1000
 
 const HANDLER_KEY = 'handlerBot'
 const OUTSIDE_GAP_MS = 30 * 60 * 1000
@@ -84,6 +88,15 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     const store = createStore({ home, examples, listBots, getHandler: async () => (await handlerState()).chosen, packs: async () => (await own.read()).packs })
     const pending = new Map() // token -> { exec, at }; one use, memory only, five minutes
     const follower = createFollower({ own, home: home ?? homedir(), run, now, notify: (n) => void notify(n), log: (m) => orca.log(m) })
+    const recovery = createRecovery({ own, run, followed: () => follower.followed(), now, notify: (n) => void notify(n), log: (m) => orca.log(m) })
+    // Switch first, so a Home Chat has already moved when the stopped work is looked at. Events come
+    // often, so both are looked at no more than every four minutes.
+    let limitsAt = null
+    const lookAtLimits = () => {
+      if (limitsAt !== null && now() - limitsAt < LIMIT_GAP_MS - 60_000) return
+      limitsAt = now()
+      void follower.tick().then(() => recovery.tick())
+    }
 
     // Usage history: each board read that has usage records one snapshot per provider in the plugin's
     // own storage (14 days kept) and returns the trend. A storage failure does not hide saved data.
@@ -192,7 +205,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       ...(timers ?? {}),
       task: async () => {
         // Only the real plugin is given `follow`, so only it changes a bot by itself. Not awaited.
-        if (follow) void follower.tick()
+        if (follow) lookAtLimits()
         await readCached()
         // The open panels re-read through board.read, which answers from the read just made.
         orca.panels.post('board.changed', { at: now() })
@@ -203,6 +216,9 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       alerts.onEvent(p)
       refresher.request()
     })
+    // A stopped agent sends no more events, so usage is also looked at on a timer. Boatyard's status bar
+    // item keeps this worker running. Code only: it costs no model tokens.
+    if (follow) setInterval(lookAtLimits, LIMIT_GAP_MS)
     // The first look: sets the baseline silently (no alert for what already waits) and the count.
     ;(async () => {
       try {
@@ -687,7 +703,8 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
           summary: [
             `Switch model by usage: ${bot.name}, ${TYPE_NAMES[input.type]}.`,
             `Boatyard changes this bot’s model and effort without asking, using your list for ${TYPE_NAMES[input.type]} under Defaults. It overwrites a model you set for the same provider in Orca’s settings.`,
-            `It changes provider only at a limit, on sign-out, or when another has ${SWITCH_GAP} points more of its week left. A newer model alone changes nothing, and neither does missing usage data.`,
+            `It changes provider at a limit, with a 5-hour limit nearly full, on sign-out, or when another has ${SWITCH_GAP} points more of its week left. A newer model alone changes nothing, and neither does missing usage data.`,
+            'If one of its workers or task chats stops at a usage limit, Boatyard stops or closes it and starts a new chat of this bot on another provider to carry on. Never two on one task: what it cannot confirm, it leaves and tells you.',
             'A new model reaches every open chat on that provider, also ones where you chose a model. A new provider reaches only the Home Chat and new chats.',
             preview.change ? `Now: change to ${preview.agent}, ${preview.model}, because ${preview.why}.` : `Now: no change, because ${preview.note}.`,
             'To undo, turn it off and put the old provider and model back. Note the bot’s effort first, because Boatyard cannot read it.'

@@ -57,5 +57,6 @@
   "waitMinutes": 45,
   "aheadPoints": 10,
   "limitPercent": 98,
+  "shortPercent": 70,
   "avoid": []
 }
