@@ -8,6 +8,21 @@ No new permissions.
 
 - Before going on with a request likely to take more back and forth, Coordinator asks whether to start a new chat for it. On yes, it hands that chat a short summary. It reaches Coordinators you already have once this version is running, because they read the guide before any work.
 
+## 0.22.3
+
+No new permissions.
+
+### Cleanup
+
+- Each Left alone line names what it counted. That covers worker terminals, local branches, GitHub branches, workspaces, old bot folders, and repositories whose owner cannot be told. A repository a private bot worked in is still not named. A workspace with uncommitted changes whose junction or symlink leads outside is named there and is not offered.
+- A quiet workspace with uncommitted changes is listed with a summary of untracked, modified, staged and ignored files, which of them exist nowhere else, and whether removal looks safe. The summary comes from the file list and from Git. No model reads the files.
+- The card adds Save uncommitted work, then remove those workspaces. It copies the files the row says are saved, checks a hash of every copy, and removes the folder only when every hash matches, the files are unchanged, nothing is using the workspace, and no junction or symlink leads outside it. The branch is kept. Anything uncertain leaves the folder in place and the result says why.
+- Only node_modules and Python cache folders are left uncopied, because a project rebuilds them. Everything else that is not on the branch is copied, ignored build and dist folders included.
+- A second Git repository anywhere inside, or more uncommitted files than can be copied (2,000 files or 500 MB), keeps a workspace off the answer.
+- Just before removing, the workspace is moved aside, which Windows refuses while a program is using it, and its Git status and hashes are read again. Any difference puts it back.
+- Files on paths longer than Windows' old 260 character limit are listed and copied. A folder Git cannot open keeps the workspace.
+- When Orca refuses to close a finished chat, the result asks the bot that owns the chat to clear what is left. The Janitor still removes nothing by hand.
+
 ## 0.22.2
 
 No new permissions.

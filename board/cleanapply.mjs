@@ -5,7 +5,8 @@
 import { homedir } from 'node:os'
 import { NO_DAYS, commitUrl, linked, readReplies, resultText, tidy } from './cleanup.mjs'
 import { main } from './cleanfind.mjs'
-import { exec as realExec, findAgain, openContext } from './cleanread.mjs'
+import { GIT_CONFIG, saveAndRemove } from './cleansave.mjs'
+import { exec as realExec, findAgain, isVouchedFor, openContext } from './cleanread.mjs'
 import { mentions } from './digest.mjs'
 import { openState, readCardItem } from './cleanstate.mjs'
 import { DAY_MS, stop } from './collect.mjs'
@@ -18,9 +19,9 @@ const FRESH_MS = 30000
 // changes, and Git deletes the branch only while it is still at the commit on the card.
 const ACTS = {
   chat: (t) => ['orca', ['bot', 'chats', 'close', t.id, '--bot', t.bot, '--json']],
-  missing: (t) => ['git', ['-C', t.dir, 'worktree', 'remove', t.path]],
-  branch: (t) => ['git', ['-C', t.dir, 'update-ref', '--no-deref', '-d', `refs/heads/${t.name}`, t.oid]],
-  remote: (t) => ['git', ['-C', t.dir, 'push', 'origin', '--delete', `refs/heads/${t.name}`]],
+  missing: (t) => ['git', [...GIT_CONFIG, '-C', t.dir, 'worktree', 'remove', t.path]],
+  branch: (t) => ['git', [...GIT_CONFIG, '-C', t.dir, 'update-ref', '--no-deref', '-d', `refs/heads/${t.name}`, t.oid]],
+  remote: (t) => ['git', [...GIT_CONFIG, '-C', t.dir, 'push', 'origin', '--delete', `refs/heads/${t.name}`]],
   worker: (t) => ['orca', ['orchestration', 'worker-release', '--dispatch', t.id, '--json']],
   workspace: (t) => ['orca', ['worktree', 'rm', '--worktree', `id:${t.id}`, '--json']],
   automation: (t) => ['orca', ['automations', 'edit', t.id, '--disabled', '--json']],
@@ -51,6 +52,12 @@ function reason(ctx, out, err) {
   return typeof said === 'string' && !mentions(said, ctx.privateWords) ? tidy(said).replace(/[.\s]+$/, '') : ''
 }
 
+/** Orca's own refusal for one chat, when it names a reason. A general failure is not this. */
+function refusedReason(out) {
+  const said = json(out)?.result?.chats?.find((c) => c.status === 'refused')?.reason
+  return typeof said === 'string' ? said : ''
+}
+
 async function applyRow(ctx, row) {
   let now
   try {
@@ -59,16 +66,33 @@ async function applyRow(ctx, row) {
     return { state: 'skipped', note: 'it could not be checked again' }
   }
   if (!now) return { state: 'skipped', note: 'it is gone already or no longer a leftover' }
+  if (now.hold) return { state: 'skipped', note: now.hold }
   if (now.safe !== row.safe || JSON.stringify(now.print) !== JSON.stringify(row.print)) return { state: 'skipped', note: 'it changed since the card' }
   if (row.kind === 'item') return { state: 'ask', note: `ask ${row.target.bot} to close it` }
+  if (row.kind === 'unsaved') return saveAndRemove(ctx, now, isVouchedFor)
   const [program, args] = ACTS[row.kind](now.target)
   let worked = true
-  let why = ''
+  let out = ''
+  let err = ''
   try {
-    why = reason(ctx, await ctx.exec(program, args, { timeout: 180000 }))
+    out = await ctx.exec(program, args, { timeout: 180000 })
   } catch (e) {
     worked = false
-    why = reason(ctx, e?.out, e?.err)
+    out = e?.out
+    err = e?.err
+  }
+  const why = reason(ctx, out, err)
+  if (row.kind === 'chat' && !worked && refusedReason(out)) {
+    const said = reason(ctx, out, '')
+    try {
+      const listed = json(await ctx.exec('orca', ['bot', 'chats', '--bot', row.target.bot, '--json']))
+      const id = String(row.target.id).replace(/^chat:/, '')
+      const chat = (listed?.result?.chats ?? []).find((c) => String(c.id).replace(/^chat:/, '') === id)
+      // Still open, including when a worker or some mail appeared after the card. Only a closed chat is done.
+      if (chat && chat.closed !== true) return { state: 'ask', note: said ? `ask ${row.target.bot} to clear what is left: ${said}` : `ask ${row.target.bot} to clear what is left` }
+    } catch {
+      return { state: 'failed', note: 'the command failed, and the result could not be checked' }
+    }
   }
   const because = why ? `: ${why}` : ''
   // What counts is how it is afterwards, not what the command said.
@@ -138,7 +162,7 @@ export async function cleanApply(argv, { clock = Date.now, home = homedir(), dat
     await state.write(name, resultText({ code: card.code, rows: card.rows.filter((r) => card.results[r.n]), results: card.results }))
     Object.assign(card, { status: 'closed', close: 'done', result: state.file(name) })
     await state.saveCard(card)
-    return { did: 'all', done: count('done'), skipped: count('skipped'), failed: count('failed'), ask: chosen.filter((r) => card.results[r.n].state === 'ask').map((r) => ({ bot: r.target.bot, item: r.target.number })), result: state.file(name), close: 'done' }
+    return { did: 'all', done: count('done'), skipped: count('skipped'), failed: count('failed'), ask: chosen.filter((r) => card.results[r.n].state === 'ask').map((r) => (r.kind === 'chat' ? { bot: r.target.bot, chat: r.target.id, why: card.results[r.n].note } : { bot: r.target.bot, item: r.target.number })), result: state.file(name), close: 'done' }
   })
 }
 await main(import.meta.url, cleanApply, 'The cleanup failed part way. Run it again: it continues where it stopped.')
