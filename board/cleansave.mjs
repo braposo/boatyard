@@ -29,7 +29,9 @@ export const STATUS_ARGS = ['status', '--porcelain=v1', '-z', '--ignored', '--un
 
 const leaf = (p) => p.split(/[\\/]/).filter(Boolean).at(-1) ?? 'workspace'
 const slashes = (p) => p.replaceAll('\\', '/')
-const gitArgs = (dir, args) => ['-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false', '-C', dir, ...args]
+// Without long paths, Git on Windows leaves a deep folder out of its list and still exits with 0.
+export const GIT_CONFIG = ['-c', 'core.longpaths=true', '-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false']
+const gitArgs = (dir, args) => [...GIT_CONFIG, '-C', dir, ...args]
 const git = (ctx, dir, args) => ctx.exec('git', gitArgs(dir, args))
 
 export function hashFile(path) {

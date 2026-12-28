@@ -5,7 +5,7 @@
 import { homedir } from 'node:os'
 import { NO_DAYS, commitUrl, linked, readReplies, resultText, tidy } from './cleanup.mjs'
 import { main } from './cleanfind.mjs'
-import { saveAndRemove } from './cleansave.mjs'
+import { GIT_CONFIG, saveAndRemove } from './cleansave.mjs'
 import { exec as realExec, findAgain, isVouchedFor, openContext } from './cleanread.mjs'
 import { mentions } from './digest.mjs'
 import { openState, readCardItem } from './cleanstate.mjs'
@@ -19,9 +19,9 @@ const FRESH_MS = 30000
 // changes, and Git deletes the branch only while it is still at the commit on the card.
 const ACTS = {
   chat: (t) => ['orca', ['bot', 'chats', 'close', t.id, '--bot', t.bot, '--json']],
-  missing: (t) => ['git', ['-C', t.dir, 'worktree', 'remove', t.path]],
-  branch: (t) => ['git', ['-C', t.dir, 'update-ref', '--no-deref', '-d', `refs/heads/${t.name}`, t.oid]],
-  remote: (t) => ['git', ['-C', t.dir, 'push', 'origin', '--delete', `refs/heads/${t.name}`]],
+  missing: (t) => ['git', [...GIT_CONFIG, '-C', t.dir, 'worktree', 'remove', t.path]],
+  branch: (t) => ['git', [...GIT_CONFIG, '-C', t.dir, 'update-ref', '--no-deref', '-d', `refs/heads/${t.name}`, t.oid]],
+  remote: (t) => ['git', [...GIT_CONFIG, '-C', t.dir, 'push', 'origin', '--delete', `refs/heads/${t.name}`]],
   worker: (t) => ['orca', ['orchestration', 'worker-release', '--dispatch', t.id, '--json']],
   workspace: (t) => ['orca', ['worktree', 'rm', '--worktree', `id:${t.id}`, '--json']],
   automation: (t) => ['orca', ['automations', 'edit', t.id, '--disabled', '--json']],

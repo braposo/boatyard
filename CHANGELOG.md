@@ -12,6 +12,7 @@ No new permissions.
 - Only node_modules and Python cache folders are left uncopied, because a project rebuilds them. Everything else that is not on the branch is copied, ignored build and dist folders included.
 - A second Git repository anywhere inside, or more uncommitted files than can be copied (2,000 files or 500 MB), keeps a workspace off the answer.
 - Just before removing, the workspace is moved aside, which Windows refuses while a program is using it, and its Git status and hashes are read again. Any difference puts it back.
+- Files on paths longer than Windows' old 260 character limit are listed and copied. A folder Git cannot open keeps the workspace.
 - When Orca refuses to close a finished chat, the result asks the bot that owns the chat to clear what is left. The Janitor still removes nothing by hand.
 
 ## 0.22.2

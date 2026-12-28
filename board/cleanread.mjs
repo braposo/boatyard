@@ -15,7 +15,7 @@ import { begin, plain, readItems, readPlaces, result, slashes, slugOfPath, withD
 import { mentions } from './digest.mjs'
 import { branchUrl, pullUrl, repoUrl, tidy } from './cleanup.mjs'
 import { busyChats, chatItems } from './cleanchats.mjs'
-import { STATUS_ARGS, finger, inspect, outsideLink, parseStatus, summary } from './cleansave.mjs'
+import { GIT_CONFIG, STATUS_ARGS, finger, inspect, outsideLink, parseStatus, summary } from './cleansave.mjs'
 import { launcherPath } from './orcapath.mjs'
 
 const PR_LIMIT = 1000
@@ -35,10 +35,17 @@ export function exec(program, args, { timeout = 60000 } = {}) {
   const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GH_PROMPT_DISABLED: '1', GIT_NO_REPLACE_OBJECTS: '1' }
   for (const k of ['ELECTRON_RUN_AS_NODE', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_NAMESPACE', 'GH_REPO', 'GH_HOST']) delete env[k]
   // From the home folder, so a program in a repository is never picked up in place of the real one.
-  return new Promise((done, fail) => execFile(file, args, { shell: false, cwd: homedir(), windowsHide: true, timeout, maxBuffer: 32 * 1024 * 1024, encoding: 'utf8', env }, (e, out, err) => (e ? fail(Object.assign(new Error('failed'), { status: e.code, out, err })) : done(out))))
+  if (program === 'git') env.LC_ALL = 'C' // so the warning below reads the same everywhere
+  return new Promise((done, fail) =>
+    execFile(file, args, { shell: false, cwd: homedir(), windowsHide: true, timeout, maxBuffer: 32 * 1024 * 1024, encoding: 'utf8', env }, (e, out, err) => {
+      // Git warns about a folder it cannot open, leaves it out and exits with 0: that list is not complete.
+      const unread = program === 'git' && /could not open directory/i.test(err)
+      return e || unread ? fail(Object.assign(new Error('failed'), { status: e?.code, out, err, unread })) : done(out)
+    })
+  )
 }
 
-const gitIn = (ctx, dir, ...args) => ctx.exec('git', ['-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false', '-C', dir, ...args])
+const gitIn = (ctx, dir, ...args) => ctx.exec('git', [...GIT_CONFIG, '-C', dir, ...args])
 const orca = (ctx, ...args) => result((a) => ctx.exec('orca', a), [...args, '--json'])
 const ok = (promise) => promise.then(() => true, (e) => (e.status === 1 ? false : Promise.reject(e)))
 
@@ -243,7 +250,7 @@ export async function isVouchedFor(ctx, dir) {
 async function isBareRecord(ctx, repo, path) {
   const root = join((await gitIn(ctx, repo.path, 'rev-parse', '--path-format=absolute', '--git-common-dir')).trim(), 'worktrees')
   const dir = readdirSync(root).map((d) => join(root, d)).find((d) => existsSync(join(d, 'gitdir')) && slashes(readFileSync(join(d, 'gitdir'), 'utf8').trim()) === `${slashes(path)}/.git`)
-  return Boolean(dir) && (await isOnlyRecord(ctx, repo.path, dir)) && ok(ctx.exec('git', [`--git-dir=${dir}`, 'diff-index', '--cached', '--quiet', 'HEAD']))
+  return Boolean(dir) && (await isOnlyRecord(ctx, repo.path, dir)) && ok(ctx.exec('git', [...GIT_CONFIG, `--git-dir=${dir}`, 'diff-index', '--cached', '--quiet', 'HEAD']))
 }
 
 const MAX_LINKS = 3
@@ -291,7 +298,12 @@ async function scanWorkspaces(ctx, row) {
     const using = inUse.has(w.id)
     if (using && row?.kind !== 'unsaved') continue
     const repo = ctx.repos.find((r) => r.id === w.repoId)
-    const status = await gitIn(ctx, w.path, ...STATUS_ARGS)
+    const status = await gitIn(ctx, w.path, ...STATUS_ARGS).catch((e) => {
+      if (row || !e.unread) throw e
+      ctx.aside('quiet workspaces with a folder that could not be read', tidy(w.path.split(/[\\/]/).filter(Boolean).at(-1)))
+      return null
+    })
+    if (status === null) continue
     const parsed = parseStatus(status)
     const dirty = parsed.bad || parsed.entries.some((e) => e.xy !== '!!')
     const name = tidy(w.path.split(/[\\/]/).filter(Boolean).at(-1))

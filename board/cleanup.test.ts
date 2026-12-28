@@ -1207,3 +1207,28 @@ test('more uncommitted files than can be copied are named and left in place', as
     c.clean()
   }
 })
+
+test('files on a path too long for Git alone are named and copied, new or ignored', async () => {
+  const c = computer()
+  try {
+    const demo = c.repo('demo')
+    const dir = c.tree(demo, 'long')
+    ignoring(dir, 'out/')
+    const deep = Array(3).fill('a-long-folder-name-that-people-really-do-have-in-generated-projects-0123456789').join('/')
+    const files = [`research/${deep}/only-copy.md`, `out/${deep}/only-copy.md`]
+    for (const f of files) put(dir, f)
+    assert.ok(join(dir, files[1]).length > 260)
+    // Git without the setting warns and exits with 0; that is taken as a folder that could not be read.
+    if (process.platform === 'win32') await assert.rejects(realExec('git', ['-c', 'core.longpaths=false', '-C', dir, 'status', '--porcelain', '--ignored']), (e: any) => e.unread === true)
+    const card = await c.find()
+    for (const f of files) assert.ok(bare(c.list(card)).includes(f), f)
+    c.post(50, card)
+    c.answer(50, SAVE)
+    const out = await c.apply(50)
+    assert.deepEqual([out.done, out.skipped, out.failed], [1, 0, 0])
+    assert.ok(!existsSync(dir))
+    for (const f of files) assert.equal(readFileSync(join(savedAt(c, 'long'), f), 'utf8'), f)
+  } finally {
+    c.clean()
+  }
+})
