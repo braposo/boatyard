@@ -7,6 +7,8 @@ import { TEMPLATES, isTemplateLink } from './templates.mjs'
 import { createBuilder, shipwrightStart } from './skillsui.js'
 import { defaultsPanel } from './defaultsui.js'
 import { outsidePanel } from './outsideui.js'
+import { face } from './face.js'
+import { statusIcon } from './icons.js'
 
 const el = (tag, cls, text) => {
   const n = document.createElement(tag)
@@ -29,15 +31,6 @@ const SUBS = [
   ['outside', 'Outside']
 ]
 
-function botDot(name) {
-  const dot = el('span', 'bot-dot')
-  let h = 0
-  for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) % 360
-  dot.style.setProperty('--bot-hue', String(h))
-  dot.setAttribute('aria-hidden', 'true')
-  return dot
-}
-
 function pill(text, tone) {
   return el('span', `pill-chip pill-${tone}`, text)
 }
@@ -50,7 +43,9 @@ function statusOverview(r) {
     const alert = key === 'needs_you' && typeof val === 'number' && val > 0
     const cls = `bot-state${alert ? ' bot-state-alert' : ''}${val === 0 ? ' bot-state-zero' : ''}${key === 'done' ? ' bot-state-done' : ''}`
     const cell = el('div', cls)
-    cell.append(el('dt', 'bot-state-label', label), el('dd', 'bot-state-value', val === null ? '–' : String(val)))
+    const dt = el('dt', 'bot-state-label')
+    dt.append(statusIcon(key, 12), el('span', '', label))
+    cell.append(dt, el('dd', 'bot-state-value', val === null ? '–' : String(val)))
     dl.append(cell)
   }
   return dl
@@ -65,7 +60,7 @@ function botCard({ r, onBot, onChat, chatError }) {
   open.type = 'button'
   open.setAttribute('aria-label', `Open the page for ${r.bot}`)
   open.addEventListener('click', () => onBot(r.bot))
-  name.append(botDot(r.bot), open)
+  name.append(face(r.bot, 'l'), open)
   const chatNote = el('p', `form-status chat-status${chatError ? ' error' : ''}`, chatError)
   chatNote.setAttribute('role', 'status')
   const chat = el('button', 'btn btn-quiet', 'Open chat')
@@ -214,6 +209,12 @@ export function botsView({ data, now, request, openExternal, onBot, draft = {} }
     if (skills?.shipwright) sec.append(shipwrightStart(skills.shipwright))
     if (rows.length === 0) return sec.append(el('p', 'lane-empty', 'No bots to check.'))
     if (failure) sec.append(el('p', 'form-status error', failure))
+    const cols = el('div', 'bot-cols')
+    cols.setAttribute('aria-hidden', 'true')
+    cols.append(el('span', '', 'Bot'))
+    for (const [, label] of STATES) cols.append(el('span', 'bot-col', label))
+    cols.append(el('span', ''))
+    sec.append(cols)
     const list = el('ul', 'bot-grid')
     for (const r of rows) {
       list.append(botCard({ r, onBot, onChat: openChat, chatError: chatErrors.get(r.bot) ?? '' }))

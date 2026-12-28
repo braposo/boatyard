@@ -7,7 +7,7 @@ class N {
   tag: string; className = ''; children: N[] = []; attrs: Record<string, string> = {}; handlers: Record<string, Function[]> = {}
   hidden = false; disabled = false; id = ''; type = ''; tabIndex = 0; dataset: Record<string, string> = {}; style = { setProperty() {} }; title = ''; _text = ''
   constructor(tag: string) { this.tag = tag }
-  get textContent(): string { return this._text + this.children.map((c) => c.textContent).join(' ') }
+  get textContent(): string { return this._text + this.children.map((c) => c.textContent).filter(Boolean).join(' ') }
   set textContent(v: string) { this._text = v; this.children = [] }
   append(...n: N[]) { this.children.push(...n) }
   replaceChildren(...n: N[]) { this.children = n; this._text = '' }

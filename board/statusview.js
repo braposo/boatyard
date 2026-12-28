@@ -5,6 +5,8 @@
 // lives in this view's memory.
 import { isGithubPrUrl } from './normalize.mjs'
 import { friendlyModel, providerName } from './names.js'
+import { face } from './face.js'
+import { statusIcon } from './icons.js'
 
 const el = (tag, cls, text) => {
   const n = document.createElement(tag)
@@ -350,11 +352,9 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     }
   }
 
-  const dot = (tone, hollow) => {
-    const d = el('span', `st-dot st-dot-${tone}${hollow ? ' st-dot-hollow' : ''}`)
-    d.setAttribute('aria-hidden', 'true')
-    return d
-  }
+  // Each tone is its own shape; the words beside it say the same.
+  const TONE_ICON = { run: 'working', warn: 'waiting', bad: 'failed', ok: 'done', off: 'stopped' }
+  const dot = (tone, hollow) => statusIcon(hollow ? 'needs_you' : TONE_ICON[tone], 14)
 
   /** "Worker, Ferry, Claude Sonnet 5.6": what the column does not already say. */
   function facts(row) {
@@ -510,12 +510,7 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
       col.setAttribute('aria-label', g.label)
       const ch = el('h3', 'st-column-head')
       if (group === 'bot' && g.label !== NO_BOT) {
-        const d0 = el('span', 'bot-dot')
-        let hue = 0
-        for (const x of g.label) hue = (hue * 31 + x.charCodeAt(0)) % 360
-        d0.style.setProperty('--bot-hue', String(hue))
-        d0.setAttribute('aria-hidden', 'true')
-        ch.append(d0)
+        ch.append(face(g.label))
       }
       ch.append(el('span', 'st-column-name', g.label), el('span', 'count', String(g.rows.length)))
       col.append(ch)

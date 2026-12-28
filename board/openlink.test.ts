@@ -13,7 +13,7 @@ class Node_ {
   _text = ''
   constructor(tag: string) { this.tag = tag }
   get classList() { return { add: (c: string) => { this.className += ` ${c}` } } }
-  get textContent(): string { return this.hidden ? '' : this._text + this.children.map((c) => c.textContent).join(' ') }
+  get textContent(): string { return this.hidden ? '' : this._text + this.children.map((c) => c.textContent).filter(Boolean).join(' ') }
   set textContent(v: string) { this._text = v; this.children = [] }
   get lastChild() { return this.children[this.children.length - 1] }
   append(...n: Node_[]) { this.children.push(...n) }

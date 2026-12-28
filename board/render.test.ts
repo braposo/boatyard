@@ -16,7 +16,7 @@ class Node_ {
   _text = ''
   constructor(tag: string) { this.tag = tag }
   get classList() { return { add: (c: string) => { this.className += ` ${c}` } } }
-  get textContent(): string { return this.hidden ? '' : this._text + this.children.map((c) => c.textContent).join(' ') }
+  get textContent(): string { return this.hidden ? '' : this._text + this.children.map((c) => c.textContent).filter(Boolean).join(' ') }
   set textContent(v: string) { this._text = v; this.children = [] }
   get lastChild() { return this.children[this.children.length - 1] }
   append(...n: Node_[]) { this.children.push(...n) }
@@ -109,12 +109,13 @@ test('the real worker answer renders four lanes, the Done list and usage, with n
   assert.ok(lane.includes('Synthetic title 5') && lane.includes('Synthetic title 6') && lane.includes('Cancelled'))
   assert.ok(!text.includes('Synthetic title 7') && !text.includes('Synthetic title 8'))
   assert.equal(root.find((n) => n.id === 'tab-done'), null)
-  assert.equal(all(root, (n) => n.attrs.role === 'tab').length, 4)
+  // Every column is on the page at both widths, in this order; there is no tab switcher.
+  assert.deepEqual(all(root, (n) => n.className === 'lane').map((n) => n.dataset.lane), ['planned', 'in_progress', 'waiting', 'needs_you'])
   // Usage is on the Status page, not the board: one card per provider Orca reports, tied to no item.
   assert.equal(root.find((n) => n.className === 'usage'), null)
   switchOf(root, 'Status').click()
   const usage = root.find((n) => n.className === 'usage')!.textContent
-  assert.ok(usage.includes('claude') && usage.includes('Session  36%') && usage.includes('Week  51%') && usage.includes('codex') && usage.includes('Session  100%') && usage.includes('resets'))
+  assert.ok(usage.includes('claude') && usage.includes('Session 36%') && usage.includes('Week 51%') && usage.includes('codex') && usage.includes('Session 100%') && usage.includes('resets'))
   assert.ok(!usage.includes('gemini'))
   // Nothing Orca does not provide is shown.
   for (const t of ['unknown', 'Unknown', 'Tokens', 'Cost', 'Quota', 'No linked workers', 'Type', 'model model-a']) assert.ok(!text.includes(t), t)
@@ -135,7 +136,7 @@ test('Archive lists finished items older than the cutoff, newest first, with out
   const list: Node_[] = []
   const collect = (n: Node_) => { if (n.className === 'archive-item') list.push(n); n.children.forEach(collect) }
   collect(rows)
-  assert.deepEqual(list.map((r) => r.children[0].children[0].textContent), ['#7', '#8'])
+  assert.deepEqual(list.map((r) => r.find((n) => n.className === 'id')!.textContent), ['#7', '#8'])
   // Grouped by day: each finished day is its own group with a heading.
   assert.equal(rows.find((n) => n.className === 'archive-groups')!.children.length, 2)
   assert.ok(list[0].textContent.includes('Synthetic title 7') && list[0].textContent.includes('Alpha') && list[0].textContent.includes('Done'))
@@ -184,7 +185,10 @@ test('clicking a card reads that item on demand and shows its real fields, then 
   assert.deepEqual(asked, ['u1'])
   const text = root.textContent
   for (const t of ['#1', 'Synthetic title 1', 'Alpha', 'In progress', 'Synthetic done means', 'Synthetic description', 'Home chat', 'Claude model-a', 'Working', 'Synthetic worker task', 'ws-one', 'Synthetic comment', 'Planned', 'In progress', 'Synthetic note', 'Back to Board', 'You', 'owner']) assert.ok(text.includes(t), t)
-  assert.ok(text.indexOf('Synthetic note') < text.indexOf('Synthetic comment')) // newest first
+  assert.ok(text.indexOf('Synthetic comment') < text.indexOf('Synthetic note')) // oldest first
+  root.find((n) => n.id === 'activity-order')!.click()
+  assert.ok(root.textContent.indexOf('Synthetic note') < root.textContent.indexOf('Synthetic comment')) // and the button flips it
+  root.find((n) => n.id === 'activity-order')!.click()
   // Only the github.com pull request link is offered; it opens through the host on a click.
   assert.ok(!text.includes('evil.example'))
   const byLabel = (l: string) => root.find((n) => n.tag === 'button' && n.attrs['aria-label'] === l)
@@ -294,11 +298,12 @@ test('the detail names who wrote what, sets owner entries apart, groups by day a
   buttonWith(root, 'Synthetic title 1').click()
   await settle()
   const text = root.textContent
-  for (const t of ['Waiting', 'Synthetic wait note', 'Alpha', 'bot', 'You', 'owner', 'Show more', 'Synthetic doc', 'docs.example.com']) assert.ok(text.includes(t), t)
+  for (const t of ['Waiting', 'Synthetic wait note', 'Alpha', 'bot', 'You', 'owner', 'Synthetic doc', 'docs.example.com']) assert.ok(text.includes(t), t)
   assert.ok(!text.includes('javascript:') && !text.includes('Someone'))
-  // Two day groups, newest first; the status change is one compact line by an unnamed other bot.
+  // Comments are shown whole. Two day groups, oldest first; the status change is one compact line by an unnamed other bot.
+  assert.ok(!text.includes('Show more') && text.includes('long '.repeat(80).trim()))
   assert.equal(all(root, (n) => n.className === 'day').length, 2)
-  assert.ok(text.indexOf('Owner words') > text.indexOf('See'))
+  assert.ok(text.indexOf('Owner words') < text.indexOf('See'))
   assert.ok(all(root, (n) => n.className === 'event event-line').length === 1)
   assert.ok(all(root, (n) => n.className.includes('event-owner')).length === 1)
   // Item references open that item here (only items the board lists); GitHub references open in the browser.
@@ -558,7 +563,7 @@ test('filters: toggle bots and projects, stay through a live update, mark a hidd
   chip('Alpha').click()
   assert.ok(lanes().includes('Synthetic title 1') && !lanes().includes('Synthetic title 2'))
   assert.ok(status().includes('Showing 1 of 2 items.') && status().includes('1 Needs you item is hidden.'))
-  assert.equal(root.find((n) => n.id === 'tab-needs_you')!.attrs['aria-label'], 'Needs you, 0, 1 hidden by the filter')
+  assert.ok(root.find((n) => n.id === 'head-needs_you')!.textContent.includes('+1'))
   assert.ok(root.find((n) => n.id === 'lane-needs_you')!.textContent.includes('1 hidden by the filter.'))
 
   // A live update brings a new item: the choice stays and applies to it.
@@ -658,8 +663,8 @@ for (const [width, first] of [[1000, 10], [400, 5]]) {
     await settle()
     const rows = () => all(root, (n) => n.className === 'done-row')
     assert.equal(rows().length, first)
-    assert.equal(rows()[0].children[0].textContent, 'Row 1') // the tag is not repeated in the title
-    assert.deepEqual(rows()[0].children[1].children.map((c) => c.className), ['bot', 'project-pill'])
+    assert.equal(rows()[0].find((n) => n.className === 'done-title')!.textContent, 'Row 1') // the tag is not repeated in the title
+    assert.deepEqual(rows()[0].find((n) => n.className === 'tags')!.children.map((c) => c.className), ['bot', 'project-pill'])
     assert.equal(root.find((n) => n.id === 'done-head')!.textContent, 'Done 23')
     root.find((n) => n.id === 'done-more')!.click()
     assert.equal(rows().length, first + 10)

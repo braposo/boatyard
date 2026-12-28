@@ -294,7 +294,7 @@ class N {
   tag: string; className = ''; children: N[] = []; attrs: Record<string, string> = {}; handlers: Record<string, Function[]> = {}
   hidden = false; disabled = false; id = ''; type = ''; value = ''; tabIndex = 0; dataset: Record<string, string> = {}; style = { setProperty() {} }; classList = { add() {}, remove() {} }; title = ''; _text = ''
   constructor(tag: string) { this.tag = tag }
-  get textContent(): string { return this._text + this.children.map((c) => c.textContent).join(' ') }
+  get textContent(): string { return this._text + this.children.map((c) => c.textContent).filter(Boolean).join(' ') }
   set textContent(v: string) { this._text = v; this.children = [] }
   get lastChild() { return this.children[this.children.length - 1] }
   append(...n: N[]) { this.children.push(...n) }

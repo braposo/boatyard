@@ -2,6 +2,10 @@ import { mount } from './render.js'
 // A custom editor must subscribe to its document before Orca counts it as started. The file
 // content is ignored and never edited; the board always shows the live read.
 if (typeof orca !== 'undefined' && orca.document) orca.document.onDidChange(() => {})
+// Geist Mono stands in for Orca's default mono stack, which starts with an Apple font; a mono font
+// you chose yourself is left alone.
+const mono = getComputedStyle(document.documentElement).getPropertyValue('--orca-font-mono').trim()
+if (!mono || mono.startsWith('"SF Mono"')) document.documentElement.style.setProperty('--by-mono', '"Geist Mono", ui-monospace, monospace')
 // `orca` is the frame global; its plugin bridge reaches this plugin's own worker. A pull request
 // link opens only on a click, through the host's own consent flow. `board.changed` is the worker
 // saying Orca's events moved something; the board then re-reads once.

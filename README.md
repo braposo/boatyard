@@ -60,7 +60,7 @@ You need Orca 1.4.291 or newer.
 
 <img src="images/board.png" alt="The Boatyard board: a filter for bots and the lanes Planned, In progress, Waiting and Needs you. Each card with a worker shows its AI provider. The status bar item shows a sailboat and the number 3.">
 
-The **Board** shows open items in four lanes, from Planned to Needs you, with finished work listed below. Private bots and paused bots stay off the board, the Done list and the Archive, and an item that needs you still shows. They stay on the Bots tab. Each card names the AI provider its workers or chat use. You can filter the board by bot or project. Start an item's title with `[Project]` and the card shows the project as a pill. The house rules ask bots to title new items that way.
+The **Board** shows open items in four lanes, from Planned to Needs you, with finished work listed below. Private bots and paused bots stay off the board, the Done list and the Archive, and an item that needs you still shows. They stay on the Bots tab. Each card names the AI provider its workers or chat use. You can filter the board by bot or project. Start an item's title with `[Project]` and the card shows the project beside the bot. The house rules ask bots to title new items that way.
 
 ## What got done?
 
@@ -190,4 +190,5 @@ MIT License, see [LICENSE](LICENSE).
 - Shipwright's idea and the `pstack` skills come from Lauren Tan, packaged for Orca by Asuma Yamada in [pstack-orca](https://github.com/posaune0423/pstack-orca) (MIT, pinned at `9ac4d83cc82c9ee13b793c83dbbd06aab3d52485`, v0.1.6). `poteto-mode`, `blast-radius`, `unslop`, `create-verification-skill` and `maintain-verification-skill` come from it, shortened and changed by Boatyard, and each keeps the [license notice](bundled/skills/poteto-mode/LICENSE.txt) in its folder. `sync-memory` is Boatyard's own skill.
 - `bundled/skills/grill-me` is adapted from Matt Pocock's `grilling` skill in [mattpocock/skills](https://github.com/mattpocock/skills) (MIT, from `688f28b`), changed to ask one question per turn, with its [license notice](bundled/skills/grill-me/LICENSE.txt). `deep-research` and `last30days` are Boatyard's own skills. `last30days` can use Matt Van Horn's [last30days-skill](https://github.com/mvanhorn/last30days-skill) if you installed it, and includes none of its code.
 - `bundled/skills/diagnosing-bugs` and `writing-for-agents` are also adapted from [mattpocock/skills](https://github.com/mattpocock/skills) (MIT, from `688f28b`), changed to work on Claude, Codex and Antigravity, each with its license notice.
+- `board/fonts` holds Geist and Geist Mono under the [SIL Open Font License](board/fonts/OFL.txt).
 - `bundled/skills/frontend-design` is Anthropic's `frontend-design` skill under the [Apache License 2.0](bundled/skills/frontend-design/LICENSE.txt), with a shortened description in its front matter and a change notice added.

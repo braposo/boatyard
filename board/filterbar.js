@@ -1,6 +1,7 @@
 // The filter above the lanes and the Archive: a toggle per bot and per project, what is hidden in
 // words, and one button that clears it. The narrow sidebar folds the toggles behind Filter.
 import { NO_PROJECT, choices, isActive, matches } from './filter.mjs'
+import { face } from './face.js'
 
 const el = (tag, cls, text) => {
   const n = document.createElement(tag)
@@ -15,15 +16,6 @@ const button = (cls, id, text, onClick) => {
   b.addEventListener('click', onClick)
   return b
 }
-function botDot(name) {
-  const d = el('span', 'bot-dot')
-  let h = 0
-  for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) % 360
-  d.style.setProperty('--bot-hue', String(h))
-  d.setAttribute('aria-hidden', 'true')
-  return d
-}
-
 /** `items` are everything this view can show, `sel` the applicable selection. Null when there is
  *  nothing to choose between and nothing is filtered. */
 export function filterBar({ items, data, sel, state, noun, onChange, onClear }) {
@@ -73,7 +65,7 @@ export function filterBar({ items, data, sel, state, noun, onChange, onClear }) 
         onChange(id)
       })
       b.setAttribute('aria-pressed', String(on))
-      if (key === 'bots') b.append(botDot(c.key))
+      if (key === 'bots') b.append(face(c.key))
       b.append(el('span', 'filter-name', c.label), el('span', 'filter-count', String(c.count)))
       if (key === 'projects' && c.key === NO_PROJECT) b.title = 'No worker yet, a worker in a folder workspace, a project removed from Orca, or a worker Orca no longer lists'
       chips.append(b)

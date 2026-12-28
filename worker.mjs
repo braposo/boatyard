@@ -28,6 +28,7 @@ import { join } from 'node:path'
 import { buildOffer, buildCreate } from './board/offer.mjs'
 import { createDefaults } from './board/defaults.mjs'
 import { updateCheck } from './board/updatecheck.mjs'
+import { createFaces } from './board/avatar.mjs'
 import { TYPE_NAMES, pick, readModels, readUsage } from './bundled/pick.mjs'
 import { FOLLOW_TYPES, SWITCH_GAP } from './board/follow.mjs'
 import { createFollower } from './board/followstate.mjs'
@@ -56,7 +57,7 @@ const FAIL = { cli_missing: MESSAGES.cli_missing, timeout: 'The Orca command lin
 const KEY_RE = /^[A-Za-z0-9._-]{1,80}$/
 const AGENT_RE = /^[a-z0-9][a-z0-9._-]{0,39}$/
 
-export function createActivate({ read = readBoard, readOne = readItem, now = () => Date.now(), run = runCli, home, examples, agents = readAgents, timers, defaults, openUrl = openLink, outside, follow = false } = {}) {
+export function createActivate({ read = readBoard, readOne = readItem, now = () => Date.now(), run = runCli, home, examples, agents = readAgents, timers, defaults, openUrl = openLink, outside, faces, follow = false } = {}) {
   return function activate(orca) {
     // Orca fails a panel request whose answer is not strict JSON, and one property set to `undefined`
     // is enough, so every answer leaves as its JSON copy.
@@ -136,6 +137,8 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
           const privateNames = await privateBots().catch(() => [])
           const board = await read(undefined, projectNames(), privateNames, chatProjects)
           result = { ok: true, scope, fetchedAt: now(), ...board }
+          // Only the real plugin is given `faces`, so only it reads the bots' pictures.
+          if (faces) result.avatars = await faces().catch(() => ({}))
           if (Array.isArray(board.usage) && board.usage.length) result.usageTrend = await usageTrend(board.usage, result.fetchedAt)
           known = new Set([...board.items, ...board.finished].map((i) => i.id))
         } catch (e) {
@@ -1037,4 +1040,4 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
   }
 }
 
-export default createActivate({ defaults: createDefaults(), outside: createOutside(), follow: true })
+export default createActivate({ defaults: createDefaults(), outside: createOutside(), faces: createFaces(), follow: true })

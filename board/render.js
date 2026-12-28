@@ -4,6 +4,9 @@ import { createStatusView, usageProblems } from './statusview.js'
 import { applicable, clearSelection, createSelection, forArchive, forBoard, matches } from './filter.mjs'
 import { filterBar } from './filterbar.js'
 import { friendlyModel, projectPills, providerName } from './names.js'
+import { icon, statusIcon } from './icons.js'
+import { face, setFaces } from './face.js'
+import { markdown } from './markdown.js'
 // Finished items stay in the Done list for this many days after Orca's completion time (`closedAt`);
 // older ones move to the Archive list. The one place to change it.
 export const DONE_DAYS = 3
@@ -18,7 +21,7 @@ const STATUS_EVERY_MS = 60000
 
 const LANES = [
   { id: 'planned', label: 'Planned', empty: 'Nothing planned.' },
-  { id: 'in_progress', label: 'In progress', short: 'Active', empty: 'Nothing in progress.' },
+  { id: 'in_progress', label: 'In progress', empty: 'Nothing in progress.' },
   { id: 'waiting', label: 'Waiting', empty: 'Nothing waiting.' },
   { id: 'needs_you', label: 'Needs you', empty: 'Nothing needs you.' }
 ]
@@ -51,14 +54,11 @@ function dayLabel(ms, now) {
   return new Date(ms).toLocaleDateString([], sameYear ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
-/** Same name, same colour: a small dot hue from the bot's name, so you can scan by bot. */
+/** The bot's picture (else its dot) and name, as plain text. */
 function botTag(name) {
   const tag = el('span', 'bot')
-  let h = 0
-  for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) % 360
-  tag.style.setProperty('--bot-hue', String(h))
   tag.title = `Bot: ${name}`
-  tag.append(el('span', 'bot-dot'), el('span', 'bot-name', name))
+  tag.append(face(name), el('span', 'bot-name', name))
   return tag
 }
 
@@ -70,14 +70,11 @@ function metaLine(parts) {
 }
 const text = (cls, v) => (v ? el('span', cls, v) : null)
 
-/** A worker on two lines: state dot, state and model; then its workspace. */
+/** A worker on two lines: state icon, state and model; then its workspace. */
 function workerLine(w, tag = 'div') {
   const line = el(tag, 'worker')
-  const st = String(w.state || '').toLowerCase().replace(/[^a-z0-9]+/g, '-')
-  const dot = el('span', `state-dot state-${st || 'none'}`)
-  dot.setAttribute('aria-hidden', 'true')
   const first = el('span', 'worker-first')
-  first.append(dot)
+  first.append(statusIcon(w.state))
   if (w.state) first.append(el('span', 'worker-state', w.state.charAt(0).toUpperCase() + w.state.slice(1)))
   first.append(el('span', 'worker-name', friendlyModel(w.agent, w.model)))
   line.append(first)
@@ -119,7 +116,7 @@ function card(item, onOpen) {
   const asks = item.kind === 'action'
   const c = el('article', `card${asks ? ' card-action' : ''}`)
   c.setAttribute('aria-label', `Item ${item.number}, ${item.statusLabel}`)
-  const badge = asks ? text('badge badge-action', 'Question') : null
+  const badge = asks ? text('badge badge-action', 'Question for you') : null
   if (badge) badge.title = 'Orca holds a question for you on this item'
   const names = (item.providers ?? []).map(providerName)
   const provider = names.length ? text('provider-pill', names.join(' + ')) : null
@@ -276,7 +273,7 @@ function doneRow(it, onOpen) {
   const outcome = el('span', 'done-outcome')
   const mark = cancelled ? el('span', 'badge badge-quiet', it.outcome) : noProofMark(it)
   if (mark) outcome.append(mark)
-  row.append(title, itemTags(it), outcome, el('span', 'done-time', clock(it.closedAt)), el('span', 'id', `#${it.number}`))
+  row.append(statusIcon(cancelled ? 'cancelled' : 'done'), el('span', 'id', `#${it.number}`), title, itemTags(it), outcome, el('span', 'done-time', clock(it.closedAt)))
   li.append(row)
   return li
 }
@@ -289,7 +286,7 @@ function doneView({ items, total, older, shown, page, now, onOpen }) {
   const head = el('div', 'done-head')
   const h = el('h2', 'section-head')
   h.id = 'done-head'
-  h.append(el('span', null, 'Done'), el('span', 'count', String(items.length)))
+  h.append(statusIcon('done', 15), el('span', null, 'Done'), el('span', 'count', String(items.length)))
   head.append(h, el('span', 'done-order', 'Newest first'))
   sec.append(head)
   const box = el('div', 'done-box')
@@ -373,7 +370,7 @@ function archiveView(items, onOpen, now, hidden = 0) {
       outcome.append(el('span', cancelled ? 'badge' : 'outcome-quiet', it.outcome))
       if (mark) outcome.append(mark)
       sub.append(itemTags(it), outcome)
-      row.append(el('span', 'id', `#${it.number}`), title, sub, el('span', 'archive-date', clock(it.closedAt)))
+      row.append(statusIcon(cancelled ? 'cancelled' : 'done'), el('span', 'id', `#${it.number}`), title, sub, el('span', 'archive-date', clock(it.closedAt)))
       li.append(row)
       list.append(li)
     }
@@ -468,71 +465,134 @@ function prose(str, ctx, { lines = CLAMP_LINES, cls = '' } = {}) {
   return box
 }
 
-const pill = (t) => el('span', 'pill', t)
+const list = (parts) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`)
+const times = (n) => (n > 1 ? ` ${n} times` : '')
 
-/** A comment: who, when, and the text. The owner's entries are set apart from the bot's. */
-function commentEntry(e, ctx, bot) {
+/** One comment, whole and formatted. An answer quotes its question. `body` is the text to show. */
+function commentEntry(e, ctx, bot, body = e.text) {
   const owner = e.actor === 'owner'
   const li = el('li', `event event-comment${owner ? ' event-owner' : ''}`)
   const head = el('div', 'entry-head')
   const name = e.actorName || (e.actor === 'bot' ? 'Another bot' : 'Someone')
-  head.append(owner ? el('span', 'avatar', 'Y') : botDot(e.actorName || bot), el('strong', 'entry-name', name), ...(owner || e.actorName || e.actor !== 'bot' ? [el('span', 'entry-role', owner ? 'owner' : 'bot')] : []), el('time', 'entry-at', clock(e.at)))
-  li.append(head, prose(e.text, ctx))
+  const who = owner ? el('span', 'face face-you') : face(e.actorName || bot)
+  if (owner) who.append(icon('you', 14))
+  head.append(who, el('strong', 'entry-name', name), ...(owner || e.actorName || e.actor !== 'bot' ? [el('span', 'entry-role sr-only', owner ? 'owner' : 'bot')] : []), el('time', 'entry-at', clock(e.at)))
+  li.append(head)
+  for (const q of e.quote ?? []) {
+    const p = el('p', 'quote')
+    p.append(icon('reply', 13), el('span', '', q))
+    li.append(p)
+  }
+  li.append(markdown(body, (t) => linkify(t, ctx)))
   return li
-}
-
-function botDot(name) {
-  const d = el('span', 'bot-dot')
-  let h = 0
-  for (const ch of String(name || '')) h = (h * 31 + ch.charCodeAt(0)) % 360
-  d.style.setProperty('--bot-hue', String(h))
-  d.setAttribute('aria-hidden', 'true')
-  return d
 }
 
 /** A status change or other event as one compact line (and its note, if any). */
 function lineEntry(e, ctx) {
   const li = el('li', 'event event-line')
   const line = el('p', 'line')
-  const who = e.actorName ? `${e.actorName}` : null
+  const state = (label) => {
+    const s = el('span', 'state-word')
+    s.append(statusIcon(label, 12), el('span', '', label))
+    return s
+  }
+  if (e.actorName) line.append(face(e.actorName, 's'))
   if (e.kind === 'status') {
-    if (e.from && e.to && e.from !== e.to) line.append(el('span', 'line-label', 'Status'), pill(e.from), el('span', 'arrow', '→'), pill(e.to))
-    else line.append(el('span', 'line-label', 'Status'), pill(e.to || e.from || 'changed'))
+    if (e.from && e.to && e.from !== e.to) line.append(el('span', 'line-label', 'Status'), state(e.from), el('span', 'arrow', '→'), state(e.to))
+    else line.append(el('span', 'line-label', 'Status'), e.to || e.from ? state(e.to || e.from) : el('span', '', 'changed'))
     if (e.from && e.from === e.to) line.append(el('span', 'line-quiet', 'updated'))
   } else if (e.kind === 'created') line.append(el('span', 'line-label', 'Created'))
   else if (e.kind === 'linked') line.append(el('span', 'line-label', e.count ? `Linked ${e.count} ${e.count === 1 ? 'link' : 'links'}` : 'Linked'))
   else line.append(el('span', 'line-label', 'Edited'))
-  if (who) line.append(el('span', 'line-quiet', `by ${who}`))
+  if (e.actorName) line.append(el('span', 'line-quiet', `by ${e.actorName}`))
   line.append(el('time', 'entry-at', clock(e.at)))
   li.append(line)
   if (e.text) li.append(prose(e.text, ctx, { cls: 'prose-quiet' }))
   return li
 }
 
-/** The activity, newest first, one group per day. */
-function timeline(events, ctx, bot, now) {
+/** What a run of events did, in a few words: "Alpha changed status 4 times and set 2 wake-ups". */
+function summarize(run) {
+  const count = (kind) => run.filter((e) => e.kind === kind).length
+  const wakeups = run.reduce((n, e) => n + (e.wakeups ?? 0), 0)
+  const links = run.reduce((n, e) => n + (e.kind === 'linked' ? Math.max(0, (e.count ?? 1) - (e.wakeups ?? 0)) : 0), 0)
+  const parts = []
+  if (count('created')) parts.push('added this item')
+  if (count('status')) parts.push(`changed status${times(count('status'))}`)
+  if (count('edited')) parts.push(`edited it${times(count('edited'))}`)
+  if (links) parts.push(links === 1 ? 'added a link' : `added ${links} links`)
+  if (wakeups) parts.push(wakeups === 1 ? 'set a wake-up' : `set ${wakeups} wake-ups`)
+  const names = [...new Set(run.map((e) => e.actorName).filter(Boolean))]
+  const did = list(parts)
+  return { name: names.length === 1 ? names[0] : null, text: names.length === 1 ? `${names[0]} ${did}` : `${did.charAt(0).toUpperCase()}${did.slice(1)}${names.length ? `, by ${list(names)}` : ''}` }
+}
+
+/** A run of events between comments: one line that opens to show them. */
+function foldEntry(run, ctx, open) {
+  const li = el('li', 'event event-fold')
+  const box = el('details', 'fold')
+  // Named by its oldest event, so it stays open whichever way round the list is.
+  const key = run.reduce((a, b) => (b.at < a.at ? b : a)).id
+  box.open = open.has(key)
+  box.addEventListener('toggle', () => (box.open ? open.add(key) : open.delete(key)))
+  const summary = el('summary', 'fold-line')
+  const { name, text: said } = summarize(run)
+  if (name) summary.append(face(name, 's'))
+  summary.append(el('span', 'fold-text', said), icon('chevron', 12, 'fold-chev'), el('time', 'entry-at', clock(run.at(-1).at)))
+  const inner = el('ol', 'timeline fold-list')
+  for (const e of run) inner.append(lineEntry(e, ctx))
+  box.append(summary, inner)
+  li.append(box)
+  return li
+}
+
+/** The activity, one group per day, oldest first unless asked. `ask` is the open question: its box
+ *  follows the comment that asked it, or closes the list when that comment is not among these. */
+function timeline(events, ctx, bot, now, { newest, ask, open }) {
   const wrap = el('div', 'days')
+  const ordered = newest ? events : [...events].reverse()
+  const answered = new Set(events.filter((e) => e.quote).flatMap((e) => e.quote))
   let key = null
-  let list = null
-  for (const e of events) {
+  let list_ = null
+  let run = []
+  const flush = () => {
+    if (run.length) list_.append(run.length === 1 ? lineEntry(run[0], ctx) : foldEntry(run, ctx, open))
+    run = []
+  }
+  for (const e of ordered) {
     const k = dayKey(e.at)
     if (k !== key) {
+      flush()
       key = k
       const day = el('section', 'day')
-      list = el('ol', 'timeline')
-      day.append(el('h4', 'day-head', dayLabel(e.at, now)), list)
+      list_ = el('ol', 'timeline')
+      day.append(el('h4', 'day-head', dayLabel(e.at, now)), list_)
       wrap.append(day)
     }
-    list.append(e.kind === 'comment' ? commentEntry(e, ctx, bot) : lineEntry(e, ctx))
+    if (e.kind !== 'comment') {
+      run.push(e)
+      continue
+    }
+    flush()
+    const asking = ask && e.id === ask.eventId
+    const li = commentEntry(e, ctx, bot, e.context && (asking || answered.size) ? e.context : e.text)
+    if (asking) li.append(ask.box(true))
+    list_.append(li)
+  }
+  flush()
+  if (ask && !events.some((e) => e.kind === 'comment' && e.id === ask.eventId)) {
+    const box = ask.box(false)
+    if (newest) wrap.children.length ? wrap.replaceChildren(box, ...wrap.children) : wrap.append(box)
+    else wrap.append(box)
   }
   return wrap
 }
 
-const chip = (text, aria, run) => {
+const chip = (name, text, aria, run) => {
   const b = el('button', 'chip')
   b.type = 'button'
   b.setAttribute('aria-label', aria)
-  b.append(el('span', 'chip-text', text), el('span', 'chip-icon', '↗'))
+  b.append(icon(name, 14), el('span', 'chip-text', text))
   b.addEventListener('click', run)
   return b
 }
@@ -578,26 +638,26 @@ function proofView(d, ctx) {
   return box
 }
 
-/** One item's real fields, as read on demand. A field Orca did not give is not shown. */
 /** One question Orca holds: its line and its choices, listed to read, not to press. */
 function decisionView(q, context) {
   const box = el('div', 'decision')
   if (q.question && q.question !== context) box.append(el('p', 'decision-question', q.question))
   if (q.options.length) {
-    const list = el('ol', 'options')
+    const list_ = el('ol', 'options')
     for (const o of q.options) {
       const li = el('li', 'option')
       li.append(el('span', 'option-label', o.label))
       if (o.recommended) li.append(el('span', 'badge', 'Recommended'))
       if (o.detail) li.append(el('span', 'option-detail', o.detail))
-      list.append(li)
+      list_.append(li)
     }
-    box.append(list)
+    box.append(list_)
   }
   return box
 }
 
-function detailView(d, { item = {}, openExternal, onNote, onShow, onChat, onOpenInOrca, findItem, openItem }) {
+/** One item's real fields, as read on demand. A field Orca did not give is not shown. */
+function detailView(d, { item = {}, openExternal, onNote, onShow, onChat, onOpenInOrca, findItem, openItem, order, open: opened, onOrder }) {
   const now = Date.now()
   const open = (url) =>
     Promise.resolve()
@@ -605,59 +665,46 @@ function detailView(d, { item = {}, openExternal, onNote, onShow, onChat, onOpen
       .then((r) => onNote(r && r.opened === false ? 'The link was not opened.' : ''), () => onNote('The link could not be opened.'))
   const ctx = { open, openItem, findItem: (n) => (n === d.number ? null : findItem(n)) }
   const sec = el('article', 'detail')
+  const action = (name, label, title, run) => {
+    const b = el('button', 'btn')
+    b.type = 'button'
+    b.title = title
+    b.append(icon(name), el('span', '', label))
+    b.addEventListener('click', run)
+    return b
+  }
 
-  // Summary: number, status, bot, the title, the times, and where it stands.
+  // The head: number and title, status and times, and the two ways out.
   const head = el('header', 'detail-head')
-  const top = el('div', 'card-top')
-  top.append(el('span', 'id', `#${d.number}`))
-  if (d.statusLabel) top.append(el('span', `badge${d.statusLabel === 'Done' || d.statusLabel === 'Cancelled' ? ' badge-quiet' : ''}`, d.statusLabel))
-  if (d.bot) top.append(botTag(d.bot))
-  top.append(...projectPills(item))
-  if (d.origin) top.append(el('span', 'origin', d.origin))
+  const words = el('div', 'detail-words')
+  const h = el('h2', 'detail-title')
+  h.append(el('span', 'num', `#${d.number}`), el('span', '', item.project ? item.name : d.title))
+  const meta = el('p', 'meta-line')
+  if (d.statusLabel) {
+    const s = el('span', 'state-word detail-status')
+    s.append(statusIcon(d.statusLabel), el('span', 'badge', d.statusLabel))
+    meta.append(s)
+  }
   const last = d.lastActivityAt || (d.events[0] && d.events[0].at) || null
-  const times = el('p', 'meta-line')
-  if (d.createdAt) times.append(text('origin', `Created ${finishedAt(d.createdAt)}`))
-  if (d.closedAt) times.append(text('origin', `Finished ${finishedAt(d.closedAt)}`))
+  if (d.createdAt) meta.append(text('origin', `Created ${finishedAt(d.createdAt)}`))
+  if (d.closedAt) meta.append(text('origin', `Finished ${finishedAt(d.closedAt)}`))
   else if (last) {
     const t = text('origin', `Last activity ${ago(last, now)}`)
     t.title = finishedAt(last)
-    times.append(t)
+    meta.append(t)
   }
-  head.append(top, el('h2', 'detail-title', item.project ? item.name : d.title), times)
+  words.append(h, meta)
+  const actions = el('div', 'actions detail-actions')
+  if (d.canChat && onChat) actions.append(action('chat', 'Open chat', 'Open the chat this item belongs to', onChat))
   if (d.canOpenInOrca && onOpenInOrca) {
-    const b = el('button', 'btn btn-primary detail-open', 'Open in Orca')
-    b.type = 'button'
-    b.title = 'Open this item in Orca, where you can change it'
-    b.addEventListener('click', onOpenInOrca)
-    head.append(b)
+    const b = action('ext', 'Open in Orca', 'Open this item in Orca, where you can change it', onOpenInOrca)
+    b.className = 'btn detail-open'
+    actions.append(b)
   }
-  const stand = d.question
-    ? ['Question for you', d.question.text || 'Orca holds a question for you.', null]
-    : d.waitNote
-      ? ['Waiting', d.waitNote.text, d.waitNote.at]
-      : null
-  if (stand) {
-    const box = el('div', 'standing')
-    const line = el('p', 'standing-text')
-    line.append(...linkify(stand[1], ctx))
-    box.append(el('span', 'standing-label', stand[0]), line)
-    if (stand[2]) box.append(el('span', 'standing-at', ago(stand[2], now)))
-    if (d.question) {
-      for (const q of d.question.decisions) box.append(decisionView(q, d.question.text))
-      const how = el('div', 'standing-how')
-      how.append(el('p', 'standing-hint', d.canChat ? 'Boatyard cannot answer for you. Answer in the chat that asked, or on the item in Orca.' : 'Boatyard cannot answer for you. Answer on the item in Orca.'))
-      if (d.canChat && onChat) {
-        const b = el('button', 'btn btn-primary', 'Open chat')
-        b.type = 'button'
-        b.addEventListener('click', onChat)
-        how.append(b)
-      }
-      box.append(how)
-    }
-    head.append(box)
-  }
+  head.append(words, actions)
   sec.append(head)
 
+  // The facts beside the activity (above it in the sidebar).
   const grid = el('div', 'detail-grid')
   const facts = el('div', 'facts')
   const main = el('div', 'main')
@@ -666,9 +713,22 @@ function detailView(d, { item = {}, openExternal, onNote, onShow, onChat, onOpen
     s.append(el('h3', 'section-head', heading), node)
     parent.append(s)
   }
-  if (d.doneMeans) block(facts, 'Done means', prose(d.doneMeans, ctx, { cls: 'prose-tight' }), ' callout')
+  const value = (...nodes) => {
+    const v = el('div', 'fact')
+    v.append(...nodes)
+    return v
+  }
+  const assignee = d.assignee || d.bot
+  if (assignee) block(facts, 'Assignee', value(...(assignee === 'You' ? [icon('you'), el('span', '', 'You')] : [botTag(assignee)])))
+  if (d.bot && d.bot !== assignee) block(facts, 'Bot', value(botTag(d.bot)))
+  if (item.pills?.length) block(facts, 'Project', value(...projectPills(item)))
+  const where = [d.origin, d.chatTitle && d.chatTitle !== d.origin ? d.chatTitle : null].filter(Boolean).join(' · ')
+  if (where) block(facts, 'Chat', value(icon('chat'), el('span', 'origin', where)))
+  const models = [...new Set(d.workers.filter((w) => w.model).map((w) => friendlyModel(w.agent, w.model)))]
+  const made = models.length ? models : (item.providers ?? []).map(providerName)
+  if (made.length) block(facts, 'Model', value(el('span', '', made.join(', '))))
   if (d.workers.length) {
-    const list = el('ul', 'detail-list')
+    const rows = el('ul', 'detail-list')
     for (const w of d.workers) {
       const li = el('li', 'worker-card')
       li.append(workerLine(w))
@@ -681,29 +741,78 @@ function detailView(d, { item = {}, openExternal, onNote, onShow, onChat, onOpen
         b.addEventListener('click', () => onShow(w.ref))
         li.append(b)
       }
-      list.append(li)
+      rows.append(li)
     }
-    block(facts, 'Workers', list)
+    block(facts, 'Workers', rows)
   }
   const prs = d.prs.filter((p) => GITHUB_PR.test(p.url))
   if (prs.length || d.urls.length) {
     const chips = el('div', 'chips')
     for (const p of prs) {
       const ref = p.ref || `pull request${p.number ? ` #${p.number}` : ''}`
-      chips.append(chip(`PR ${ref}${p.state ? ` · ${p.state}` : ''}`, `Open ${ref} on GitHub`, () => open(p.url)))
+      chips.append(chip('pr', `PR ${ref}${p.state ? ` · ${p.state}` : ''}`, `Open ${ref} on GitHub`, () => open(p.url)))
     }
-    for (const u of d.urls) chips.append(chip(u.label ? `${u.label} · ${u.host}` : u.host, `Open link ${u.host}`, () => open(u.url)))
+    for (const u of d.urls) chips.append(chip('link', u.label ? `${u.label} · ${u.host}` : u.host, `Open link ${u.host}`, () => open(u.url)))
     block(facts, 'Links', chips)
   }
+  if (d.doneMeans) block(facts, 'Done means', prose(d.doneMeans, ctx, { cls: 'prose-tight' }))
   if (d.description) block(facts, 'Description', prose(d.description, ctx))
+
+  if (d.waitNote) {
+    const box = el('div', 'standing standing-wait')
+    const line = el('p', 'standing-text')
+    line.append(...linkify(d.waitNote.text, ctx))
+    box.append(statusIcon('waiting'), el('span', 'standing-label', 'Waiting'), line)
+    if (d.waitNote.at) box.append(el('span', 'standing-at', ago(d.waitNote.at, now)))
+    main.append(box)
+  }
   const proof = proofView(d, ctx)
   if (proof) block(main, 'Proof', proof)
-  if (d.events.length) {
+
+  // The open question, listed to read. `inline` says the comment above already carries its words.
+  const ask = d.question
+    ? {
+        eventId: d.question.eventId,
+        box: (inline) => {
+          const q = d.question
+          const box = el('div', 'standing')
+          const label = el('p', 'standing-label')
+          // One question is its own heading.
+          const title = q.decisions.length === 1 ? q.decisions[0].question : null
+          label.append(statusIcon('needs_you', 15), el('span', '', title || 'Question for you'))
+          box.append(label)
+          if ((!inline && (!title || title !== q.text)) || !q.decisions.length) {
+            const line = el('p', 'standing-text')
+            line.append(...linkify(q.text || 'Orca holds a question for you.', ctx))
+            box.append(line)
+          }
+          for (const one of q.decisions) box.append(decisionView(one, title || (inline ? null : q.text)))
+          const how = el('div', 'standing-how')
+          how.append(el('p', 'standing-hint', d.canChat ? 'Boatyard cannot answer for you. Answer in the chat that asked, or on the item in Orca.' : 'Boatyard cannot answer for you. Answer on the item in Orca.'))
+          if (d.canChat && onChat) {
+            const b = action('chat', 'Answer in chat', 'Open the chat that asked', onChat)
+            b.className = 'btn btn-primary'
+            how.append(b)
+          }
+          box.append(how)
+          return box
+        }
+      }
+    : null
+  if (d.events.length || ask) {
     const hint = d.eventsTotal > d.events.length ? `newest ${d.events.length} of ${d.eventsTotal}` : String(d.eventsTotal)
-    const s = el('section', 'detail-block')
-    const h = el('h3', 'section-head')
-    h.append(el('span', null, 'Activity'), el('span', 'count', hint))
-    s.append(h, timeline(d.events, ctx, d.bot, now))
+    const s = el('section', 'detail-block activity')
+    const bar = el('div', 'activity-head')
+    const t = el('h3', 'section-head')
+    t.append(el('span', null, 'Activity'), el('span', 'count', hint))
+    const flip = el('button', 'btn btn-quiet sort')
+    flip.type = 'button'
+    flip.id = 'activity-order'
+    flip.append(icon('sort', 13), el('span', '', order.newest ? 'Newest first' : 'Oldest first'))
+    flip.title = order.newest ? 'Show the oldest first' : 'Show the newest first'
+    flip.addEventListener('click', onOrder)
+    bar.append(t, flip)
+    s.append(bar, timeline(d.events, ctx, d.bot, now, { newest: order.newest, ask, open: opened }))
     main.append(s)
   }
   grid.append(facts)
@@ -733,7 +842,7 @@ function typing(root) {
   const a = typeof document !== 'undefined' ? document.activeElement : null
   return Boolean(a && root.contains(a) && /^(input|textarea|select)$/i.test(a.tagName))
 }
-/** What had focus before an event refresh redraws the board: a card title or a lane tab, found again by id. */
+/** What had focus before an event refresh redraws the board: a card title or a control, found again by id. */
 function focusMark(root) {
   const a = typeof document !== 'undefined' ? document.activeElement : null
   if (!a || !root.contains(a)) return null
@@ -753,7 +862,6 @@ const withTimeout = (p, ms) =>
 /** `request()` resolves with the worker's `board.read` answer; nothing else supplies data. */
 export function mount(root, request, { timeoutMs = 30000, openExternal, subscribe, fullView = false, now = Date.now, every = setInterval } = {}) {
   root.classList.add('by')
-  let active = 'planned'
   let view = 'board' // board | status | bots | archive
   let busy = false
   let detail = null // { item, phase: loading | ok | error, data?, message?, note? } while one item is open
@@ -766,15 +874,21 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   const selection = createSelection()
   const filterState = { open: false }
   const doneShown = { extra: 0 } // rows opened with "Show 10 more"
+  const order = { newest: false } // the item page's activity, oldest first unless flipped
+  const openFolds = new Set() // folded runs of events that are open
 
   const head = el('header', 'head')
   const info = el('div', 'head-info')
+  const brand = el('div', 'brand')
+  brand.append(icon('boat', 18), el('span', 'brand-name', 'Boatyard'))
   const scope = el('p', 'scope', 'All bots · This computer')
   const fresh = el('p', 'fresh')
   fresh.setAttribute('role', 'status')
   info.append(scope, fresh)
-  const refresh = el('button', 'refresh', 'Refresh')
+  const refresh = el('button', 'refresh bar-icon')
   refresh.type = 'button'
+  refresh.title = 'Refresh'
+  refresh.append(icon('refresh', 15), el('span', 'sr-only', 'Refresh'))
   const notice = el('p', 'notice')
   notice.hidden = true
   const views = el('div', 'views')
@@ -784,13 +898,18 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   const attention = el('span', 'count count-warn')
   attention.hidden = true
   for (const [id, label] of [['board', 'Board'], ['status', 'Status'], ['bots', 'Bots'], ['archive', 'Archive']]) {
-    const b = el('button', 'view', label)
+    const b = el('button', 'view')
     b.type = 'button'
     b.addEventListener('click', () => {
       view = id
+      // A view button leaves any open item or bot page.
+      detail = null
+      detailSeq += 1
+      botPage = null
       if (state.phase === 'ok') draw()
       if (id === 'status') readStatusPage()
     })
+    b.append(icon(id, 15, 'view-icon'), el('span', null, label))
     if (id === 'status') b.append(attention)
     viewButtons[id] = b
     views.append(b)
@@ -800,9 +919,10 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   const fullNote = el('p', 'notice')
   fullNote.hidden = true
   if (fullView) {
-    const full = el('button', 'btn full', 'Full view')
+    const full = el('button', 'btn full bar-icon')
     full.type = 'button'
     full.title = 'Open Boatyard full size in the main editor'
+    full.append(icon('expand', 15), el('span', 'sr-only', 'Full view'))
     const say = (text) => {
       fullNote.textContent = text
       fullNote.hidden = !text
@@ -820,24 +940,21 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     actions.append(full)
   }
   actions.append(refresh)
-  head.append(info, actions, views, notice)
+  head.append(brand, views, info, actions, notice)
   const filterBox = el('div', 'filter-wrap')
-  const tabs = el('div', 'tabs')
-  tabs.setAttribute('role', 'tablist')
-  tabs.setAttribute('aria-label', 'Lanes')
   const board = el('div', 'board')
   const message = el('div', 'message')
   const done = el('div', 'done-wrap')
   const archive = el('div', 'archive-wrap')
   const botsBox = el('div', 'bots-wrap')
-  const back = el('button', 'btn back')
+  const back = el('button', 'back')
   back.type = 'button'
   back.hidden = true
   const detailBox = el('div', 'detail-wrap')
   detailBox.hidden = true
   const statusView = createStatusView({ request, openExternal, timeoutMs, now, onChange: () => showStatus() })
   statusView.node.hidden = true
-  root.append(head, fullNote, back, message, filterBox, tabs, board, done, archive, botsBox, statusView.node, detailBox)
+  root.append(head, fullNote, back, message, filterBox, board, done, archive, botsBox, statusView.node, detailBox)
 
   /** The tab's problem count, and the header line while the Status page is open. */
   function showStatus() {
@@ -868,6 +985,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
 
   let detailSeq = 0
   function openItem(it, trigger, prev = null) {
+    openFolds.clear()
     detail = { item: it, phase: 'loading', trigger, prev }
     const seq = (detailSeq += 1)
     if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, 0)
@@ -877,6 +995,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
         if (!detail || seq !== detailSeq) return
         detail = a && a.ok === true && a.item && a.item.id === it.id ? { ...detail, phase: 'ok', data: a.item } : { ...detail, phase: 'error', message: (a && typeof a.message === 'string' && a.message) || 'The item could not be read.' }
         draw()
+        if (typeof back.focus === 'function') back.focus()
       },
       (e) => {
         if (!detail || seq !== detailSeq) return
@@ -912,7 +1031,9 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   if (typeof document.addEventListener === 'function') document.addEventListener('keydown', (e) => e.key === 'Escape' && goBack())
 
   function drawDetail() {
-    tabs.hidden = board.hidden = done.hidden = archive.hidden = botsBox.hidden = filterBox.hidden = views.hidden = statusView.node.hidden = true
+    board.hidden = done.hidden = archive.hidden = botsBox.hidden = filterBox.hidden = statusView.node.hidden = true
+    views.hidden = false
+    for (const id of Object.keys(viewButtons)) viewButtons[id].setAttribute('aria-pressed', String(view === id))
     notice.hidden = true
     message.hidden = true
     back.hidden = false
@@ -938,8 +1059,11 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       note.hidden = !t
       detail.note = t
     }
-    detailBox.replaceChildren(note, detailView(detail.data, { item: detail.item, openExternal, onShow: (ref) => Promise.resolve().then(() => request('workspace.open', { uid: detail.item.id, ref })).then((a) => setNote(a && a.ok === true ? '' : (a && a.message) || 'The workspace could not be shown.'), () => setNote('The workspace could not be shown.')), onChat: () => Promise.resolve().then(() => request('item.chat', { uid: detail.item.id })).then((a) => setNote(a && a.ok === true ? '' : (a && a.message) || 'Orca could not open that chat.'), () => setNote('Orca could not open that chat.')), onOpenInOrca: () => Promise.resolve().then(() => request('item.open', { uid: detail.item.id })).then((a) => setNote(a && a.ok === true ? `Asked Orca to open #${detail.item.number}.` : (a && a.message) || 'Orca could not open that item.'), () => setNote('Orca could not open that item.')), onNote: setNote, findItem: (n) => [...state.data.items, ...state.data.finished].find((i) => i.number === n) || null, openItem: (it) => openItem(it, detail.trigger, detail) }))
-    if (typeof back.focus === 'function') back.focus()
+    detailBox.replaceChildren(note, detailView(detail.data, { item: detail.item, openExternal, onShow: (ref) => Promise.resolve().then(() => request('workspace.open', { uid: detail.item.id, ref })).then((a) => setNote(a && a.ok === true ? '' : (a && a.message) || 'The workspace could not be shown.'), () => setNote('The workspace could not be shown.')), onChat: () => Promise.resolve().then(() => request('item.chat', { uid: detail.item.id })).then((a) => setNote(a && a.ok === true ? '' : (a && a.message) || 'Orca could not open that chat.'), () => setNote('Orca could not open that chat.')), onOpenInOrca: () => Promise.resolve().then(() => request('item.open', { uid: detail.item.id })).then((a) => setNote(a && a.ok === true ? `Asked Orca to open #${detail.item.number}.` : (a && a.message) || 'Orca could not open that item.'), () => setNote('Orca could not open that item.')), onNote: setNote, findItem: (n) => [...state.data.items, ...state.data.finished].find((i) => i.number === n) || null, openItem: (it) => openItem(it, detail.trigger, detail), order, open: openFolds, onOrder: () => {
+      order.newest = !order.newest
+      drawDetail()
+      if (typeof root.querySelector === 'function') restoreFocus(root, { id: 'activity-order' })
+    } }))
   }
 
   function draw() {
@@ -952,13 +1076,12 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     }
     detail = null
     if (botPage && state.phase === 'ok' && !(state.data.botNames ?? []).includes(botPage.bot)) botPage = null
-    tabs.replaceChildren()
     board.replaceChildren()
     done.replaceChildren()
     archive.replaceChildren()
     botsBox.replaceChildren()
     filterBox.replaceChildren()
-    tabs.hidden = board.hidden = done.hidden = archive.hidden = botsBox.hidden = filterBox.hidden = statusView.node.hidden = true
+    board.hidden = done.hidden = archive.hidden = botsBox.hidden = filterBox.hidden = statusView.node.hidden = true
     views.hidden = state.phase !== 'ok'
     for (const id of Object.keys(viewButtons)) viewButtons[id].setAttribute('aria-pressed', String(view === id))
     notice.hidden = true
@@ -972,6 +1095,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       return showMessage(state.message, 'error', true)
     }
     const data = state.data
+    setFaces(data.avatars)
     // The Board draws this slice, including a hidden bot's Needs you item. The Archive lists the
     // same finished rows. Its filter drops only hidden bots and the projects only they use.
     // The Bots tab keeps `data` whole.
@@ -1009,7 +1133,6 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       notice.hidden = false
     }
     if (botPage) {
-      views.hidden = true
       back.hidden = false
       back.textContent = '← Back to Bots'
       botsBox.replaceChildren(botPageView({ page: botPage, data, request, onOpen: openItem }))
@@ -1060,37 +1183,14 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     }
 
     showFilter([...slice.items, ...recent], 'items', viewData)
-    const lanes = LANES
-    const buttons = {}
-    const sections = {}
-    tabs.hidden = board.hidden = false
-    tabs.style.setProperty('--lanes', String(lanes.length))
-    for (const lane of lanes) {
+    board.hidden = false
+    for (const lane of LANES) {
       const all = slice.items.filter((i) => i.status === lane.id)
       const items = shown(all)
       const hidden = all.length - items.length
       // A hidden Needs you item is marked on the lane itself, never only in the filter line.
       const lost = lane.id === 'needs_you' ? hidden : 0
       const lostMark = () => (lost ? [el('span', 'count count-lost', `+${lost}`)] : [])
-      const btn = el('button', 'tab')
-      btn.type = 'button'
-      btn.id = `tab-${lane.id}`
-      btn.setAttribute('role', 'tab')
-      btn.setAttribute('aria-controls', `lane-${lane.id}`)
-      btn.setAttribute('aria-label', `${lane.label}, ${items.length}${lost ? `, ${lost} hidden by the filter` : ''}`)
-      btn.append(el('span', lane.short ? 'tab-label tab-full' : 'tab-label', lane.label), ...(lane.short ? [el('span', 'tab-label tab-short', lane.short)] : []), el('span', `count${lane.id === 'needs_you' && items.length > 0 ? ' count-alert' : ''}`, String(items.length)), ...lostMark())
-      btn.addEventListener('click', () => select(lane.id))
-      btn.addEventListener('keydown', (e) => {
-        const i = lanes.findIndex((l) => l.id === lane.id)
-        const next = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? lanes.length - 1 : null
-        if (next === null) return
-        e.preventDefault()
-        const target = lanes[(next + lanes.length) % lanes.length].id
-        select(target)
-        buttons[target].focus()
-      })
-      buttons[lane.id] = btn
-      tabs.append(btn)
 
       const sec = el('section', 'lane')
       sec.dataset.lane = lane.id
@@ -1100,24 +1200,13 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       h.id = `head-${lane.id}`
       const counts = el('span', 'lane-counts')
       counts.append(el('span', `count${lane.id === 'needs_you' && items.length > 0 ? ' count-alert' : ''}`, String(items.length)), ...lostMark())
-      h.append(el('span', null, lane.label), counts)
+      h.append(statusIcon(lane.id, 15), el('span', null, lane.label), counts)
       sec.append(h)
       if (hidden) sec.append(el('p', `lane-hidden${lost ? ' lane-lost' : ''}`, `${hidden} hidden by the filter.`))
       else if (items.length === 0) sec.append(el('p', 'lane-empty', lane.empty))
       for (const it of items) sec.append(card(it, openItem))
-      sections[lane.id] = sec
       board.append(sec)
     }
-    function select(id) {
-      active = id
-      for (const lane of lanes) {
-        const on = lane.id === id
-        buttons[lane.id].setAttribute('aria-selected', String(on))
-        buttons[lane.id].tabIndex = on ? 0 : -1
-        sections[lane.id].dataset.active = String(on)
-      }
-    }
-    select(active)
     const narrow = root.clientWidth > 0 && root.clientWidth < NARROW_PX
     done.replaceChildren(doneView({ items: shown(recent), total: recent.length, older: older.length > 0, shown: doneShown, page: narrow ? DONE_ROWS_NARROW : DONE_ROWS, now: data.fetchedAt, onOpen: openItem }))
     done.hidden = false

@@ -312,7 +312,7 @@ class N {
   type = ''; disabled = false; _text = ''
   classList = { add() {}, remove() {} }
   constructor(tag: string) { this.tag = tag }
-  get textContent(): string { return this._text + this.children.map((c) => c.textContent).join(' ') }
+  get textContent(): string { return this._text + this.children.map((c) => c.textContent).filter(Boolean).join(' ') }
   set textContent(v: string) { this._text = v; this.children = [] }
   append(...n: N[]) { this.children.push(...n) }
   replaceChildren(...n: N[]) { this.children = n; this._text = '' }

@@ -2,6 +2,7 @@
 // was reported by Orca; one that was not says so.
 import { botSkills, confirmFlow } from './skillsui.js'
 import { friendlyModel, projectPills } from './names.js'
+import { face } from './face.js'
 
 const PAGE = 50
 const STATUS_GROUPS = [
@@ -424,12 +425,7 @@ export function botPageView({ page, data, request, onOpen }) {
   const head = el('header', 'bp-id')
   const row = el('div', 'bp-id-row')
   const name = el('h2', 'bp-name')
-  const dot = el('span', 'bot-dot')
-  let hue = 0
-  for (const ch of page.bot) hue = (hue * 31 + ch.charCodeAt(0)) % 360
-  dot.style.setProperty('--bot-hue', String(hue))
-  dot.setAttribute('aria-hidden', 'true')
-  name.append(dot, el('span', '', page.bot))
+  name.append(face(page.bot, 'l'), el('span', '', page.bot))
   const said = el('p', 'form-status error')
   said.setAttribute('role', 'status')
   const chat = button('Open chat', 'btn btn-quiet', () => {

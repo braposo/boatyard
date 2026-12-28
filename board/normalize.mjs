@@ -420,8 +420,11 @@ function detailEvent(e, names) {
   const base = { id, at, ...actorOf(e, names) }
   switch (e.kind) {
     case 'commented': {
-      const text = long(d.text)
-      return text ? { ...base, kind: 'comment', text } : null
+      // Whole comments: the page shows them in full.
+      const text = long(d.text, REPORT_MAX)
+      if (!text) return null
+      const context = d.ask && typeof d.ask === 'object' ? long(d.ask.context, REPORT_MAX) : null
+      return { ...base, kind: 'comment', text, ...(context ? { context } : {}) }
     }
     case 'status':
       return { ...base, kind: 'status', from: label(d.from), to: label(d.to), text: long(d.note, 400) }
@@ -429,8 +432,12 @@ function detailEvent(e, names) {
       return { ...base, kind: 'created' }
     case 'edited':
       return { ...base, kind: 'edited' }
-    case 'linked':
-      return { ...base, kind: 'linked', count: Array.isArray(d.links) ? Math.min(d.links.length, 99) : null }
+    case 'linked': {
+      const links = Array.isArray(d.links) ? d.links : null
+      // A linked automation is a wake-up the bot set for itself.
+      const wakeups = links ? links.filter((l) => String(l?.ref ?? l?.kind ?? l).startsWith('automation')).length : 0
+      return { ...base, kind: 'linked', count: links ? Math.min(links.length, 99) : null, ...(wakeups ? { wakeups: Math.min(wakeups, 99) } : {}) }
+    }
     default:
       return null
   }
@@ -466,12 +473,31 @@ function questionFrom(raw) {
   const q = Array.isArray(raw) ? raw[0] : raw && typeof raw === 'object' && Array.isArray(raw.questions) ? raw.questions[0] : raw
   if (!q || typeof q !== 'object') return null
   const held = Array.isArray(q.decisions) ? q.decisions.filter((d) => d && typeof d === 'object') : []
-  const text = long(q.text ?? (held.length ? q.gist : q.question ?? q.ask ?? q.prompt), 300)
+  // The event the question was asked in, so the page can show it at its place in the activity.
+  const eventId = str(q.eventId ?? raw.eventId, ID_RE)
+  const text = long(q.text ?? (held.length ? q.gist : q.question ?? q.ask ?? q.prompt), eventId ? REPORT_MAX : 300)
   const decisions = (held.length ? held : [{ options: q.options }])
     .slice(0, 4)
     .map((d) => ({ question: long(d.question, 300), options: choicesFrom(Array.isArray(d.replies) ? d.replies : d.options) }))
     .filter((d) => d.question || d.options.length)
-  return { text, decisions }
+  return { ...(eventId ? { eventId } : {}), text, decisions }
+}
+
+/** An owner's answer points at the event that asked, so the question can be quoted above it. The
+ *  answer's "question → answer" lines lose the question they would repeat. */
+function quoteAnswers(events, raw) {
+  const asked = new Map()
+  for (const e of raw) {
+    const list = e?.data?.ask?.questions
+    if (typeof e?.id === 'string' && Array.isArray(list)) asked.set(e.id, list.map((q) => long(q?.prompt ?? q?.question, 300)).filter(Boolean).slice(0, 4))
+  }
+  const byId = new Map(raw.map((e) => [e?.id, e?.data?.answers]))
+  return events.map((e) => {
+    const prompts = e.kind === 'comment' ? asked.get(byId.get(e.id)) : null
+    if (!prompts?.length) return e
+    const text = prompts.reduce((t, q) => t.replace(`${q} → `, ''), e.text)
+    return { ...e, quote: prompts, text }
+  })
 }
 
 function choicesFrom(list) {
@@ -535,7 +561,8 @@ export function normalizeDetail(page, uid) {
     if (name && typeof who.botId === 'string') names.set(who.botId, name)
   }
   const status = Object.hasOwn(STATUS, raw.status) ? raw.status : null
-  const all = (Array.isArray(page.result.events) ? page.result.events : []).map((e) => detailEvent(e, names)).filter(Boolean)
+  const rawEvents = Array.isArray(page.result.events) ? page.result.events : []
+  const all = quoteAnswers(rawEvents.map((e) => detailEvent(e, names)).filter(Boolean), rawEvents)
   all.sort((a, b) => b.at - a.at)
   const wait = raw.wait && typeof raw.wait === 'object' ? long(raw.wait.text, 300) : null
   return {
@@ -544,6 +571,8 @@ export function normalizeDetail(page, uid) {
     bot: str(raw.owner && raw.owner.name, BOT_NAME_RE),
     title: raw.title,
     origin: Object.hasOwn(ORIGIN, raw.chat?.kind) ? ORIGIN[raw.chat.kind] : null,
+    chatTitle: long(raw.chat?.title, 120),
+    assignee: raw.assignee?.kind === 'owner' || raw.assignee?.kind === 'user' ? 'You' : str(raw.assignee?.name, BOT_NAME_RE),
     statusLabel: label(raw.status),
     doneMeans: long(raw.doneMeans, 1200),
     description: long(raw.description, 2000),

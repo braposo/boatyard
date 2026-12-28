@@ -195,7 +195,7 @@ test('normalizeDetail keeps only real fields, bounded, newest first, github.com 
   assert.equal(d.eventsTotal, MAX_EVENTS + 5)
   assert.equal(d.events[0].id, `e${MAX_EVENTS + 4}`)
   assert.equal(d.events[0].actorName, 'You')
-  assert.ok(d.events[0].text.length <= 1501)
+  assert.equal(d.events[0].text.length, 2000) // a comment is kept whole
   assert.ok(!JSON.stringify(d).includes('private') && !JSON.stringify(d).includes('secret'))
   let code = null
   try { normalizeDetail(page, 'other') } catch (e) { code = e.code }
@@ -223,7 +223,7 @@ test('normalizeDetail reads the question lines and replies Orca stores', async (
   const { normalizeDetail } = await import('./normalize.mjs')
   const ask = (question: any) => normalizeDetail({ ok: true, result: { item: { uid: 'u1', number: 4, title: 'T', status: 'needs_you', question }, events: [] } }, 'u1').question
   const stored = { eventId: 'e1', text: 'Synthetic context.', gist: 'Short', decisions: [{ question: 'Which day?', replies: [{ label: 'Tuesday', recommended: true }, { label: 'Thursday' }] }, { question: 'Tell the team?', replies: [] }] }
-  assert.deepEqual(ask(stored), { text: 'Synthetic context.', decisions: [{ question: 'Which day?', options: [{ label: 'Tuesday', detail: null, recommended: true }, { label: 'Thursday', detail: null, recommended: false }] }, { question: 'Tell the team?', options: [] }] })
+  assert.deepEqual(ask(stored), { eventId: 'e1', text: 'Synthetic context.', decisions: [{ question: 'Which day?', options: [{ label: 'Tuesday', detail: null, recommended: true }, { label: 'Thursday', detail: null, recommended: false }] }, { question: 'Tell the team?', options: [] }] })
   assert.equal(ask({ gist: 'Only a gist', decisions: [{ question: 'Go?', replies: [] }] }).text, 'Only a gist')
   assert.deepEqual(ask({ question: 'Old ask?' }), { text: 'Old ask?', decisions: [] })
 })

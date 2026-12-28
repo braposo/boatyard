@@ -250,7 +250,8 @@ export async function readItem(uid, run = runCli, paths = new Map(), asked = {})
   const page = await readShow(run, uid)
   const detail = normalizeDetail(page, uid)
   // For the worker only, like the paths: the chat ids never reach a panel.
-  if (detail.question) Object.assign(asked, askedFrom(page))
+  // With a question, the chat that asked it; else the item's own chat.
+  Object.assign(asked, askedFrom(detail.question ? page : { result: { item: page.result.item, events: [] } }) ?? {})
   const refs = [...new Set(detail.workers.map((w) => w.ref).filter(isDispatchRef))]
   const infoByRef = new Map()
   await Promise.all(

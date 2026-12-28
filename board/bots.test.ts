@@ -17,7 +17,7 @@ class N {
   style = { setProperty() {} }; dataset: Record<string, string> = {}; disabled = false; tabIndex = 0
   focus() {}
   constructor(tag: string) { this.tag = tag }
-  get textContent(): string { return this._text + this.children.map((c) => c.textContent).join(' ') }
+  get textContent(): string { return this._text + this.children.map((c) => c.textContent).filter(Boolean).join(' ') }
   set textContent(v: string) { this._text = v; this.children = [] }
   get lastChild() { return this.children[this.children.length - 1] }
   append(...n: N[]) { this.children.push(...n) }

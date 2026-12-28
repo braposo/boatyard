@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+No new permissions.
+
+### Removed
+
+- The lane switcher in the sidebar. The four lanes are now stacked there, from Planned to Needs you.
+- **Show more** on item comments. Comments are shown whole.
+
+### Changed
+
+- A new look on every page: one bar for the views and Refresh, Orca's own theme colours, an icon and colour for each status, and your bots' pictures in place of the coloured dots. Bot, project and provider are plain text.
+- Boatyard brings Geist and Geist Mono (SIL Open Font License), because Orca's Geist does not load in plugin panels. A font you chose in Orca is still used.
+- Item page: activity on the left and facts in a side panel, or facts above activity in the sidebar. Activity starts with the oldest entry, with a button to flip it. Comments show their formatting, an answer quotes its question, and runs of status, link and wake-up events fold into one line.
+- An open question is an amber block where it was asked, with its choices and **Answer in chat**.
+- Status shows what needs you and the running work as rows, and usage as one strip. Bots shows one row per bot.
+
 ## 0.23.1
 
 No new permissions.
