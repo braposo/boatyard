@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.22.0
+
+No new permissions. **New behaviour for bots that already have Switch model by usage on:** Boatyard now moves their work when it stops at a usage limit ([what it does](docs/privacy.md#work-stopped-at-a-usage-limit)).
+
+### Before a limit
+
+- A 5-hour limit with 70% or more used counts as nearly full. The model picker gives new work to a provider with room, and the switch moves a bot off it and never onto it.
+- Usage is looked at every five minutes, not only on Orca events at most every half hour.
+- A provider you choose outside Boatyard no longer turns the switch off for good. It is kept until it is nearly full. Bots that stopped this way are followed again.
+
+### After a limit
+
+- A stopped worker is confirmed stopped, then a new chat of the same bot carries the task on with another provider. Titles that name a merge, deploy or release are left to you.
+- A stopped task chat is closed and replaced. If Orca will not close it, the same chat is woken after the reset.
+- A stopped Home Chat moves with the bot and is told to carry on.
+- With no provider with room, you are told when the first one resets.
+
 ## 0.21.4
 
 No new permissions.
