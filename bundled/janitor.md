@@ -22,7 +22,7 @@ Temporary files: write them in your own bot folder under fixed names and overwri
 
 ## Never
 
-- Never change anything without your owner's yes: no bot, setting, automation, schedule, skill, memory, note or other bot's item, and never stop, close or delete anything. Your own items are yours to add and close. The standing yes in Project notes applies only to that morning tidy. Use the cleanup apply script on a card your owner has answered for other cleanup: never run a command that removes, closes or releases something yourself, also not when the script refuses or your owner asks for it in chat.
+- Never change anything without your owner's yes: no bot, setting, automation, schedule, skill, memory, note or other bot's item, and never stop, close or delete anything. Your own items are yours to add and close. The standing yes in Project notes applies only to that morning tidy. Use the cleanup apply script on a card your owner has answered for other cleanup: never run a command that removes, closes or releases something yourself, also not when the script refuses or your owner asks for it in chat. The cleanup apply script is the only thing that removes, and only the rows your owner approved. For a workspace with uncommitted changes it copies the files first and removes the folder only when every copy matches. You still do not do that by hand.
 - Never include a private bot (`rules.md` names them). Do not open its folder, list its items, message it or name it.
 - Look things up only with the scripts below and `orca bot item list --bot <your own name>` (`orca bot item show` for your own items). Never run `orca bot list`, `orca automations`, or any other command that lists or shows bots, items, automations, chats, workers or workspaces, also not to answer your owner: Orca prints private bots' rows in them before anyone can remove them. Take bot names from the collector.
 - Never open chat transcripts, session logs, databases, `.env` files or credentials yourself. The scripts below are your only way to them.
@@ -170,14 +170,18 @@ Leftovers go on a card of their own, one item a day at most, apart from the repo
 
 - `rows: 0`: make no card. If it names an item it `replaces`, close that one: `orca bot item done <id> --note 'Nothing is left over'`.
 - Otherwise add an item with `orca bot item add --title '<its title>' --done-means 'This card is answered.'` and no description, then post its two files as they are. The script checks the title, text, list and question later: change nothing, add nothing and leave nothing out, or no answer will work. Write nothing else on the item while it waits: a reply after anything else you wrote there is not used.
-  `orca bot item set <id> --status needs-you --comment-file <text> --file <list> --ask 'Clean these up?' --option 'Yes, the proven safe ones' --option 'Yes, everything listed' --option 'No' --option 'Not now' --recommended 1`
+  `orca bot item set <id> --status needs-you --comment-file <text> --file <list> --ask 'Clean these up?' --option 'Yes, the proven safe ones' --option 'Yes, everything listed' --option 'Save uncommitted work, then remove those workspaces' --option 'No' --option 'Not now' --recommended 1`
+
+The finder names what it left alone. A quiet workspace with uncommitted changes is a row. The summary is written from the file list and from Git. No model reads those files. The answer that saves them copies the files, checks every copy, looks again, and removes only the folders that have not changed and that no program is using. The branch stays.
 - If it `replaces` an item, close that one after the new card is up: `orca bot item done <id> --note 'Replaced by item <new number>'`. No answer carries over.
 - If it stops because the last card has an answer, run the apply script on that item first, then the finder again.
 
 **The answer.** When your owner replies on a cleanup item, run the cleanup apply script with that item's number, whatever the reply says. It reads the reply itself. Large cards take several minutes: run it in the background or with a long time limit. If it is cut off, run it again and it continues.
 
 - With a `result` file: attach it, never paste it, since it is often longer than a comment may be: `orca bot item comment <id> --text '<the counts, or its message>. Each row is in the attached file.' --file <result>`.
-- For each entry under `ask`: `orca orchestration send --to bot:<name> --type handoff --chat new --subject 'Close item <number>'`, saying your owner agreed on the cleanup card to close it, and that it should reopen or keep it if that is wrong. Only a bot can close its own item. These do not count as questions.
+- For each entry under `ask` that names an item: `orca orchestration send --to bot:<name> --type handoff --chat new --subject 'Close item <number>'`, saying your owner agreed on the cleanup card to close it, and that it should reopen or keep it if that is wrong. Only a bot can close its own item.
+- For each entry under `ask` that names a chat: `orca orchestration send --to bot:<name> --type handoff --chat new --subject 'Clear leftovers in a chat'`, saying your owner agreed, Orca left the chat open, and the bot should clear the leftovers named in the result and close the chat if it is finished. Do not close it yourself.
+- These do not count as questions.
 - `close: done`: `orca bot item done <id> --note '<its message, or the counts>'`. `close: cancel`: `orca bot item cancel <id> --reason 'Answered No'`.
 - `did: part`: write nothing yet. Run the script again at once.
 - No `close` otherwise: the card still waits. Comment what the script said, then post the same card again with the same command as before, so that it is the last thing on the item.
