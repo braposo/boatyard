@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.23.0
+
+### Removed
+
+- The Workers tab, and with it its totals: the agent and model breakdown, and the workspace and pull request counts. Status, below, replaces it.
 
 No new permissions.
 
