@@ -6,6 +6,9 @@ import { liveWorkers, mergeFinished, normalizeBotWork, normalizeSupervised } fro
 import { readAgents } from './live.mjs'
 import { createWorkersView } from './workersview.js'
 
+// These mounts must not read the settings file in the real home folder.
+const settingsStub = { read: async () => ({ privateBots: [] as string[], packs: {} }), publish: async () => false, projects: () => ({}) }
+
 // Synthetic data only: invented names, ids and paths. The CLI and the host are mocks; nothing real is touched.
 const CHAT_HOME = '11111111-1111-4111-8111-111111111111'
 const CHAT_NEW = '22222222-2222-4222-8222-222222222222'
@@ -64,7 +67,7 @@ async function setup(over: { run?: (k: string) => string | undefined; agentList?
     }
   })
   const board = { items: [], bots: 1, skippedBots: 0, pageCount: 1, truncated: false, countsMatch: true, usage: [], usageKnown: true, finished: [], finishedKnown: true, workersRead: 0, workersTotal: 0 }
-  const worker = await mountWorker({ default: createActivate({ read: async () => board, run, now: () => t, agents: (h: any) => readAgents(h) }) }, { host })
+  const worker = await mountWorker({ default: createActivate({ defaults: settingsStub, read: async () => board, run, now: () => t, agents: (h: any) => readAgents(h) }) }, { host })
   const read = async () => {
     t += 3000
     const r: any = await worker.request('workers.read')
@@ -274,7 +277,7 @@ test('chat-mode workers with no terminal pane are listed as running, with stats 
   }
   const host = mockHost({ results: { 'workspace.list': { workspaces: chatOnly.map((w) => ({ ...w, status: { ...w.status, terminalCount: 0 } })), truncated: false }, 'agents.list': { agents: [] } } })
   const board = { items: [{ id: 'u1', number: 1, title: 'T', bot: 'Alpha Bot', status: 'in_progress', workers: [{ ref: 'ctx_ask', model: 'model-c', workspace: 'from-board' }] }], bots: 1, skippedBots: 0, pageCount: 1, truncated: false, countsMatch: true, usage: [], usageKnown: true, finished: [], finishedKnown: true, workersRead: 1, workersTotal: 1 }
-  const worker = await mountWorker({ default: createActivate({ read: async () => board, run, agents: (h: any) => readAgents(h) }) }, { host })
+  const worker = await mountWorker({ default: createActivate({ defaults: settingsStub, read: async () => board, run, agents: (h: any) => readAgents(h) }) }, { host })
   await worker.request('board.read')
   const r: any = await worker.request('workers.read')
   assert.deepEqual(r.running.map((w: any) => [w.name, w.state, w.model, w.workspace, w.canRead, w.canFocus, Boolean(w.canStop), Boolean(w.canKeepOpen), Boolean(w.canOpenWorkspace)]), [

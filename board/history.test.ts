@@ -2,6 +2,9 @@ import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { createActivate } from '../worker.mjs'
 import { DAY_MS, HISTORY_KEY, HOUR_MS, KEEP_MS, MAX_SAMPLES, addSnapshot, analyzeUsage, analyzeWindow, sanitize, toStored } from './history.mjs'
 
+// These mounts must not read the settings file in the real home folder.
+const settingsStub = { read: async () => ({ privateBots: [] as string[], packs: {} }), publish: async () => false, projects: () => ({}) }
+
 // Synthetic numbers only.
 const T0 = 1800000000000
 const win = (p: number, at: number) => ({ usedPercent: p, resetsAt: at })
@@ -137,7 +140,7 @@ const board = { items: [], bots: 1, skippedBots: 0, pageCount: 1, truncated: fal
 test('board.read stores one snapshot per read in the plugin storage and returns the trend', async () => {
   const host = mockHost({})
   let t = T0
-  const worker = await mountWorker({ default: createActivate({ read: async () => board, now: () => t }) }, { host })
+  const worker = await mountWorker({ default: createActivate({ defaults: settingsStub, read: async () => board, now: () => t }) }, { host })
   const out: any = await worker.request('board.read')
   assert.equal(out.ok, true)
   assert.equal(out.usageTrend[0].provider, 'claude')
@@ -166,7 +169,7 @@ test('a failed history save still returns the trend from saved readings', async 
     storage: { [HISTORY_KEY]: { v: 1, providers: { claude: rows } } },
     results: { 'storage.set': () => { throw new Error('storage full') } }
   })
-  const worker = await mountWorker({ default: createActivate({ read: async () => board, now: () => T0 + 6 * HOUR_MS }) }, { host })
+  const worker = await mountWorker({ default: createActivate({ defaults: settingsStub, read: async () => board, now: () => T0 + 6 * HOUR_MS }) }, { host })
   const out: any = await worker.request('board.read')
   assert.equal(out.ok, true)
   assert.equal(out.usageTrend[0].provider, 'claude')
@@ -177,13 +180,13 @@ test('a failed history save still returns the trend from saved readings', async 
 
 test('nothing is recorded when usage is empty, and corrupt stored history is replaced', async () => {
   const host = mockHost({ storage: { [HISTORY_KEY]: 'garbage' } })
-  const worker = await mountWorker({ default: createActivate({ read: async () => ({ ...board, usage: [] }), now: () => T0 }) }, { host })
+  const worker = await mountWorker({ default: createActivate({ defaults: settingsStub, read: async () => ({ ...board, usage: [] }), now: () => T0 }) }, { host })
   const out: any = await worker.request('board.read')
   assert.equal(out.usageTrend, undefined)
   assert.equal(host.data().storage[HISTORY_KEY], 'garbage')
   await worker.deactivate()
   const host2 = mockHost({ storage: { [HISTORY_KEY]: 'garbage' } })
-  const w2 = await mountWorker({ default: createActivate({ read: async () => board, now: () => T0 }) }, { host: host2 })
+  const w2 = await mountWorker({ default: createActivate({ defaults: settingsStub, read: async () => board, now: () => T0 }) }, { host: host2 })
   const o2: any = await w2.request('board.read')
   assert.equal(o2.ok, true)
   assert.equal((host2.data().storage[HISTORY_KEY] as any).providers.claude.length, 1)

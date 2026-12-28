@@ -120,16 +120,22 @@ test('a refused custom form shows the reason and no request text', async () => {
 })
 
 test('the worker answers offer.build, starts no process and stores nothing', async () => {
-  const host = mockHost({})
-  const worker = await mountWorker({ default: createActivate({ read: async () => { throw new Error('unused') } }) }, { host })
-  const ok: any = await worker.request('offer.build', { name: 'Example Bot', purpose: 'Keeps things tidy.', audience: 'the owner', never: 'Never email anyone.' })
-  assert.equal(ok.ok, true)
-  assert.equal(ok.argv[0], 'bot')
-  const bad: any = await worker.request('offer.build', { name: '', purpose: 'x', audience: 'y', never: 'z' })
-  assert.equal(bad.ok, false)
-  assert.deepEqual(host.data().storage, {})
-  assert.deepEqual(worker.refusals, [])
-  await worker.deactivate()
+  const home = mkdtempSync(join(tmpdir(), 'bt-offer-'))
+  try {
+    const host = mockHost({})
+    const defaults = createDefaults({ home, probe: async () => false })
+    const worker = await mountWorker({ default: createActivate({ home, defaults, read: async () => { throw new Error('unused') } }) }, { host })
+    const ok: any = await worker.request('offer.build', { name: 'Example Bot', purpose: 'Keeps things tidy.', audience: 'the owner', never: 'Never email anyone.' })
+    assert.equal(ok.ok, true)
+    assert.equal(ok.argv[0], 'bot')
+    const bad: any = await worker.request('offer.build', { name: '', purpose: 'x', audience: 'y', never: 'z' })
+    assert.equal(bad.ok, false)
+    assert.deepEqual(host.data().storage, {})
+    assert.deepEqual(worker.refusals, [])
+    await worker.deactivate()
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
 })
 
 test('the Bots tab shows the three-part switch, keeps Usage on the Board only, and switches panels', async () => {

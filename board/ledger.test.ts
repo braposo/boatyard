@@ -3,6 +3,9 @@ import { createActivate } from '../worker.mjs'
 import { readAgents } from './live.mjs'
 import { computeStats, mergeFinished, normalizeBotWork, normalizeSupervised } from './ledger.mjs'
 
+// This mount must not read the settings file in the real home folder.
+const settingsStub = { read: async () => ({ privateBots: [] as string[], packs: {} }), publish: async () => false, projects: () => ({}) }
+
 // Synthetic data only.
 const botWork = (items: any[]) => ({ ok: true, result: { items, workspaces: [], botName: 'Alpha' } })
 const supervised = (workers: any[]) => ({ ok: true, result: { workers } })
@@ -92,7 +95,7 @@ test('worker: workers.read merges terminals with bot work and supervised workers
     throw new Error('unexpected ' + k)
   }
   const host = mockHost({ results: { 'workspace.list': { workspaces: ws, truncated: false }, 'agents.list': { agents } } })
-  const worker = await mountWorker({ default: createActivate({ read: async () => ({ items: [], bots: 1, skippedBots: 0, pageCount: 1, truncated: false, countsMatch: true, usage: [], usageKnown: true, finished: [], finishedKnown: true, workersRead: 0, workersTotal: 0 }), run, agents: (h: any) => readAgents(h) }) }, { host })
+  const worker = await mountWorker({ default: createActivate({ defaults: settingsStub, read: async () => ({ items: [], bots: 1, skippedBots: 0, pageCount: 1, truncated: false, countsMatch: true, usage: [], usageKnown: true, finished: [], finishedKnown: true, workersRead: 0, workersTotal: 0 }), run, agents: (h: any) => readAgents(h) }) }, { host })
   const r: any = await worker.request('workers.read')
   assert.equal(r.ok, true)
   assert.equal(r.running.length, 1)

@@ -8,19 +8,23 @@ import { REFRESH_GAP_MS, buildWorkers, cleanOutput, createAgentAlerts, createThr
 function fakeTime() {
   let t = 100000
   let id = 0
-  const pending = new Map<number, { at: number; fn: () => void }>()
+  const pending = new Map<number, { at: number; fn: () => void | Promise<unknown> }>()
+  // The promise for whatever the last advance started. Waiting on it finishes with the refresh.
+  let done = Promise.resolve()
   return {
     now: () => t,
-    setTimer: (fn: () => void, ms: number) => { id += 1; pending.set(id, { at: t + ms, fn }); return id },
+    setTimer: (fn: () => void | Promise<unknown>, ms: number) => { id += 1; pending.set(id, { at: t + ms, fn }); return id },
     clearTimer: (h: number) => { pending.delete(h) },
     advance(ms: number) {
       t += ms
-      for (const [h, p] of [...pending]) if (p.at <= t) { pending.delete(h); p.fn() }
+      const started: Promise<unknown>[] = []
+      for (const [h, p] of [...pending]) if (p.at <= t) { pending.delete(h); started.push(Promise.resolve(p.fn())) }
+      if (started.length) done = Promise.all(started).then(() => {})
     },
+    idle: () => done,
     get timers() { return pending.size }
   }
 }
-const idle = () => new Promise((r) => setTimeout(r, 20))
 
 test('throttle: a burst of events runs once, then once more after the gap', async () => {
   const time = fakeTime()
@@ -29,19 +33,19 @@ test('throttle: a burst of events runs once, then once more after the gap', asyn
   for (let i = 0; i < 20; i += 1) th.request()
   assert.equal(time.timers, 1, 'one timer for twenty requests')
   time.advance(0)
-  await idle()
+  await time.idle()
   assert.equal(runs, 1)
   for (let i = 0; i < 20; i += 1) th.request()
   time.advance(REFRESH_GAP_MS - 1)
-  await idle()
+  await time.idle()
   assert.equal(runs, 1, 'not again inside the gap')
   time.advance(1)
-  await idle()
+  await time.idle()
   assert.equal(runs, 2)
   // Nothing asked, nothing armed: there is no polling timer.
   assert.equal(time.timers, 0)
   time.advance(REFRESH_GAP_MS * 10)
-  await idle()
+  await time.idle()
   assert.equal(runs, 2)
   th.stop()
 })
@@ -53,11 +57,11 @@ test('throttle: a request during a run is folded into one follow-up; a failing t
   th = createThrottle({ task: async () => { runs += 1; if (runs === 1) { th.request(); th.request(); throw new Error('boom') } }, now: time.now, setTimer: time.setTimer, clearTimer: time.clearTimer })
   th.request()
   time.advance(0)
-  await idle()
+  await time.idle()
   assert.equal(runs, 1)
   assert.equal(time.timers, 1)
   time.advance(REFRESH_GAP_MS)
-  await idle()
+  await time.idle()
   assert.equal(runs, 2)
   assert.equal(time.timers, 0)
   th.stop()
@@ -201,17 +205,32 @@ test('worker list shape: name, agent, model, workspace, status, since; ids stay 
 const board = (items: any[]) => ({ items, bots: 1, skippedBots: 0, pageCount: 1, truncated: false, countsMatch: true, usage: [], usageKnown: true, finished: [], finishedKnown: true, workersRead: 0, workersTotal: 0 })
 const item = (id: string, status: string) => ({ id, number: Number(id.replace(/\D/g, '')) || 1, title: `Synthetic ${id}`, bot: 'Alpha', status, workers: [] })
 
+// Settings stay in memory. A read of the real home folder made the refresh miss a fixed wait.
+const settingsStub = { read: async () => ({ privateBots: [] as string[], packs: {} }), publish: async () => false, projects: () => ({}) }
+
 async function live(opts: { reads: any[]; results?: Record<string, unknown> }) {
   const time = fakeTime()
   const notes: any[] = []
   const bar: any[] = []
   const h = mockHost({ results: { 'notifications.show': (p: any) => { notes.push(p); return { delivered: true } }, 'statusBar.update': (p: any) => { bar.push(p); return { ok: true } }, ...opts.results } })
   let reads = 0
+  let markSeeded: () => void = () => {}
+  const seeded = new Promise<void>((r) => { markSeeded = r })
   const worker = await mountWorker(
-    { default: createActivate({ run: async () => { throw Object.assign(new Error('cli_missing'), { code: 'cli_missing' }) }, read: async () => { const b = opts.reads[Math.min(reads, opts.reads.length - 1)]; reads += 1; return b }, now: time.now, agents: (hh: any) => readAgents(hh), timers: { setTimer: time.setTimer, clearTimer: time.clearTimer } }) },
+    { default: createActivate({
+      defaults: settingsStub,
+      run: async () => { throw Object.assign(new Error('cli_missing'), { code: 'cli_missing' }) },
+      read: async () => { const b = opts.reads[Math.min(reads, opts.reads.length - 1)]; reads += 1; return b },
+      now: time.now,
+      agents: async (hh: any) => {
+        try { return await readAgents(hh) }
+        finally { queueMicrotask(() => queueMicrotask(markSeeded)) }
+      },
+      timers: { setTimer: time.setTimer, clearTimer: time.clearTimer }
+    }) },
     { host: h }
   )
-  return { time, notes, bar, worker, h, reads: () => reads }
+  return { time, notes, bar, worker, h, reads: () => reads, seeded }
 }
 const status = { 'workspace.list': { workspaces: ws, truncated: false }, 'agents.list': (p: any) => ({ agents: agentRows[p.workspaceId] ?? [] }) }
 const ev = (state: string, extra: object = {}) => ({ workspaceId: 'w1', paneKey: 'pane-1', terminalId: 't1', title: 'Fix the parser', state, receivedAt: 1, ...extra }) as any
@@ -219,7 +238,7 @@ const ev = (state: string, extra: object = {}) => ({ workspaceId: 'w1', paneKey:
 test('worker: the status bar shows the Needs you count and the first read is silent', async () => {
   const l = await live({ reads: [board([item('a1', 'needs_you'), item('b2', 'planned')])], results: status })
   l.time.advance(0)
-  await idle()
+  await l.time.idle()
   assert.equal(l.reads(), 1)
   assert.equal(l.bar.at(-1).text, '\u26F5\uFE0E 1')
   assert.equal(l.bar.at(-1).tone, 'warning')
@@ -230,20 +249,20 @@ test('worker: the status bar shows the Needs you count and the first read is sil
 
 test('worker: a newly arrived Needs you item notifies once, never again for the same change', async () => {
   const l = await live({ reads: [board([]), board([item('a1', 'needs_you')]), board([item('a1', 'needs_you')]), board([item('a1', 'needs_you'), item('b2', 'needs_you')])], results: status })
-  l.time.advance(0); await idle()
+  l.time.advance(0); await l.time.idle()
   assert.equal(l.bar.at(-1).text, '\u26F5\uFE0E 0')
   assert.equal(l.bar.at(-1).tone, 'neutral')
   await l.worker.emit('workspace.created', { workspaceId: 'x', kind: 'worktree', path: '/x', branch: 'b' })
-  l.time.advance(REFRESH_GAP_MS); await idle()
+  l.time.advance(REFRESH_GAP_MS); await l.time.idle()
   assert.equal(l.notes.length, 1)
   assert.deepEqual(l.notes[0], { title: 'Needs you', body: 'Alpha: Synthetic a1' })
   assert.equal(l.bar.at(-1).text, '\u26F5\uFE0E 1')
   assert.equal(l.bar.at(-1).tone, 'warning')
   await l.worker.emit('workspace.removed', { workspaceId: 'x', kind: 'worktree', path: '/x' })
-  l.time.advance(REFRESH_GAP_MS); await idle()
+  l.time.advance(REFRESH_GAP_MS); await l.time.idle()
   assert.equal(l.notes.length, 1, 'same item, same state: no repeat')
   await l.worker.emit('workspace.created', { workspaceId: 'y', kind: 'worktree', path: '/y', branch: 'b' })
-  l.time.advance(REFRESH_GAP_MS); await idle()
+  l.time.advance(REFRESH_GAP_MS); await l.time.idle()
   assert.equal(l.notes.length, 2)
   assert.equal(l.notes[1].body, 'Alpha: Synthetic b2')
   assert.equal(l.bar.at(-1).text, '\u26F5\uFE0E 2')
@@ -253,23 +272,23 @@ test('worker: a newly arrived Needs you item notifies once, never again for the 
 
 test('worker: events refresh at most once per 5 seconds and tell open panels', async () => {
   const l = await live({ reads: [board([])], results: status })
-  l.time.advance(0); await idle()
+  l.time.advance(0); await l.time.idle()
   assert.equal(l.reads(), 1)
   for (let i = 0; i < 30; i += 1) await l.worker.emit('agent.status.changed', ev(i % 2 ? 'working' : 'done'))
-  l.time.advance(REFRESH_GAP_MS - 1); await idle()
+  l.time.advance(REFRESH_GAP_MS - 1); await l.time.idle()
   assert.equal(l.reads(), 1, 'a burst inside the gap reads nothing yet')
-  l.time.advance(1); await idle()
+  l.time.advance(1); await l.time.idle()
   assert.equal(l.reads(), 2, 'one read for the whole burst')
   assert.deepEqual(l.worker.posts.at(-1), { event: 'board.changed', payload: { at: l.time.now() } })
-  l.time.advance(REFRESH_GAP_MS * 6); await idle()
+  l.time.advance(REFRESH_GAP_MS * 6); await l.time.idle()
   assert.equal(l.reads(), 2, 'no timer polling')
   await l.worker.deactivate()
 })
 
 test('worker: an agent moving to blocked or waiting notifies once; startup state is quiet', async () => {
   const l = await live({ reads: [board([])], results: status })
-  l.time.advance(0); await idle()
-  await idle()
+  l.time.advance(0); await l.time.idle()
+  await l.seeded
   // t2 was already waiting when the worker started: not announced.
   await l.worker.emit('agent.status.changed', ev('waiting', { terminalId: 't2', paneKey: 'pane-2', title: 'Seeded' }))
   assert.equal(l.notes.length, 0)
@@ -288,9 +307,9 @@ test('worker: an agent moving to blocked or waiting notifies once; startup state
 
 test('worker: a refused notification or status bar update never breaks the refresh', async () => {
   const l = await live({ reads: [board([]), board([item('a1', 'needs_you')])], results: { ...status, 'notifications.show': () => { throw new Error('no') }, 'statusBar.update': () => { throw new Error('no') } } })
-  l.time.advance(0); await idle()
+  l.time.advance(0); await l.time.idle()
   await l.worker.emit('workspace.created', { workspaceId: 'x', kind: 'worktree', path: '/x', branch: 'b' })
-  l.time.advance(REFRESH_GAP_MS); await idle()
+  l.time.advance(REFRESH_GAP_MS); await l.time.idle()
   assert.equal(l.reads(), 2)
   await l.worker.deactivate()
 })
@@ -298,7 +317,7 @@ test('worker: a refused notification or status bar update never breaks the refre
 test('worker: workers.read lists agents, output is read only on request and focus names a terminal', async () => {
   const reads: any[] = []
   const l = await live({ reads: [board([])], results: { ...status, 'terminal.read': (p: any) => { reads.push(p); return { lines: ['one', '\u001b[32mtwo\u001b[0m', ''], truncated: false } }, 'terminal.focus': () => ({ focused: true }) } })
-  l.time.advance(0); await idle()
+  l.time.advance(0); await l.time.idle()
   const list: any = await l.worker.request('workers.read')
   assert.equal(list.ok, true)
   assert.equal(list.running.length, 3)
@@ -326,9 +345,9 @@ test('worker: workers.read lists agents, output is read only on request and focu
 
 test('worker: keys stay the same across reads while an agent is listed', async () => {
   const l = await live({ reads: [board([])], results: status })
-  l.time.advance(0); await idle()
+  l.time.advance(0); await l.time.idle()
   const a: any = await l.worker.request('workers.read')
-  l.time.advance(REFRESH_GAP_MS); await idle()
+  l.time.advance(REFRESH_GAP_MS); await l.time.idle()
   const b: any = await l.worker.request('workers.read')
   assert.deepEqual(a.running.map((w: any) => w.key), b.running.map((w: any) => w.key))
   await l.worker.deactivate()
@@ -336,7 +355,7 @@ test('worker: keys stay the same across reads while an agent is listed', async (
 
 test('worker: a failed workers.read answers a fixed message', async () => {
   const l = await live({ reads: [board([])], results: { 'workspace.list': () => { throw new Error('SECRET') } } })
-  l.time.advance(0); await idle()
+  l.time.advance(0); await l.time.idle()
   const a: any = await l.worker.request('workers.read')
   assert.equal(a.ok, false)
   assert.ok(!JSON.stringify(a).includes('SECRET'))

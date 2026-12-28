@@ -3,6 +3,9 @@ import { createActivate } from '../worker.mjs'
 import { itemLink, openLink } from './openlink.mjs'
 import { mount } from './render.js'
 
+// These mounts must not read the settings file in the real home folder.
+const settingsStub = { read: async () => ({ privateBots: [] as string[], packs: {} }), publish: async () => false, projects: () => ({}) }
+
 // A minimal DOM, just enough for render.js. Synthetic data only.
 class Node_ {
   tag: string; className = ''; children: Node_[] = []; attrs: Record<string, string> = {}; handlers: Record<string, Function[]> = {}
@@ -30,7 +33,7 @@ const detail = { ...listed, attached: [], reports: [], prs: [], urls: [], events
 
 async function setup({ bots = [{ id: 'b2', name: 'Beta' }], openUrl }: { bots?: object[]; openUrl: (url: string) => Promise<void> }) {
   const run = async () => JSON.stringify({ ok: true, result: { bots, unreachable: [] } })
-  return mountWorker({ default: createActivate({ read: async () => board as any, readOne: async () => ({ ...detail }) as any, run, openUrl }) }, { host: mockHost({}) })
+  return mountWorker({ default: createActivate({ defaults: settingsStub, read: async () => board as any, readOne: async () => ({ ...detail }) as any, run, openUrl }) }, { host: mockHost({}) })
 }
 
 test('Open in Orca on the item page opens the link for that bot and item number', async () => {
@@ -83,7 +86,7 @@ test('an item page opened from a filtered board hides the filter, and Back retur
   const opened: string[] = []
   const run = async () => JSON.stringify({ ok: true, result: { bots: [{ id: 'b1', name: 'Alpha' }, { id: 'b2', name: 'Beta' }], unreachable: [] } })
   const two = { ...board, items: [listed, other], bots: 2, botNames: ['Alpha', 'Beta'] }
-  const worker = await mountWorker({ default: createActivate({ read: async () => two as any, readOne: async () => ({ ...detail }) as any, run, openUrl: async (url: string) => void opened.push(url) }) }, { host: mockHost({}) })
+  const worker = await mountWorker({ default: createActivate({ defaults: settingsStub, read: async () => two as any, readOne: async () => ({ ...detail }) as any, run, openUrl: async (url: string) => void opened.push(url) }) }, { host: mockHost({}) })
   const root = new Node_('div')
   mount(root as any, (name: string, input?: any) => worker.request(name, input))
   await settle()

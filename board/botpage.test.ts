@@ -1,4 +1,7 @@
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createActivate } from '../worker.mjs'
 import { botPageView } from './botpage.js'
 import { chatSummary, median, runSummary, statusTimes } from './botstats.mjs'
@@ -126,20 +129,25 @@ test('the default model changes only through a plan and a confirm, with listed c
     if (args[1] === 'set') return ok({ bot: { agent: 'claude', launch: { model: 'claude-sonnet-5-6', options: { effort: 'low' } } } })
     return ok({})
   }
-  const host = mockHost()
-  const worker = await mountWorker({ default: createActivate({ run, read: async () => ({ items: [], finished: [], usage: [] }), agents: async () => ({ agentsByWorkspace: new Map(), workspaces: [] }), timers: { setTimer: () => 0, clearTimer() {} } }) }, { host })
-  const ask = (name: string, input: any) => worker.request(name, input) as Promise<any>
-  assert.deepEqual((await ask('bot.setup', { bot: 'Alpha' })).agents, [{ agent: 'claude', models: [{ id: 'claude-sonnet-5-6', efforts: ['low'] }] }])
-  assert.equal((await ask('bot.setup', { bot: 'Nobody' })).ok, false)
-  const base = { kind: 'bot.default', bot: 'Alpha', agent: 'claude' }
-  assert.equal((await ask('action.plan', { ...base, model: 'made-up' })).ok, false)
-  assert.equal((await ask('action.plan', { ...base, effort: 'max' })).ok, false)
-  assert.equal((await ask('action.plan', base)).ok, false)
-  const plan = await ask('action.plan', { ...base, model: 'claude-sonnet-5-6', effort: 'low' })
-  assert.equal(plan.ok, true)
-  assert.ok(!calls.some((a) => a[1] === 'set'), 'planning writes nothing')
-  const done = await ask('action.apply', { token: plan.token })
-  assert.equal(done.message, 'Saved. Orca now has claude, claude-sonnet-5-6, low effort.')
-  assert.deepEqual(calls.filter((a) => a[1] === 'set'), [['bot', 'set', '--bot', 'Alpha', '--model', 'claude-sonnet-5-6', '--effort', 'low', '--json']])
-  await worker.deactivate()
+  const home = mkdtempSync(join(tmpdir(), 'bt-page-'))
+  try {
+    const host = mockHost()
+    const worker = await mountWorker({ default: createActivate({ home, run, read: async () => ({ items: [], finished: [], usage: [] }), agents: async () => ({ agentsByWorkspace: new Map(), workspaces: [] }), timers: { setTimer: () => 0, clearTimer() {} } }) }, { host })
+    const ask = (name: string, input: any) => worker.request(name, input) as Promise<any>
+    assert.deepEqual((await ask('bot.setup', { bot: 'Alpha' })).agents, [{ agent: 'claude', models: [{ id: 'claude-sonnet-5-6', efforts: ['low'] }] }])
+    assert.equal((await ask('bot.setup', { bot: 'Nobody' })).ok, false)
+    const base = { kind: 'bot.default', bot: 'Alpha', agent: 'claude' }
+    assert.equal((await ask('action.plan', { ...base, model: 'made-up' })).ok, false)
+    assert.equal((await ask('action.plan', { ...base, effort: 'max' })).ok, false)
+    assert.equal((await ask('action.plan', base)).ok, false)
+    const plan = await ask('action.plan', { ...base, model: 'claude-sonnet-5-6', effort: 'low' })
+    assert.equal(plan.ok, true)
+    assert.ok(!calls.some((a) => a[1] === 'set'), 'planning writes nothing')
+    const done = await ask('action.apply', { token: plan.token })
+    assert.equal(done.message, 'Saved. Orca now has claude, claude-sonnet-5-6, low effort.')
+    assert.deepEqual(calls.filter((a) => a[1] === 'set'), [['bot', 'set', '--bot', 'Alpha', '--model', 'claude-sonnet-5-6', '--effort', 'low', '--json']])
+    await worker.deactivate()
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
 })
