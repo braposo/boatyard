@@ -2,7 +2,7 @@
 
 ## 0.22.0
 
-No new permissions. **New behaviour for bots that already have Switch model by usage on:** Boatyard now moves their work when it stops at a usage limit ([what it does](docs/privacy.md#work-stopped-at-a-usage-limit)).
+No new permissions. **New behaviour for bots that already have Switch model by usage on:** Boatyard now moves some of their work when it stops at a usage limit ([what it does](docs/privacy.md#work-stopped-at-a-usage-limit)).
 
 ### Before a limit
 
@@ -12,10 +12,12 @@ No new permissions. **New behaviour for bots that already have Switch model by u
 
 ### After a limit
 
-- A worker Orca says it will continue is left until that time, even when another provider has room, because stopping it does not cancel that continuation. One still stopped, with its limit still used up, is confirmed stopped, then a new chat of the same bot carries the task on with another provider. Titles that name a merge, deploy or release are left to you.
+- A worker Orca says it will continue is in practice never moved, and you are not told, even when another provider has room or another limit is still full after the reset. Stopping it would not cancel that continuation.
+- A stopped worker Orca does not say it will continue, with its limit used up and more than 45 minutes from reset, is confirmed stopped, then a new chat of the same bot carries the task on with another provider. Titles that name a merge, deploy or release are left to you.
 - A stopped task chat is closed and replaced. If Orca will not close it, the same chat is woken after the reset.
 - A stopped Home Chat moves with the bot and is told to carry on.
-- With no provider with room, you are told when the first one resets.
+- Chats already stopped when this version is installed stay stopped. A chat cut off just after it wrote progress text is not recovered.
+- With no provider with room for a chat or a worker Boatyard would move, you are told when the first one resets.
 
 ## 0.21.4
 
