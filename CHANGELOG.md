@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.22.1
+
+No new permissions.
+
+### Cleanup
+
+- The cleanup finder now says why each chat stays off the card. A chat can stay open because a turn is running, an approval or a question is waiting for you, a message is waiting to be sent, unread mail is waiting, a bot request is unanswered, worker work is still open, coordinated work is still open, or an enabled automation runs in that chat.
+- Closed items on those chats stay linked. The reasons are included when the finder has no rows to offer.
+
 ## 0.22.0
 
 No new permissions. **New behaviour for bots that already have Switch model by usage on:** Boatyard now moves some of their work when it stops at a usage limit ([what it does](docs/privacy.md#work-stopped-at-a-usage-limit)).
