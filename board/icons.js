@@ -29,6 +29,7 @@ const SHAPES = {
   you: [circle(12, 8, 4), path('M4 21c1-5 4-7 8-7s7 2 8 7')],
   sort: [path('M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4')],
   chevron: [path('M9 6l6 6-6 6')],
+  close: [path('M6 6l12 12M18 6L6 18')],
   warn: [path('M12 4l9 16H3zM12 10v4M12 17v.01')]
 }
 

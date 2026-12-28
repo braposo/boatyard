@@ -1,7 +1,8 @@
-// The filter above the lanes and the Archive: a toggle per bot and per project, what is hidden in
-// words, and one button that clears it. The narrow sidebar folds the toggles behind Filter.
+// The filter above the lanes and the Archive, on one line: a Bot menu and a Project menu, a tag per
+// choice that removes it, what is hidden in words, and one button that clears it.
 import { NO_PROJECT, choices, isActive, matches } from './filter.mjs'
 import { face } from './face.js'
+import { icon } from './icons.js'
 
 const el = (tag, cls, text) => {
   const n = document.createElement(tag)
@@ -16,27 +17,74 @@ const button = (cls, id, text, onClick) => {
   b.addEventListener('click', onClick)
   return b
 }
-/** `items` are everything this view can show, `sel` the applicable selection. Null when there is
- *  nothing to choose between and nothing is filtered. */
-export function filterBar({ items, data, sel, state, noun, onChange, onClear }) {
+/** Shows the menu named by `state.menu`, and hides the other. No redraw, so the click that closed a
+ *  menu still lands on what was under it. */
+export function showMenu(state, key) {
+  state.menu = key
+  for (const [k, m] of Object.entries(state.menus ?? {})) {
+    m.list.hidden = k !== key
+    m.button.setAttribute('aria-expanded', String(k === key))
+  }
+}
+
+/** `items` are everything this view can show, `sel` the applicable selection. `jump` is the sidebar's
+ *  way to the Needs you panel. Null when there is nothing to choose between, filter or jump to. */
+export function filterBar({ items, data, sel, state, noun, jump, onChange, onClear }) {
   const { bots, projects } = choices(items, data, sel)
   const groups = [
-    ['bots', 'Bots', bots],
-    ['projects', 'Projects', projects]
+    ['bots', 'Bot', bots],
+    ['projects', 'Project', projects]
   ].filter(([key, , list]) => list.length > 1 || sel[key].size > 0)
   const active = isActive(sel)
-  if (!groups.length && !active) return null
+  state.menus = {}
+  if (!groups.some(([key]) => key === state.menu)) state.menu = null
+  if (!groups.length && !active && !jump) return null
 
-  const box = el('section', `filter${active ? ' filter-on' : ''}${state.open ? ' filter-open' : ''}`)
+  const box = el('section', 'filter')
   box.setAttribute('aria-label', 'Filter')
-  const top = el('div', 'filter-top')
-  const picked = sel.bots.size + sel.projects.size
-  const toggle = button('btn filter-toggle', 'filter-toggle', picked ? `Filter (${picked})` : 'Filter', () => {
-    state.open = !state.open
-    onChange('filter-toggle')
-  })
-  toggle.setAttribute('aria-expanded', String(Boolean(state.open)))
-  top.append(toggle)
+  const line = el('div', 'filter-line')
+  const tags = []
+  for (const [key, title, list] of groups) {
+    const wrap = el('div', 'filter-menu-wrap')
+    const open = button('btn filter-menu-btn', `filter-menu-${key}`, undefined, () => showMenu(state, state.menu === key ? null : key))
+    open.append(el('span', '', title), icon('chevron', 12, 'filter-chev'))
+    const menu = el('div', 'filter-menu')
+    menu.id = `filter-list-${key}`
+    menu.setAttribute('role', 'group')
+    menu.setAttribute('aria-label', `${title}s`)
+    open.setAttribute('aria-controls', menu.id)
+    for (const c of list) {
+      const on = sel[key].has(c.key)
+      // Named by what it toggles, so focus stays on it when a live update adds another.
+      const id = `filter-${key}-${c.key}`
+      const b = button(`filter-chip${c.count === 0 ? ' filter-chip-none' : ''}`, id, undefined, () => {
+        if (on) sel[key].delete(c.key)
+        else sel[key].add(c.key)
+        state.menu = null
+        onChange(`filter-menu-${key}`)
+      })
+      b.setAttribute('aria-pressed', String(on))
+      if (key === 'bots') b.append(face(c.key))
+      b.append(el('span', 'filter-name', c.label), el('span', 'filter-count', String(c.count)))
+      if (key === 'projects' && c.key === NO_PROJECT) b.title = 'No worker yet, a worker in a folder workspace, a project removed from Orca, or a worker Orca no longer lists'
+      menu.append(b)
+      if (!on) continue
+      const tag = button('filter-tag', `filter-tag-${key}-${c.key}`, undefined, () => {
+        sel[key].delete(c.key)
+        onChange(`filter-menu-${key}`)
+      })
+      tag.setAttribute('aria-label', `Remove filter ${c.label}`)
+      if (key === 'bots') tag.append(face(c.key))
+      tag.append(el('span', 'filter-name', c.label), icon('close', 12, 'filter-x'))
+      tags.push(tag)
+    }
+    state.menus[key] = { button: open, list: menu }
+    wrap.append(open, menu)
+    line.append(wrap)
+  }
+  showMenu(state, state.menu)
+  line.append(...tags)
+
   const status = el('p', 'filter-status')
   status.setAttribute('role', 'status')
   if (active) {
@@ -45,34 +93,12 @@ export function filterBar({ items, data, sel, state, noun, onChange, onClear }) 
     // Every open Needs you item counts here, whichever view is on screen.
     const lost = (data.items ?? []).filter((i) => i.status === 'needs_you' && !matches(i, sel)).length
     if (lost) status.append(el('strong', 'filter-lost', `${lost} Needs you ${lost === 1 ? 'item is' : 'items are'} hidden.`))
-    top.append(status, button('btn filter-clear', 'filter-clear', 'Clear filter', onClear))
+    line.append(status, button('btn filter-clear', 'filter-clear', 'Clear filter', onClear))
   }
-  box.append(top)
-
-  const body = el('div', 'filter-groups')
-  for (const [key, title, list] of groups) {
-    const group = el('div', 'filter-group')
-    group.setAttribute('role', 'group')
-    group.setAttribute('aria-label', title)
-    const chips = el('div', 'filter-chips')
-    for (const c of list) {
-      const on = sel[key].has(c.key)
-      // Named by what it toggles, so focus stays on it when a live update adds another.
-      const id = `filter-${key}-${c.key}`
-      const b = button(`filter-chip${c.count === 0 ? ' filter-chip-none' : ''}`, id, undefined, () => {
-        if (on) sel[key].delete(c.key)
-        else sel[key].add(c.key)
-        onChange(id)
-      })
-      b.setAttribute('aria-pressed', String(on))
-      if (key === 'bots') b.append(face(c.key))
-      b.append(el('span', 'filter-name', c.label), el('span', 'filter-count', String(c.count)))
-      if (key === 'projects' && c.key === NO_PROJECT) b.title = 'No worker yet, a worker in a folder workspace, a project removed from Orca, or a worker Orca no longer lists'
-      chips.append(b)
-    }
-    group.append(el('span', 'filter-label', title), chips)
-    body.append(group)
+  if (jump) {
+    const b = button('btn filter-jump', 'filter-jump', `${jump.count} ${jump.count === 1 ? 'needs' : 'need'} you`, jump.go)
+    line.append(b)
   }
-  box.append(body)
+  box.append(line)
   return box
 }

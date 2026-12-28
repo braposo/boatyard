@@ -725,3 +725,42 @@ test('a tagged title is shown without the tag, with a project pill beside the bo
   assert.deepEqual(pills(detail), ['Web'])
   assert.ok(detail.textContent.includes('Fix it') && detail.textContent.includes('Chat') && !detail.textContent.includes('[Web]'))
 })
+
+test('filter menus close on Escape and outside clicks, a tag removes its choice, Done stays folded and Needs you is marked', async () => {
+  const doc = (globalThis as any).document
+  const heard: Record<string, Function> = {}
+  doc.addEventListener = (t: string, f: Function) => (heard[t] = f)
+  try {
+    const open = (n: number, bot: string, status: string) => ({ id: `u${n}`, number: n, bot, title: `Synthetic title ${n}`, status, statusLabel: status, projects: [], workers: [] })
+    const root = new Node_('div')
+    mount(root as any, doneBoard(finishedRows(2), { botNames: ['Alpha', 'Beta'], bots: 2, items: [open(1, 'Alpha', 'planned'), open(2, 'Beta', 'needs_you')] }))
+    await settle()
+    const byId = (id: string) => root.find((n) => n.id === id)!
+    const menu = () => byId('filter-list-bots')
+    assert.equal(menu().hidden, true)
+    byId('filter-menu-bots').click()
+    assert.equal(menu().hidden, false)
+    heard.keydown({ key: 'Escape' })
+    assert.equal(menu().hidden, true)
+    byId('filter-menu-bots').click()
+    heard.click({ target: { closest: () => menu() } })
+    assert.equal(menu().hidden, false, 'a click inside keeps it open')
+    heard.click({ target: { closest: () => null } })
+    assert.equal(menu().hidden, true)
+    assert.equal(byId('filter-jump').textContent, '1 needs you')
+    byId('filter-menu-bots').click()
+    byId('filter-bots-Alpha').click()
+    assert.equal(menu().hidden, true, 'picking closes the menu')
+    assert.equal(byId('lane-needs_you').dataset.hot, 'true', 'still amber while the filter hides the item')
+    byId('filter-tag-bots-Alpha').click()
+    assert.equal(byId('filter-tag-bots-Alpha'), null)
+    assert.ok(root.textContent.includes('Synthetic title 2'))
+    byId('done-toggle').click()
+    refreshOf(root).click() // a redraw keeps it folded
+    await settle()
+    assert.equal(root.find((n) => n.className === 'done-box')!.hidden, true)
+    assert.equal(byId('done-toggle').attrs['aria-expanded'], 'false')
+  } finally {
+    delete doc.addEventListener
+  }
+})

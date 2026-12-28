@@ -2,7 +2,7 @@ import { botsView } from './bots.js'
 import { botPageView } from './botpage.js'
 import { createStatusView, usageProblems } from './statusview.js'
 import { applicable, clearSelection, createSelection, forArchive, forBoard, matches } from './filter.mjs'
-import { filterBar } from './filterbar.js'
+import { filterBar, showMenu } from './filterbar.js'
 import { friendlyModel, projectPills, providerName } from './names.js'
 import { icon, statusIcon } from './icons.js'
 import { face, setFaces } from './face.js'
@@ -103,15 +103,8 @@ function openTitle(item, onOpen) {
   return h
 }
 
-/** Title and number share a line, so the number never drops to a line of its own. */
-function cardHead(item, onOpen) {
-  const head = el('div', 'card-head')
-  head.append(openTitle(item, onOpen), el('span', 'id', `#${item.number}`))
-  return head
-}
-
-/** Open work: title first, then one meta line (bot, project, provider). Status is the lane's job; the
- *  chat and the workers are on the item's own page. */
+/** Open work: title first, then the bot's picture, one line of muted text (bot, project, provider) and
+ *  the number. Status is the lane's job; the chat and the workers are on the item's own page. */
 function card(item, onOpen) {
   const asks = item.kind === 'action'
   const c = el('article', `card${asks ? ' card-action' : ''}`)
@@ -121,7 +114,17 @@ function card(item, onOpen) {
   const names = (item.providers ?? []).map(providerName)
   const provider = names.length ? text('provider-pill', names.join(' + ')) : null
   if (provider) provider.title = `AI provider: ${names.join(', ')}`
-  c.append(cardHead(item, onOpen), metaLine([itemTags(item), badge, provider]))
+  const head = el('div', 'card-head')
+  head.append(openTitle(item, onOpen))
+  const tags = itemTags(item)
+  // The picture leads the line, so the words wrap beside it.
+  const [bot, ...pills] = tags.children
+  const [pic, name] = bot.children
+  bot.replaceChildren(name)
+  tags.replaceChildren(bot, ...pills)
+  const words = el('span', 'meta-words')
+  words.append(...[tags, provider, badge].filter(Boolean))
+  c.append(head, metaLine([pic, words, el('span', 'id', `#${item.number}`)]))
   return c
 }
 
@@ -280,16 +283,29 @@ function doneRow(it, onOpen) {
 
 /** Recently finished items under the lanes, grouped by day, newest first. `total` counts them before
  *  the filter; `shown` keeps how many rows are open across redraws. */
-function doneView({ items, total, older, shown, page, now, onOpen }) {
+function doneView({ items, total, older, shown, fold, page, now, onOpen }) {
   const sec = el('section', 'done')
   sec.setAttribute('aria-labelledby', 'done-head')
   const head = el('div', 'done-head')
   const h = el('h2', 'section-head')
   h.id = 'done-head'
-  h.append(statusIcon('done', 15), el('span', null, 'Done'), el('span', 'count', String(items.length)))
+  const toggle = el('button', 'done-toggle')
+  toggle.type = 'button'
+  toggle.id = 'done-toggle'
+  toggle.append(icon('chevron', 12, 'done-chev'), statusIcon('done', 15), el('span', null, 'Done'), el('span', 'count', String(items.length)))
+  h.append(toggle)
   head.append(h, el('span', 'done-order', 'Newest first'))
   sec.append(head)
   const box = el('div', 'done-box')
+  const show = () => {
+    box.hidden = fold.shut
+    toggle.setAttribute('aria-expanded', String(!fold.shut))
+  }
+  toggle.addEventListener('click', () => {
+    fold.shut = !fold.shut
+    show()
+  })
+  show()
   if (!items.length) box.append(el('p', 'lane-empty', total ? 'No done items match these filters.' : 'Nothing finished yet.'))
   const more = el('button', 'done-more', 'Show 10 more')
   more.type = 'button'
@@ -317,9 +333,11 @@ function doneView({ items, total, older, shown, page, now, onOpen }) {
     drawTo(page + shown.extra)
   })
   drawTo(page + shown.extra)
-  box.append(groups, more)
+  const foot = el('div', 'done-foot')
+  foot.append(more)
+  if (older) foot.append(el('p', 'done-older', 'Older work is in Archive'))
+  box.append(groups, foot)
   sec.append(box)
-  if (older) sec.append(el('p', 'done-older', 'Older work is in Archive'))
   return sec
 }
 
@@ -879,8 +897,9 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   let usageTick = null
   // Which bots and projects the board and Archive show. Memory only, so it survives live updates.
   const selection = createSelection()
-  const filterState = { open: false }
+  const filterState = { menu: null } // which filter menu is open
   const doneShown = { extra: 0 } // rows opened with "Show 10 more"
+  const doneFold = { shut: false }
   const order = { newest: true } // the item page's activity, newest first unless flipped
   const openFolds = new Set() // folded runs of events that are open
 
@@ -911,6 +930,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     b.type = 'button'
     b.addEventListener('click', () => {
       view = id
+      filterState.menu = null
       // A view button leaves any open item or bot page.
       detail = null
       detailSeq += 1
@@ -1005,6 +1025,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   let detailSeq = 0
   function openItem(it, trigger, prev = null) {
     openFolds.clear()
+    filterState.menu = null
     detail = { item: it, phase: 'loading', trigger, prev }
     const seq = (detailSeq += 1)
     if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, 0)
@@ -1047,7 +1068,24 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     draw()
   }
   back.addEventListener('click', goBack)
-  if (typeof document.addEventListener === 'function') document.addEventListener('keydown', (e) => e.key === 'Escape' && goBack())
+  /** Closes the open filter menu; true when there was one. */
+  const closeMenu = () => {
+    const key = filterState.menu
+    if (!key) return false
+    showMenu(filterState, null)
+    return true
+  }
+  if (typeof document.addEventListener === 'function') {
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return
+      const button = filterState.menus?.[filterState.menu]?.button
+      if (!closeMenu()) return goBack()
+      button?.focus?.()
+    })
+    document.addEventListener('click', (e) => !e.target?.closest?.('.filter-menu-wrap') && closeMenu())
+  }
+  // A click elsewhere in Orca never reaches this frame; it only takes the focus away.
+  if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('blur', closeMenu)
 
   function drawDetail() {
     board.hidden = done.hidden = archive.hidden = botsBox.hidden = filterBox.hidden = statusView.node.hidden = true
@@ -1175,8 +1213,8 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       clearSelection(selection)
       redraw('filter-toggle')
     }
-    const showFilter = (items, noun, source) => {
-      const bar = filterBar({ items, data: source, sel, state: filterState, noun, onChange: redraw, onClear: clear })
+    const showFilter = (items, noun, source, jump) => {
+      const bar = filterBar({ items, data: source, sel, state: filterState, noun, jump, onChange: redraw, onClear: clear })
       if (!bar) return
       filterBox.replaceChildren(bar)
       filterBox.hidden = false
@@ -1202,7 +1240,16 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       return
     }
 
-    showFilter([...slice.items, ...recent], 'items', viewData)
+    // The Board tab's count, as a way down to that panel. board.css shows it only where the panels stack.
+    const needs = slice.items.filter((i) => i.status === 'needs_you').length
+    const jump = () => {
+      const panel = board.querySelector?.('#lane-needs_you')
+      if (!panel) return
+      panel.style.scrollMarginTop = `${head.offsetHeight + 8}px`
+      panel.scrollIntoView({ block: 'start' })
+      panel.focus({ preventScroll: true })
+    }
+    showFilter([...slice.items, ...recent], 'items', viewData, needs ? { count: needs, go: jump } : null)
     board.hidden = false
     for (const lane of LANES) {
       const all = slice.items.filter((i) => i.status === lane.id)
@@ -1216,6 +1263,11 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       sec.dataset.lane = lane.id
       sec.id = `lane-${lane.id}`
       sec.setAttribute('aria-labelledby', `head-${lane.id}`)
+      if (lane.id === 'needs_you') {
+        sec.tabIndex = -1
+        // Amber while anything waits on you, whether or not the filter shows it.
+        if (all.length) sec.dataset.hot = 'true'
+      }
       const h = el('h2', 'lane-head')
       h.id = `head-${lane.id}`
       const counts = el('span', 'lane-counts')
@@ -1228,7 +1280,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       board.append(sec)
     }
     const narrow = root.clientWidth > 0 && root.clientWidth < NARROW_PX
-    done.replaceChildren(doneView({ items: shown(recent), total: recent.length, older: older.length > 0, shown: doneShown, page: narrow ? DONE_ROWS_NARROW : DONE_ROWS, now: data.fetchedAt, onOpen: openItem }))
+    done.replaceChildren(doneView({ items: shown(recent), total: recent.length, older: older.length > 0, shown: doneShown, fold: doneFold, page: narrow ? DONE_ROWS_NARROW : DONE_ROWS, now: data.fetchedAt, onOpen: openItem }))
     done.hidden = false
   }
 

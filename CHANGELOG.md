@@ -4,6 +4,14 @@
 
 No new permissions.
 
+### Changed
+
+- The Board's four lanes are panels like the ones on Status, with a heading strip and a line between items. **Needs you** turns amber while it has items.
+- An item shows its title, then the bot's picture, bot, project and provider on one muted line, with its number on the right. A question keeps **Question for you** there, without its own amber card.
+- The bot and project filters are a **Bot** menu and a **Project** menu at both widths, on the Board and the Archive. Each choice shows as a tag that removes it. The counts are in the menus.
+- **Done** is its own panel under the lanes and folds from its heading. In the sidebar its rows show the number beside the bot.
+- In the sidebar, **2 need you** (with your count) jumps to the Needs you panel.
+
 ### Fixed
 
 - Bots no longer counts a failed worker once another worker on the same item has retried it. A retry that also fails still counts.
