@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.22.2
+## 0.22.3
 
 No new permissions.
 
@@ -13,6 +13,10 @@ No new permissions.
 - A second Git repository anywhere inside, or more uncommitted files than can be copied (2,000 files or 500 MB), keeps a workspace off the answer.
 - Just before removing, the workspace is moved aside, which Windows refuses while a program is using it, and its Git status and hashes are read again. Any difference puts it back.
 - When Orca refuses to close a finished chat, the result asks the bot that owns the chat to clear what is left. The Janitor still removes nothing by hand.
+
+## 0.22.2
+
+No new permissions.
 
 ### Home Chat cleanup
 
