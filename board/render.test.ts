@@ -63,6 +63,33 @@ const cli = async (args: string[]) => {
 }
 // The panel also reads the Status page when it opens. No test here may reach the real Orca.
 const offline = async (): Promise<string> => { throw Object.assign(new Error('offline'), { code: 'cli_missing' }) }
+test('off the Status tab, board changes read Status at most once a minute, and the timer catches up', async () => {
+  let now = 1_000_000
+  let reads = 0
+  let changed: () => void = () => {}
+  const ticks: [Function, number][] = []
+  const board = { ok: true, items: [], finished: [], finishedKnown: true, usage: [], usageKnown: true, bots: 1, botNames: ['Alpha'], skippedBots: 0, hidden: 0, finishedHidden: 0, fetchedAt: 1, workersRead: 0, workersTotal: 0 }
+  const root = new Node_('div')
+  mount(root as any, async (n: string) => (n === 'workers.read' ? ((reads += 1), { ok: false }) : board), { now: () => now, subscribe: (_: string, f: () => void) => { changed = f }, every: ((f: Function, ms: number) => { ticks.push([f, ms]) }) as any })
+  const tick = () => ticks.find(([, ms]) => ms === 60000)![0]()
+  await settle()
+  assert.equal(reads, 1, 'once on open, for the tab count')
+  for (let i = 0; i < 5; i += 1) { now += 5000; changed() }
+  await settle()
+  assert.equal(reads, 1)
+  now += 40000
+  tick()
+  await settle()
+  assert.equal(reads, 2, 'the skipped changes are read')
+  tick()
+  await settle()
+  assert.equal(reads, 2, 'nothing changed since')
+  switchOf(root, 'Status').click()
+  changed()
+  await settle()
+  assert.equal(reads, 4, 'on Status every change is read')
+})
+
 const all = (root: Node_, pred: (n: Node_) => boolean) => { const out: Node_[] = []; const walk = (n: Node_) => { if (pred(n)) out.push(n); n.children.forEach(walk) }; walk(root); return out }
 const switchOf = (root: Node_, label: string) => root.find((n) => n.tag === 'button' && n.className.includes('view') && n.textContent === label)!
 

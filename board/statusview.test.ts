@@ -1,6 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { age, createStatusView, groupRows, usageProblems } from './statusview.js'
 
+let focused: any = null
 // A minimal DOM, just enough for statusview.js. Synthetic data only.
 class N {
   tag: string; className = ''; children: N[] = []; attrs: Record<string, string> = {}; handlers: Record<string, Function[]> = {}
@@ -12,9 +13,9 @@ class N {
   replaceChildren(...n: N[]) { this.children = n; this._text = '' }
   setAttribute(k: string, v: string) { this.attrs[k] = v }
   addEventListener(t: string, f: Function) { (this.handlers[t] ??= []).push(f) }
-  focus() {}
+  focus() { focused = this }
   contains() { return false }
-  querySelectorAll() { return this.all((n) => n.tag === 'button') }
+  querySelectorAll() { return this.all((n) => Boolean(n.dataset.act)) }
   click() { for (const f of this.handlers.click ?? []) f() }
   all(pred: (n: N) => boolean): N[] { return [...(pred(this) ? [this] : []), ...this.children.flatMap((c) => c.all(pred))] }
 }
@@ -43,6 +44,8 @@ test('age is plain and compact', () => {
   assert.equal(age(0, 5 * M), '5m')
   assert.equal(age(0, 125 * M), '2h 5m')
   assert.equal(age(0, 26 * 60 * M), '1d 2h')
+  assert.equal(age(0, 3 * 60 * M), '3h')
+  assert.equal(age(0, 24 * 60 * M), '1d')
 })
 
 test('each running chat and worker is one card; grouping switches; no output until asked', async () => {
@@ -137,6 +140,52 @@ test('finished workers are closed by default; opened they offer Close, More and 
   press(root, 'PR #142 ↗')
   await settle()
   assert.deepEqual(links, ['https://github.com/example/repo/pull/142'])
+})
+
+test('Open on a failed worker Orca cannot show opens Finished workers on its row', async () => {
+  const { root, calls } = await view(() => list({ finished: [fin({ outcome: 'failed', canFocus: false, canOpenWorkspace: false })] }))
+  assert.equal(cls(root, 'st-row').length, 0)
+  press(cls(root, 'st-problem')[0], 'Open')
+  assert.equal(focused, cls(root, 'st-row')[0])
+  assert.equal(calls.length, 1, 'nothing is asked of Orca')
+})
+
+test('every chat and worker under Needs attention has Open; a provider has none', async () => {
+  const { v, root } = await view(() => list({ chats: [chat({ state: 'waiting', canOpenChat: false })], running: [worker({ state: 'waiting', canFocus: false })] }))
+  v.setUsage({ node: null, providers: [], problems: [{ key: 'u', tone: 'bad', title: 'Codex', text: 'Week used up' }] })
+  v.draw()
+  assert.deepEqual(cls(root, 'st-problem').map((n) => button(n, 'Open').length), [1, 1, 0])
+  press(cls(root, 'st-problem')[0], 'Open')
+  assert.ok(focused.textContent.includes('Plan the release'))
+})
+
+test('grouped by provider, a card does not repeat the provider name', async () => {
+  const { root } = await view(() => list({ running: [worker({ agent: 'codex', model: 'gpt-6.2' })] }))
+  press(root, 'AI provider')
+  assert.equal(cls(root, 'st-facts')[0].textContent, 'Worker, Alpha, Ferry, gpt-6.2')
+})
+
+test('chats of no known bot are one counted line, outside Needs attention', async () => {
+  const line = async (omittedChats: number, omittedChatsWaiting: number) => {
+    const { v, root } = await view(() => list({ omittedChats, omittedChatsWaiting }))
+    assert.equal(v.attention(), 0)
+    return cls(root, 'st-quiet').map((n) => n.textContent).find((t) => t.includes('chat with') || t.includes('chats with'))
+  }
+  assert.equal(await line(0, 0), undefined)
+  assert.equal(await line(1, 0), '1 running chat with no known bot is not shown.')
+  assert.equal(await line(1, 1), '1 running chat with no known bot is not shown. It is waiting for you in Orca.')
+  assert.equal(await line(3, 1), '3 running chats with no known bot are not shown. 1 is waiting for you in Orca.')
+  assert.equal(await line(3, 2), '3 running chats with no known bot are not shown. 2 are waiting for you in Orca.')
+})
+
+test('a read that fails after a good one removes every chat and worker and offers Try again', async () => {
+  let ok = true
+  const { v, root } = await view(() => (ok ? list({ chats: [chat()], running: [worker()] }) : { ok: false, message: 'Not read.' }))
+  ok = false
+  await v.load()
+  assert.equal(cls(root, 'st-card').length, 0)
+  assert.ok(root.textContent.includes('Not read.'))
+  assert.equal(button(root, 'Try again').length, 1)
 })
 
 test('workers of no known bot are counted, even with the finished list closed', async () => {

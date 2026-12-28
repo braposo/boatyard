@@ -631,6 +631,7 @@ ol.model-list > .model::before { content: counter(model); flex: none; width: 14p
 .st-card > :not(.st-text, .st-side), .st-row > :not(.st-text, .st-side) { grid-column: 1 / -1; min-width: 0; }
 .st-side { display: flex; flex-direction: column; gap: 6px; }
 .st-side-row { flex-direction: row; }
+.st-card:focus, .st-row:focus { outline: 2px solid var(--by-focus); outline-offset: -2px; }
 .st-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .st-wide { display: none; }
 .st-confirm { background: var(--orca-background, #fff); }
@@ -651,6 +652,8 @@ ol.model-list > .model::before { content: counter(model); flex: none; width: 14p
   .st-attention-list { grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); }
   .st-group { flex-basis: auto; margin-left: auto; }
   .st-group-label { display: inline; }
+  /* Said here, after the shared 44px rule, which would otherwise win. */
+  .st-group .seg-btn { min-height: 32px; }
   .st-columns { grid-template-columns: repeat(auto-fill, minmax(max(240px, calc(25% - 8px)), 1fr)); }
   .st-wide { display: inline-block; }
   .st-narrow { display: none; }

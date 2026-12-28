@@ -347,7 +347,10 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
         let owner = row.bot && hiddenBots.includes(row.bot) ? { kind: 'hidden', bot: row.bot } : ownerOf({ dispatchId: row.dispatchId, sessionId, worktreeId })
         if (owner.kind === 'unknown' && row.bot) owner = { kind: 'bot', bot: row.bot }
         // A terminal nobody dispatched is not a worker: only its workspace can tie it to a bot.
-        if (owner.kind === 'unknown' && !row.dispatchId && row.terminalId && !unplaced.some((x) => x.agent === row.agent && x.workspace === row.workspace)) owner = { kind: 'none', bot: null }
+        const terminal = !row.dispatchId && Boolean(row.terminalId)
+        // While a bot is hidden, a terminal whose workspace Orca does not describe could be in its folder.
+        if (terminal && strict && !status.tree?.worktrees.has(worktreeId) && owner.kind !== 'hidden') return { ...admit({ kind: 'unknown', bot: null }, strict), info, sessionId, worktreeId }
+        if (owner.kind === 'unknown' && terminal && !unplaced.some((x) => x.agent === row.agent && x.workspace === row.workspace)) owner = { kind: 'none', bot: null }
         return { ...admit(owner, strict), info, sessionId, worktreeId }
       }
 
@@ -411,12 +414,13 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       }
 
       const hostWorkspaces = new Set((r.all ?? r.workspaces).map((w) => w.id))
-      const live = buildChats({ agents: status.agents ?? [], chatsByBot: status.chatsByBot, tree: status.tree, ownerOf, strict, skippedBots: skipped, hiddenBots, names, itemProjects: chatProjects, now: now() })
-      const chats = live.running.map(({ id, worktreeId, ...c }) => {
+      const live = buildChats({ agents: status.agents ?? [], chatsByBot: status.chatsByBot, tree: status.tree, ownerOf, strict, skippedBots: skipped, hiddenBots, names, itemProjects: chatProjects, workerSessions: new Set([...sessions.values()].map((s) => s.sessionId)), now: now() })
+      const chats = live.running.map(({ id, worktreeId, unlisted, ...c }) => {
         const key = keyFor(`c:${id}`)
         const workspaceId = worktreeId && hostWorkspaces.has(worktreeId) ? worktreeId : null
-        fresh.set(key, { chatId: id, bot: c.bot, workspaceId })
-        return { ...c, key, canOpenChat: Boolean(c.bot), canOpenWorkspace: !c.bot && Boolean(workspaceId) }
+        const canOpenChat = Boolean(c.bot) && !unlisted
+        fresh.set(key, { chatId: canOpenChat ? id : null, bot: c.bot, workspaceId })
+        return { ...c, key, canOpenChat, canOpenWorkspace: !canOpenChat && Boolean(workspaceId) }
       })
 
       return {
@@ -433,6 +437,8 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
           finishedHidden: older,
           omittedRunning,
           omittedFinished,
+          omittedChats: live.omitted.running,
+          omittedChatsWaiting: live.omitted.waiting,
           chatsKnown: status.agents !== null && status.unread.length === 0,
           truncated: built.truncated || r.truncated || view.running.length > MAX_WORKERS,
           skipped: r.skipped,

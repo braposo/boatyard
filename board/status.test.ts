@@ -36,6 +36,67 @@ test('chats: hidden bots and unlisted chats that could be theirs stay off', () =
   assert.ok(!JSON.stringify(out).includes('Secret'))
 })
 
+test('a bot\u2019s own folder is that bot\u2019s: Orca marks it with bot and botHome, not botOwner', () => {
+  const tree = normalizeWorktrees({ ok: true, result: { worktrees: [WS('folder:h', 'h', { bot: 'Hidden', botHome: true }), WS('folder:o', 'o', { bot: 'Open', botHome: true })] } })
+  const ownerOf = createOwnership({ bots: [{ id: 'b1', name: 'Open' }, { id: 'b2', name: 'Hidden' }], hiddenBots: ['Hidden'], chatOwner: new Map(), workOwner: new Map(), tree })
+  assert.equal(ownerOf({ worktreeId: 'folder:h' }).kind, 'hidden')
+  assert.deepEqual(ownerOf({ worktreeId: 'folder:o' }), { kind: 'bot', bot: 'Open' })
+  // Chats the bot does not list: a hidden bot's never shows, a visible one's shows only while it runs.
+  const agents = normalizeAgents({ ok: true, result: { agents: ['working', 'blocked', 'working', 'done'].map((state, i) => ({ orcaSessionId: [SECRET_CHAT, SECRET_PAUSED, OPEN_CHAT, MY_CHAT][i], kind: 'chat', agent: 'claude', state, worktreeId: i < 2 ? 'folder:h' : 'folder:o', title: i < 2 ? 'Secret' : 'Plain' })) } })
+  const out = buildChats({ agents, chatsByBot: new Map(), tree, ownerOf, strict: true, hiddenBots: ['Hidden'], names: projectNamer(), now: 1 })
+  assert.deepEqual(out.running.map((c: any) => [c.id, c.bot, c.unlisted]), [[OPEN_CHAT, 'Open', true]])
+  assert.deepEqual([out.idle, out.omitted], [[], { running: 0, waiting: 0 }])
+})
+
+// Real terminal rows, through the worker.
+async function terminals(worktrees: object[] | null) {
+  const bot = (id: string, name: string) => ({ id, name, agent: 'claude', paused: false, linked: [], chats: { count: 0, home: true } })
+  const run = async (args: string[]) => {
+    const k = args.join(' ')
+    if (k === 'bot list --json') return ok({ bots: [bot('b1', 'Open'), bot('b2', 'Quill')] })
+    if (k.startsWith('bot work list --bot ')) return ok({ botName: args[4], items: [], workspaces: [] })
+    if (k.startsWith('bot chats --bot ')) return ok({ bot: args[3], chats: [] })
+    if (k === 'orchestration worker-list --json') return ok({ workers: [] })
+    if (k === 'agent list --json') return ok({ agents: [] })
+    if (k.startsWith('worktree ps ') && worktrees) return ok({ worktrees })
+    throw Object.assign(new Error('unexpected'), { code: 'cli_failed' })
+  }
+  const space = { id: 'folder:q', kind: 'folder', name: 'q', path: '/x/q', branch: null, hostId: 'local' }
+  const panes = [['t1', 'working'], ['t2', 'done']].map(([terminalId, state]) => ({ terminalId, title: `Secret ${state}`, agent: 'claude', state, stateStartedAt: 1 }))
+  const host = mockHost({ results: { 'workspace.list': { workspaces: [{ ...space, status: { state: 'working', unread: false, terminalCount: 2, lastActivityAt: 1 } }], truncated: false }, 'agents.list': { agents: panes } } })
+  const defaults = { read: async () => ({ privateBots: ['Quill'] }), publish: async () => null, projects: () => ({}) }
+  const w = await mountWorker({ default: createActivate({ read: async () => { throw new Error('unused') }, run, defaults: defaults as any, agents: (h: any) => readAgents(h) }) }, { host })
+  const r: any = await w.request('workers.read')
+  await w.deactivate()
+  assert.equal(r.ok, true, r.message)
+  return r
+}
+
+test('a terminal in a private bot\u2019s own folder stays off, running or finished', async () => {
+  const r = await terminals([WS('folder:q', 'q', { bot: 'Quill', botHome: true })])
+  assert.deepEqual([r.running, r.finished, r.omittedRunning, r.omittedFinished], [[], [], 0, 0])
+})
+
+test('a terminal whose workspace cannot be checked is only counted while a bot is hidden', async () => {
+  for (const worktrees of [null, [WS('r::/z', 'z')]]) {
+    const r = await terminals(worktrees)
+    assert.deepEqual([r.running, r.finished, r.omittedRunning, r.omittedFinished], [[], [], 1, 1])
+    assert.ok(!JSON.stringify(r).includes('Secret'))
+  }
+})
+
+test('chats left off for want of a bot are counted, but not hidden, idle or worker ones', () => {
+  const ids = [OPEN_CHAT, SECRET_CHAT, SECRET_SPAWN, SECRET_PAUSED, OPEN_SPAWN, MY_CHAT]
+  const states = ['blocked', 'working', 'waiting', 'done', 'working', 'working']
+  const agents = normalizeAgents({ ok: true, result: { agents: ids.map((id, i) => ({ orcaSessionId: id, kind: 'chat', agent: 'claude', state: states[i], worktreeId: `r::/${i}` })) } })
+  const tree = normalizeWorktrees({ ok: true, result: { worktrees: [WS('r::/x', 'x', { agents: [{ orcaSessionId: OPEN_SPAWN, taskTitle: 'T' }] })] } })
+  // SECRET_CHAT is a hidden bot's by its chain; MY_CHAT is a worker's session.
+  const ownerOf = ({ sessionId }: any) => ({ kind: sessionId === SECRET_CHAT ? 'hidden' : 'unknown', bot: null })
+  const out = buildChats({ agents, chatsByBot: new Map(), tree, ownerOf, strict: true, hiddenBots: ['Hidden'], names: projectNamer(), workerSessions: new Set([MY_CHAT]), now: 1 })
+  assert.deepEqual(out.running, [])
+  assert.deepEqual(out.omitted, { running: 2, waiting: 2 })
+})
+
 test('the whole answer names no private or paused bot, chat or worker', async () => {
   const bot = (id: string, name: string, over: object = {}) => ({ id, name, agent: 'claude', paused: false, linked: [], chats: { count: 1, home: true }, ...over })
   const work = (dispatchId: string, title: string) => ({ dispatchId, title, state: 'working', agent: 'claude', workspace: 'w', startedAt: 5 })

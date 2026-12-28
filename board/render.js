@@ -789,7 +789,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     b.addEventListener('click', () => {
       view = id
       if (state.phase === 'ok') draw()
-      if (id === 'status') statusView.load()
+      if (id === 'status') readStatusPage()
     })
     if (id === 'status') b.append(attention)
     viewButtons[id] = b
@@ -1175,26 +1175,37 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     }
   }
 
+  // A Status read is many Orca commands. On another tab only its count shows, so there a change is
+  // read at most once a minute, and the timer catches up on what was skipped.
+  let statusReadAt = -Infinity
+  let statusStale = false
+  function readStatusPage() {
+    statusReadAt = now()
+    statusStale = false
+    statusView.load()
+  }
   refresh.addEventListener('click', () => {
     load()
-    statusView.load()
+    readStatusPage()
   })
   // Orca's events reach the worker, which re-reads (at most every 5 seconds) and tells us.
   if (typeof subscribe === 'function') {
     subscribe('board.changed', () => {
       load({ silent: true })
-      if (!detail) statusView.load()
+      if (!detail && (view === 'status' || now() - statusReadAt >= STATUS_EVERY_MS)) readStatusPage()
+      else statusStale = true
     })
   }
   // Relative reset times move on while the board is open, without a redraw that would take focus.
   every(() => usageTick?.(), 15000)?.unref?.()
   if (typeof document.addEventListener === 'function') document.addEventListener('visibilitychange', () => usageTick?.())
   every(() => {
-    if (view === 'status' && !detail && !(typeof document !== 'undefined' && document.hidden)) {
-      statusView.load()
+    if (detail || (typeof document !== 'undefined' && document.hidden)) return
+    if (view === 'status') {
+      readStatusPage()
       load({ silent: true })
-    }
+    } else if (statusStale) readStatusPage()
   }, STATUS_EVERY_MS)?.unref?.()
   load()
-  statusView.load() // for the count on the Status tab
+  readStatusPage() // for the count on the Status tab
 }

@@ -66,7 +66,9 @@ export function normalizeWorktrees(page) {
   for (const w of r.worktrees) {
     if (!w || typeof w !== 'object') continue
     const id = str(w.worktreeId, WORKTREE_RE)
-    if (id) worktrees.set(id, { botId: typeof w.botOwner?.botId === 'string' ? w.botOwner.botId : null, repo: clip(w.repo, 80), origin: CHAT_ID_RE.test(w.botOwner?.originChatSessionId ?? '') ? w.botOwner.originChatSessionId : null })
+    // A bot's own home folder has no `botOwner`: Orca marks it with `bot` (the name) and `botHome`.
+    const home = typeof w.bot === 'string' && w.bot ? w.bot : null
+    if (id) worktrees.set(id, { home, botHome: w.botHome === true || home !== null, botId: typeof w.botOwner?.botId === 'string' ? w.botOwner.botId : null, repo: clip(w.repo, 80), origin: CHAT_ID_RE.test(w.botOwner?.originChatSessionId ?? '') ? w.botOwner.originChatSessionId : null })
     for (const a of Array.isArray(w.agents) ? w.agents : []) {
       if (!a || !CHAT_ID_RE.test(a.orcaSessionId ?? '')) continue
       sessions.set(a.orcaSessionId, { parent: sessionOfPane(a.parentPaneKey), worktreeId: id, task: Boolean(a.taskTitle), since: time(a.stateStartedAt) })
@@ -84,6 +86,7 @@ export function normalizeWorktrees(page) {
 export function createOwnership({ bots, hiddenBots, chatOwner, workOwner, tree }) {
   const hidden = new Set(hiddenBots)
   const byId = new Map(bots.map((b) => [b.id, b.name]))
+  const byName = new Set(byId.values())
   function chain(sessionId) {
     const found = []
     const seen = new Set()
@@ -107,13 +110,14 @@ export function createOwnership({ bots, hiddenBots, chatOwner, workOwner, tree }
     names.push(...up.found)
     const ws = worktreeId ? tree?.worktrees.get(worktreeId) : null
     if (ws?.botId) names.push(byId.get(ws.botId) ?? null)
+    if (ws?.home) names.push(byId.get(ws.home) ?? (byName.has(ws.home) ? ws.home : null))
     if (ws?.origin && chatOwner.has(ws.origin)) names.push(chatOwner.get(ws.origin))
     const hiddenName = names.find((n) => n && hidden.has(n))
     if (hiddenName) return { kind: 'hidden', bot: hiddenName }
     const bot = names.find(Boolean)
     if (bot) return { kind: 'bot', bot }
     // A workspace owned by a bot Orca no longer lists is not proof of anything.
-    if (up.ownChat && !ws?.botId) return { kind: 'none', bot: null }
+    if (up.ownChat && !ws?.botId && !ws?.botHome) return { kind: 'none', bot: null }
     return { kind: 'unknown', bot: null }
   }
 }
@@ -154,7 +158,7 @@ export const quietSince = (a, now) => (a && a.state === 'working' && a.mainState
  * The running chats, and a tally of the idle ones per bot, project and provider. Terminal agents are
  * left to the worker rows. A session a task or another chat started is a worker, not a chat.
  */
-export function buildChats({ agents, chatsByBot, tree, ownerOf, strict, skippedBots = 0, hiddenBots, names, itemProjects = new Map(), now }) {
+export function buildChats({ agents, chatsByBot, tree, ownerOf, strict, skippedBots = 0, hiddenBots, names, itemProjects = new Map(), workerSessions = new Set(), now }) {
   const hidden = new Set(hiddenBots)
   const chats = new Map() // id -> { bot, chat }
   for (const [bot, list] of chatsByBot) for (const chat of list) chats.set(chat.id, { bot, chat })
@@ -167,18 +171,40 @@ export function buildChats({ agents, chatsByBot, tree, ownerOf, strict, skippedB
     else tallies.set(k, { bot, project, provider, count: 1 })
   }
   const listed = new Set()
+  // Running chats left off because nothing ties them to a bot: only counted.
+  const omitted = { running: 0, waiting: 0 }
+  const leaveOut = (a) => {
+    if (a.state !== 'working' && !personState(a.state)) return
+    const { kind } = ownerOf({ sessionId: a.id, worktreeId: a.worktreeId })
+    if (kind === 'hidden' || kind === 'bot') return
+    omitted.running += 1
+    if (personState(a.state)) omitted.waiting += 1
+  }
   for (const a of agents) {
     if (a.kind !== 'chat') continue
     const mine = chats.get(a.id)
     let bot = mine?.bot ?? null
+    let unlisted = false
     if (!mine) {
       const s = tree?.sessions.get(a.id)
-      // Spawned sessions show as workers. A bot that was not read may own an unlisted chat.
-      if (!tree || s?.parent || s?.task || skippedBots > 0) continue
-      if (strict && !tree.worktrees.has(a.worktreeId)) continue
+      // A task's session, or a worker's, shows as a worker.
+      if (s?.task || workerSessions.has(a.id)) continue
+      // A session another chat started is not listed as a chat. A bot that was not read may own an
+      // unlisted one.
+      if (!tree || s?.parent || skippedBots > 0 || (strict && !tree.worktrees.has(a.worktreeId))) {
+        leaveOut(a)
+        continue
+      }
       const owner = ownerOf({ worktreeId: a.worktreeId })
-      // A bot's workspace with a chat the bot does not list is a worker's session.
-      if (owner.kind === 'hidden' || owner.kind === 'bot') continue
+      if (owner.kind === 'hidden') continue
+      if (owner.kind === 'bot') {
+        // In the bot's own folder a chat it does not list is still its chat, shown while it runs.
+        // In a workspace the bot made, it is a worker's session.
+        const home = tree.worktrees.get(a.worktreeId)?.home
+        if (!home || (a.state !== 'working' && !personState(a.state))) continue
+        bot = owner.bot
+        unlisted = true
+      }
     } else if (hidden.has(bot) || mine.chat.closed) continue
     listed.add(a.id)
     const title = mine?.chat.title ?? a.title ?? 'Chat'
@@ -193,6 +219,8 @@ export function buildChats({ agents, chatsByBot, tree, ownerOf, strict, skippedB
       worktreeId: a.worktreeId,
       title: names.plainTitle(title),
       bot,
+      // `bot chats open` only knows the chats a bot lists.
+      ...(unlisted ? { unlisted } : {}),
       project,
       agent: a.agent,
       state: personState(a.state) ? 'waiting' : 'working',
@@ -203,5 +231,5 @@ export function buildChats({ agents, chatsByBot, tree, ownerOf, strict, skippedB
   // An open chat Orca lists no agent for is idle too.
   for (const [id, { bot, chat }] of chats) if (!listed.has(id) && !chat.closed && !hidden.has(bot)) tally(bot, names.fromTitle(chat.title) ?? itemProjects.get(id) ?? null, null)
   running.sort((x, y) => (x.state === 'waiting' ? 0 : 1) - (y.state === 'waiting' ? 0 : 1) || (x.since ?? now) - (y.since ?? now))
-  return { running, idle: [...tallies.values()] }
+  return { running, idle: [...tallies.values()], omitted }
 }

@@ -124,7 +124,9 @@ test('the worker answers offer.build, starts no process and stores nothing', asy
   try {
     const host = mockHost({})
     const defaults = createDefaults({ home, probe: async () => false })
-    const worker = await mountWorker({ default: createActivate({ home, defaults, read: async () => { throw new Error('unused') } }) }, { host })
+    // These defaults publish, which starts the update check. It must never reach the real Orca.
+    const run = async (): Promise<string> => { throw Object.assign(new Error('offline'), { code: 'cli_missing' }) }
+    const worker = await mountWorker({ default: createActivate({ home, defaults, run, read: async () => { throw new Error('unused') } }) }, { host })
     const ok: any = await worker.request('offer.build', { name: 'Example Bot', purpose: 'Keeps things tidy.', audience: 'the owner', never: 'Never email anyone.' })
     assert.equal(ok.ok, true)
     assert.equal(ok.argv[0], 'bot')

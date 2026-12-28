@@ -20,10 +20,12 @@ export function age(since, now) {
   if (mins < 1) return 'under 1m'
   if (mins < 60) return `${mins}m`
   const h = Math.floor(mins / 60)
-  if (h < 24) return `${h}h ${mins % 60}m`
-  return `${Math.floor(h / 24)}d ${h % 24}h`
+  if (h < 24) return mins % 60 ? `${h}h ${mins % 60}m` : `${h}h`
+  return h % 24 ? `${Math.floor(h / 24)}d ${h % 24}h` : `${Math.floor(h / 24)}d`
 }
 
+/** Names a row's card or line, so focus can be moved to it. */
+const rowAct = (w) => `row:${w.key ?? w.name}`
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
 const FAILED_MS = 24 * 60 * 60 * 1000
 export const GROUPS = [['bot', 'Bot'], ['project', 'Project'], ['provider', 'AI provider']]
@@ -361,7 +363,9 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     if (group !== 'project') out.push(row.project ?? NO_PROJECT)
     if (row.model) {
       const name = friendlyModel(row.agent, row.model)
-      out.push(group === 'provider' ? name.replace(/^Claude /, '') : name)
+      // The column already names the provider.
+      const own = `${providerName(row.agent)} `
+      out.push(group === 'provider' && name.startsWith(own) ? name.slice(own.length) : name)
     } else if (group !== 'provider' && row.agent) out.push(providerName(row.agent))
     return out.join(', ')
   }
@@ -378,6 +382,8 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     const c = el('article', `st-card${w.state === 'waiting' ? ' st-urgent' : ''}`)
     const line = stateLine(w, t)
     c.setAttribute('aria-label', `${w.name}, ${line.text}`)
+    c.tabIndex = -1
+    c.dataset.act = rowAct(w)
     const text = el('div', 'st-text')
     const name = el('p', 'st-name')
     name.append(dot(w.state === 'waiting' || w.quietSince ? 'warn' : 'run', Boolean(w.quietSince && w.state !== 'waiting')), el('span', 'st-title', w.name))
@@ -408,6 +414,8 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     const when = w.since ? `${w.sinceKind === 'started' ? 'started' : outcome} ${age(w.since, t)} ago` : outcome
     const bits = [w.bot ?? NO_BOT, w.agent || w.model ? friendlyModel(w.agent, w.model) : null, when, w.terminalOpen ? 'terminal still open' : 'terminal closed', w.keptOpen ? 'kept open' : null]
     c.setAttribute('aria-label', `${w.name}, ${outcome}`)
+    c.tabIndex = -1
+    c.dataset.act = rowAct(w)
     const text = el('div', 'st-text')
     const name = el('p', 'st-name')
     name.append(dot(w.outcome === 'failed' ? 'bad' : w.outcome === 'stopped' ? 'off' : 'ok'), el('span', 'st-title', w.name))
@@ -441,6 +449,7 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
       name.append(dot(p.tone, p.hollow), el('span', 'st-title', p.title))
       text.append(name, el('p', 'st-problem-text', p.text))
       li.append(text)
+      // A provider's limit has no row, so no Open.
       const go = p.row && opener(p.row)
       if (go) li.append(button('Open', 'btn', `open:${p.key}:${p.text.split(' ')[0]}`, go, `Open ${p.title}`))
       ul.append(li)
@@ -449,11 +458,15 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     return sec
   }
 
-  /** What Open does for a problem row: the nearest thing Orca can show. */
+  /** What Open does for a problem row: the nearest thing Orca can show, else its row on this page. */
   function opener(row) {
-    if (row.kind === 'chat') return row.canOpenChat ? () => openChat(row) : row.canOpenWorkspace ? () => openWorkspace(row) : null
-    if (row.canFocus) return () => focus(row)
-    return row.canOpenWorkspace ? () => openWorkspace(row) : null
+    if (row.kind === 'chat' && row.canOpenChat) return () => openChat(row)
+    if (row.kind !== 'chat' && row.canFocus) return () => focus(row)
+    if (row.canOpenWorkspace) return () => openWorkspace(row)
+    return () => {
+      if (row.kind === 'finished') finishedOpen = true
+      draw(rowAct(row))
+    }
   }
 
   function runningSection(d, t, providers) {
@@ -515,6 +528,12 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     else sec.append(el('p', 'lane-empty', 'Nothing is running.'))
     if (quiet.length) sec.append(el('p', 'st-quiet', `Nothing running: ${quiet.map((g) => (g.idle ? `${g.label} (${plural(g.idle, 'idle chat', 'idle chats')})` : g.label)).join(', ')}`))
     if (d.omittedRunning > 0) sec.append(el('p', 'st-quiet', d.omittedRunning === 1 ? '1 running worker with no known bot is not shown.' : `${d.omittedRunning} running workers with no known bot are not shown.`))
+    if (d.omittedChats > 0) {
+      const n = d.omittedChats
+      const w = d.omittedChatsWaiting
+      const waiting = !w ? '' : n === 1 ? ' It is waiting for you in Orca.' : ` ${w} ${w === 1 ? 'is' : 'are'} waiting for you in Orca.`
+      sec.append(el('p', 'st-quiet', `${n === 1 ? '1 running chat with no known bot is' : `${n} running chats with no known bot are`} not shown.${waiting}`))
+    }
     return sec
   }
 
@@ -564,7 +583,7 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     const t = now()
     root.append(runningSection(d, t, extras.providers ?? []), finishedSection(d, t))
     if (had) {
-      const target = [...root.querySelectorAll('button')].find((b) => b.dataset.act === had && !b.disabled)
+      const target = [...root.querySelectorAll('[data-act]')].find((b) => b.dataset.act === had && !b.disabled)
       if (target && typeof target.focus === 'function') target.focus()
     }
   }
