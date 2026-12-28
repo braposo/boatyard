@@ -8,6 +8,7 @@ export const GRACE_MS = 5 * 60_000
 export const MAX_AGE_MS = 12 * 60 * 60_000
 export const NAME = 'Boatyard recovery'
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const DISPATCH_RE = /^ctx_[A-Za-z0-9]{1,40}$/
 const TASK_RE = /^task_[A-Za-z0-9]{1,40}$/
 const RUN_RE = /^run_[A-Za-z0-9]{1,40}$/
@@ -35,7 +36,10 @@ export function workerStall(row) {
   const at = timeOf(row.created_at)
   if (!Number.isFinite(at)) return null
   const run = typeof row.run_id === 'string' && RUN_RE.test(row.run_id) ? row.run_id : null
-  return { dispatchId: p.dispatchId, taskId: p.taskId, handle: p.handle, agent: typeof p.agent === 'string' ? p.agent : null, run, at, resetsAt: timeOf(p.resetsAt) }
+  const sessionId = UUID_RE.test(p.sessionId ?? '') ? p.sessionId : null
+  // Orca says it continues the worker itself: when, or forever if it names no time.
+  const continuesAt = p.orcaContinues === true ? (Number.isFinite(timeOf(p.continuesAt ?? p.resetsAt)) ? timeOf(p.continuesAt ?? p.resetsAt) : Infinity) : null
+  return { dispatchId: p.dispatchId, taskId: p.taskId, handle: p.handle, sessionId, agent: typeof p.agent === 'string' ? p.agent : null, run, at, resetsAt: timeOf(p.resetsAt), continuesAt }
 }
 
 /** When this provider has a limit that is used up and resets later than the picker would wait: that
@@ -49,8 +53,26 @@ export function blocked(agent, usage, eff, now) {
   return { until: last.resetsAt, from: last.resetsAt - last.minutes * 60_000 }
 }
 
-/** A turn that ended normally ends with the agent's own message. */
-export const unfinished = (entries) => Array.isArray(entries) && entries.length > 0 && !(entries.at(-1)?.kind === 'message' && entries.at(-1)?.role === 'assistant')
+// A typed command (/compact, /clear) or Orca's and the agent's own notes: no turn waits on these.
+const NOT_A_PROMPT = /^\s*(\/[a-z][\w:-]*(\s|$)|<|\[|This session is being continued)/i
+
+// Mail Orca delivers as status is for reading: it may never have started a turn.
+const STATUS_MAIL = /^\s*─+ From:[^\n]*\(status\) ─+/
+
+/** `orca agent read` result -> whether a turn was cut off. Only two endings count: a prompt or mail
+ *  with no answer, and a tool call with nothing after it. A turn Orca reports as done or working,
+ *  and any other kind of last entry, does not. */
+export function unfinished(read) {
+  if (read?.state === 'done' || read?.state === 'working') return false
+  const last = Array.isArray(read?.entries) ? read.entries.at(-1) : null
+  if (last?.kind === 'tool') return true
+  if (last?.kind !== 'message' || last.role !== 'user') return false
+  const text = String(last.text ?? '')
+  return !NOT_A_PROMPT.test(text) && !STATUS_MAIL.test(text)
+}
+
+/** Whether any limit of this provider is used up now. */
+export const usedUp = (u, eff) => u.windows.some((w) => w.group === null && w.used >= eff.limitPercent)
 
 // One line each: these travel as a command argument.
 const CHECK = 'Before any merge, deploy, release, publish, send or delete, check the real system to see whether it already happened, and never repeat it. If you cannot tell, ask your owner.'

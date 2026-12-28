@@ -7,8 +7,8 @@
 // So the replacement is a new chat of the same bot, which starts the worker itself.
 import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { pick, standing, parseModel } from '../bundled/pick.mjs'
-import { GRACE_MS, MAX_AGE_MS, NAME, RISKY_RE, blocked, chatBrief, unfinished, wakeBrief, workerBrief, workerStall } from './recover.mjs'
+import { pick, standing, parseModel, readUsage } from '../bundled/pick.mjs'
+import { GRACE_MS, MAX_AGE_MS, NAME, RISKY_RE, blocked, chatBrief, unfinished, usedUp, wakeBrief, workerBrief, workerStall } from './recover.mjs'
 import { writeWhole } from './write.mjs'
 
 const KEEP_MS = 7 * 24 * 60 * 60_000
@@ -23,25 +23,35 @@ export function createRecovery({ own, run, followed, now = () => Date.now(), not
   const file = () => join(own.paths.root, 'recovery.json')
   let busy = null
 
+  /** When each provider was last seen with nothing used up, kept beside the record. */
+  let open = {}
   /** { key: { state, at, ... } }, or null when the file is there and cannot be used. */
   async function load() {
     let text
     try {
       text = await readFile(file(), 'utf8')
     } catch (e) {
-      return e?.code === 'ENOENT' ? {} : null
+      if (e?.code !== 'ENOENT') return null
+      open = {}
+      return {}
     }
     try {
       const v = JSON.parse(text)
-      if (v && typeof v.done === 'object' && v.done !== null && !Array.isArray(v.done)) return v.done
+      if (v && typeof v.done === 'object' && v.done !== null && !Array.isArray(v.done)) {
+        open = typeof v.open === 'object' && v.open !== null ? v.open : {}
+        return v.done
+      }
     } catch {}
     return null
   }
   async function record(done, key, value) {
     done[key] = { ...done[key], ...value, at: now() }
+    await save(done)
+  }
+  async function save(done) {
     await mkdir(own.paths.root, { recursive: true })
     const kept = Object.fromEntries(Object.entries(done).filter(([, v]) => now() - v.at < KEEP_MS))
-    await writeWhole(file(), JSON.stringify({ done: kept }, null, 2) + '\n')
+    await writeWhole(file(), JSON.stringify({ done: kept, open }, null, 2) + '\n')
   }
   const result = async (args) => {
     const page = JSON.parse(await run(args))
@@ -82,8 +92,10 @@ export function createRecovery({ own, run, followed, now = () => Date.now(), not
       if (before.state === 'stopping' || before.state === 'starting') await once(done, `unsure:${key}`, 'Check a stopped worker', `Boatyard could not confirm it replaced Dispatch ${key}, and will not try again.`)
       return
     }
-    if (now() - stall.at < GRACE_MS || now() - stall.at > MAX_AGE_MS || !stall.run) return
-    // Orca continues the worker itself when the limit resets soon.
+    // Where Orca says it continues the worker, it has until that time, and the grace after it.
+    const due = stall.continuesAt ?? stall.at
+    if (now() - due < GRACE_MS || now() - due > MAX_AGE_MS || !stall.run) return
+    // It also continues it by itself when the limit resets soon.
     if (Number.isFinite(stall.resetsAt) && stall.resetsAt - now() <= eff.waitMinutes * 60_000) return
 
     let bot = null
@@ -112,6 +124,16 @@ export function createRecovery({ own, run, followed, now = () => Date.now(), not
     }
     const { choice, availableAt } = roomFor(bot, was, lists, eff)
     if (!choice) return noRoom(done, key, bot, was, stall.resetsAt, availableAt)
+
+    // Everything above may be old news. Right before stopping: the limit is still used up, and the
+    // worker's own session is there and doing nothing.
+    const usage = readUsage(await result(['account', 'list', '--json']))
+    if (!blocked(was, usage, eff, now())) return
+    const session = (await result(['agent', 'list', '--json'])).agents?.find((a) => a?.orcaSessionId === stall.sessionId)
+    if (session?.state !== 'done') return
+    const fresh = await result(['orchestration', 'worker-show', '--dispatch', key, '--json', '--full'])
+    const still = fresh.worker ?? fresh
+    if (!still.state || SETTLED.has(still.state) || (still.agentTerminalHandle ?? still.terminal) !== stall.handle) return
 
     await record(done, key, { state: 'stopping', workerOf: bot.name })
     let confirmed = false
@@ -145,7 +167,7 @@ export function createRecovery({ own, run, followed, now = () => Date.now(), not
       return
     }
     const read = await result(['agent', 'read', `orca_session_id:${chat.id}`, '--limit', '1', '--json'])
-    if (!unfinished(read.entries)) return
+    if (!unfinished(read)) return
     const { choice, availableAt } = roomFor(bot, agent, lists, eff)
     // A chat Boatyard started has had its one change. So has a bot's work when a worker of it was just
     // moved: a second new chat could start that worker again.
@@ -201,7 +223,8 @@ export function createRecovery({ own, run, followed, now = () => Date.now(), not
       // Working, or waiting on a person: not stopped.
       if (!at || at.state !== 'done') continue
       const limit = blocked(at.agent, lists.usage, eff, now())
-      if (!limit || !(chat.lastActivityAt >= limit.from) || now() - chat.lastActivityAt < GRACE_MS) continue
+      // Cut off by this limit: active after the provider was last seen with room, inside this window.
+      if (!limit || !(chat.lastActivityAt > open[at.agent] && chat.lastActivityAt >= limit.from) || now() - chat.lastActivityAt < GRACE_MS) continue
       await each('chat', () => moveChat(done, chat, bot, at.agent, limit, lists, eff))
     }
   }
@@ -213,6 +236,13 @@ export function createRecovery({ own, run, followed, now = () => Date.now(), not
     const { bots, lists, eff } = who
     const done = await load()
     if (!done) return log('recovery.check failed: unreadable')
+    let seen = false
+    for (const [agent, u] of Object.entries(lists.usage)) {
+      if (now() - u.updatedAt > 30 * 60_000 || !u.windows.length || usedUp(u, eff) || open[agent] >= u.updatedAt) continue
+      open[agent] = u.updatedAt
+      seen = true
+    }
+    if (seen) await save(done)
     const each = async (what, job) => {
       try {
         await job()
