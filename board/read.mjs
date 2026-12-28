@@ -122,6 +122,20 @@ async function enrich(run, items, bots) {
   return { workersRead: infoByRef.size, workersTotal: refs.length }
 }
 
+/** A failed worker that another worker on the same item retried no longer counts. Only Orca's own
+ *  retry link says so; a reviewer or unrelated later worker changes nothing. The retry is judged by
+ *  its own state, and a worker that cannot be read hides no failure. */
+async function dropRetried(run, items) {
+  const checked = items.filter((i) => i.retryCheck)
+  const read = await readWorkerSessions(checked.flatMap((i) => i.retryCheck.refs), run)
+  for (const it of checked) {
+    const { failed, refs } = it.retryCheck
+    delete it.retryCheck
+    const retried = new Set(refs.map((ref) => read.get(ref)?.retryOf).filter(Boolean))
+    it.failedAt = it.failedAt.filter((_, n) => !failed[n].some((ref) => retried.has(ref)))
+  }
+}
+
 /** Every bot's finished items (done and cancelled with Orca's `closedAt`), newest first. A failure
  *  only leaves the Done lane and Archive unavailable; it never fails the open board. */
 async function readFinished(run, bots) {
@@ -194,6 +208,7 @@ export async function readBoard(run = runCli, names = {}, privateNames = [], cha
   // false if any bot disagrees with its CLI summary; true only when every bot agrees.
   const countsMatch = matches.includes(false) ? false : matches.length > 0 && matches.every((m) => m === true) ? true : null
   const { workersRead, workersTotal } = await enrich(run, items, bots)
+  await dropRetried(run, items)
   const fin = await readFinished(run, bots)
   const usage = await usageRead
   const found = await projectRead
@@ -348,7 +363,7 @@ export async function readStatus(bots, run = runCli) {
   return { agents, tree, projects, chatsByBot, unread }
 }
 
-/** The chat session and completion time of each worker asked about. One that cannot be read is left
+/** The chat session, completion time and retried dispatch of each worker asked about. One that cannot be read is left
  *  out, so it keeps an unknown session. */
 export async function readWorkerSessions(refs, run = runCli) {
   const out = new Map()
@@ -363,7 +378,7 @@ export async function readWorkerSessions(refs, run = runCli) {
         if (!d || d.id !== ref) continue
         // Orca writes this as UTC without a zone.
         const done = typeof d.completedAt === 'string' ? Date.parse(`${d.completedAt.replace(' ', 'T')}${/[zZ]|[+-]\d\d:?\d\d$/.test(d.completedAt) ? '' : 'Z'}`) : NaN
-        out.set(ref, { sessionId: sessionOfPane(d.assigneePaneKey), completedAt: Number.isFinite(done) ? done : null })
+        out.set(ref, { sessionId: sessionOfPane(d.assigneePaneKey), completedAt: Number.isFinite(done) ? done : null, retryOf: isDispatchRef(d.retryOfDispatchId) ? d.retryOfDispatchId : null })
       } catch {
         // stays unknown
       }

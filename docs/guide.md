@@ -24,7 +24,7 @@ The header switches between **Board**, **Bots**, **Workers**, and **Archive**.
 
 The **Bots** tab has four sections:
 
-- **Overview:** one card per bot with open counts, a five-state breakdown (Needs you, In progress, Waiting, Planned, Done), overdue alerts (Waiting >3d, Failed worker; a worker whose chat was closed in Orca is not counted), **Open chat**, and a clickable bot name that opens that bot's page.
+- **Overview:** one card per bot with open counts, a five-state breakdown (Needs you, In progress, Waiting, Planned, Done), overdue alerts (Waiting >3d, Failed worker; a worker is not counted if its chat was closed in Orca, or once another worker on the same item has retried it; a later worker that is not a retry changes nothing), **Open chat**, and a clickable bot name that opens that bot's page.
 - **Bot page:** click a bot's name on Overview to open its three tabs:
   - **Work:** the bot's open items grouped by status, plus a **Finished** filter loaded on demand.
   - **Stats:** open and finished counts, median time from creation to close, chat count and last activity time (no message text), median time items spent In progress, Waiting, and Needs you (up to 150 items), and each automation's runs, tokens, and Orca cost estimate.

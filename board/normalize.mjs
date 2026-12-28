@@ -63,6 +63,8 @@ export function normalizeItem(raw, botName) {
   // field that marks an item as "review", so everything else stays unknown. Never inferred.
   const asked = status === 'needs_you' && raw.question !== null && typeof raw.question === 'object'
   const providers = providersOf(links)
+  const dispatches = links.filter((l) => l && typeof l === 'object' && l.kind === 'dispatch')
+  const failures = dispatches.filter((l) => l.state === 'failed' && l.reason !== CLOSED_BY_USER)
   return {
     id,
     number,
@@ -78,8 +80,10 @@ export function normalizeItem(raw, botName) {
     // Real times from Orca only, else null. For the Bots checkup; never shown as a guess.
     createdAt: time(raw.createdAt),
     waitingSince: time(raw.wait && typeof raw.wait === 'object' ? raw.wait.at : null) ?? time(raw.lastActivityAt) ?? time(raw.updatedAt),
-    failedAt: links.filter((l) => l && typeof l === 'object' && l.kind === 'dispatch' && l.state === 'failed' && l.reason !== CLOSED_BY_USER).map((l) => time(l.settledAt)),
-    workers: links.filter((l) => l && typeof l === 'object' && l.kind === 'dispatch').map(worker)
+    failedAt: failures.map((l) => time(l.settledAt)),
+    // Another worker on the item may be a retry of a failed one. The board read checks, then removes this.
+    ...(failures.length && dispatches.length > 1 ? { retryCheck: { failed: failures.map((l) => [l.ref, l.latest]), refs: dispatches.map((l) => l.ref) } } : {}),
+    workers: dispatches.map(worker)
   }
 }
 
