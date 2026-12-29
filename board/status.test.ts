@@ -2,6 +2,7 @@ import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { createActivate } from '../worker.mjs'
 import { readAgents } from './live.mjs'
 import { normalizeItem } from './normalize.mjs'
+import { readBoard } from './read.mjs'
 import { admit, buildChats, createOwnership, normalizeAgents, normalizeWorktrees, projectNamer } from './status.mjs'
 
 // Synthetic data only: invented names, ids and paths. The CLI and the host are mocks.
@@ -227,4 +228,53 @@ test('an unlisted chat shows only in a bot\u2019s own folder, though \u2018bot\u
 test('a chat with a session row but no listed workspace is only counted while a bot is hidden', async () => {
   const worktrees = [WS('r::/a', 'a', { agents: [{ orcaSessionId: OPEN_SPAWN }] })]
   for (const worktreeId of ['', 'r::/gone']) counted(await statusOf({ worktrees, agents: [running(OPEN_SPAWN, worktreeId)] }))
+})
+
+test('a worker shows under the project of the item it is linked to', async () => {
+  const bot = (id: string, name: string) => ({ id, name, agent: 'claude', paused: false, linked: [], chats: { count: 1, home: true } })
+  const link = (ref: string, over: object = {}) => ({ kind: 'dispatch', ref, latest: null, state: 'working', agent: 'claude', ...over })
+  const item = (uid: string, number: number, title: string, links: object[], over: object = {}) => ({ uid, number, title, status: 'in_progress', links, ...over })
+  const open: Record<string, object[]> = {
+    Open: [
+      item('u1', 1, '[Orchard] Plant the trees', [link('ctx_folder'), link('ctx_repo'), link('ctx_first', { latest: 'ctx_retry' })]),
+      item('u2', 2, 'Water the beds', [link('ctx_plain'), link('ctx_sibling')]),
+      item('u3', 3, '[old-orchard] Prune', [link('ctx_alias')])
+    ],
+    Quill: [item('u4', 4, '[Secret] Plan', [link('ctx_borrowed')])]
+  }
+  const done: Record<string, object[]> = { Open: [item('u5', 5, '[Orchard] Pick', [link('ctx_past', { state: 'completed' })], { status: 'done', closedAt: 9 })], Quill: [] }
+  // Folder workspaces name no project; `r::` ones belong to the repository project Harbor.
+  const where: Record<string, string> = { ctx_folder: 'folder:f', ctx_repo: 'r::/a', ctx_retry: 'folder:f', ctx_plain: 'folder:f', ctx_sibling: 'r::/a', ctx_alias: 'folder:f', ctx_borrowed: 'folder:f', ctx_loose: 'r::/a', ctx_past: 'folder:f' }
+  const sup = Object.entries(where).map(([dispatchId, workspace]) => ({ dispatchId, taskId: `t_${dispatchId}`, workspace, agent: 'claude', ...(dispatchId === 'ctx_past' ? { state: 'succeeded', liveness: 'exited' } : { state: 'ready', liveness: 'live' }) }))
+  const run = async (args: string[]) => {
+    const k = args.join(' ')
+    if (k === 'bot list --json') return ok({ bots: [bot('b1', 'Open'), bot('b2', 'Quill')] })
+    if (k.startsWith('bot item list --bot ')) return ok({ botName: args[4], botId: args[4] === 'Open' ? 'b1' : 'b2', items: (args.includes('--status') ? done : open)[args[4]] })
+    if (k.startsWith('bot work list --bot ')) return ok({ botName: args[4], workspaces: [], items: args[4] === 'Open' ? Object.keys(where).map((dispatchId) => ({ dispatchId, title: `Grove: ${dispatchId}`, state: dispatchId === 'ctx_past' ? 'completed' : 'working', agent: 'claude' })) : [] })
+    if (k.startsWith('bot chats --bot ')) return ok({ bot: args[3], chats: [] })
+    if (k.startsWith('orchestration worker-list')) return ok({ workers: sup })
+    if (k === 'project list --json') return ok({ projects: [{ id: 'p', displayName: 'Harbor', sourceRepoIds: ['r'] }] })
+    if (k === 'agent list --json') return ok({ agents: [] })
+    if (k.startsWith('worktree ps ')) return ok({ worktrees: [] })
+    throw Object.assign(new Error('unexpected'), { code: 'cli_failed' })
+  }
+  const host = mockHost({ results: { 'workspace.list': { workspaces: [], truncated: false }, 'agents.list': { agents: [] } } })
+  const defaults = { read: async () => ({ privateBots: ['Quill'] }), publish: async () => null, projects: () => ({ Orchard: ['old-orchard'] }) }
+  const w = await mountWorker({ default: createActivate({ run, read: ((_: unknown, ...rest: any[]) => readBoard(run, ...rest)) as any, defaults: defaults as any, agents: (h: any) => readAgents(h) }) }, { host })
+  await w.request('board.read')
+  const r: any = await w.request('workers.read')
+  await w.deactivate()
+  assert.equal(r.ok, true, r.message)
+  const projects = Object.fromEntries([...r.running, ...r.finished].map((x: any) => [x.name.replace('Grove: ', ''), x.project]))
+  assert.deepEqual(projects, {
+    ctx_folder: 'Orchard',
+    ctx_repo: 'Orchard', // the item over the repository
+    ctx_retry: 'Orchard', // a retry is named by the link's `latest`
+    ctx_alias: 'Orchard',
+    ctx_past: 'Orchard', // a done item's worker
+    ctx_plain: null, // an untagged item gives nothing
+    ctx_sibling: 'Harbor', // so the repository still counts
+    ctx_loose: 'Harbor', // no item
+    ctx_borrowed: null // a private bot's item names nothing
+  })
 })

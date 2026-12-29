@@ -65,6 +65,7 @@ export function normalizeItem(raw, botName) {
   const providers = providersOf(links)
   const dispatches = links.filter((l) => l && typeof l === 'object' && l.kind === 'dispatch')
   const failures = dispatches.filter((l) => l.state === 'failed' && l.reason !== CLOSED_BY_USER)
+  const retries = retriedBy(links)
   return {
     id,
     number,
@@ -83,6 +84,8 @@ export function normalizeItem(raw, botName) {
     failedAt: failures.map((l) => time(l.settledAt)),
     // Another worker on the item may be a retry of a failed one. The board read checks, then removes this.
     ...(failures.length && dispatches.length > 1 ? { retryCheck: { failed: failures.map((l) => [l.ref, l.latest]), refs: dispatches.map((l) => l.ref) } } : {}),
+    // Like `chatId`: only for the board read, which removes it.
+    ...(retries.length ? { retries } : {}),
     workers: dispatches.map(worker)
   }
 }
@@ -107,12 +110,17 @@ export function normalizeFinished(raw, botName) {
   // Only to find the item's projects; the board read removes it again.
   const refs = dispatchRefs(raw.links)
   if (refs.length) item.refs = refs
+  const retries = retriedBy(raw.links)
+  if (retries.length) item.retries = retries
   // A cancelled item is not marked either way.
   if (outcome === 'done') item.proof = (Array.isArray(raw.links) ? raw.links : []).some((l) => l && reportKind(l) === 'report')
   return item
 }
 
 const dispatchRefs = (links) => (Array.isArray(links) ? links : []).filter((l) => l && typeof l === 'object' && l.kind === 'dispatch' && isDispatchRef(l.ref)).map((l) => l.ref)
+
+/** The dispatch that retried a linked one. Orca names it on the link instead of linking it too. */
+const retriedBy = (links) => (Array.isArray(links) ? links : []).filter((l) => l && typeof l === 'object' && l.kind === 'dispatch' && l.latest !== l.ref && isDispatchRef(l.latest)).map((l) => l.latest)
 
 const filled = (v) => typeof v === 'string' && v.trim() !== ''
 const RUNNING = new Set(['working', 'blocked', 'waiting'])

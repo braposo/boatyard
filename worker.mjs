@@ -72,6 +72,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     const openable = new Map() // `${uid} ${ref}` -> workspace id, from the last item.read; memory only
     const askChats = new Map() // uid -> the chat a held question was asked from; memory only
     const chatProjects = new Map() // chat id -> its item's project, from the last board read; memory only
+    const workerProjects = new Map() // dispatch id -> { project, bot } of its item, likewise
     const shownItems = new Map() // uid -> { bot, number } of an item that was opened here; memory only
     let known = new Set() // ids from the last board read, in memory only; item.read answers only for these
     const scope = { bot: 'All bots', where: 'This computer' }
@@ -135,7 +136,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
           // Private names come from this computer's settings. A list that cannot be read hides no one
           // as private: guessing could take a question off the board. Paused still comes from the bot list.
           const privateNames = await privateBots().catch(() => [])
-          const board = await read(undefined, projectNames(), privateNames, chatProjects)
+          const board = await read(undefined, projectNames(), privateNames, chatProjects, workerProjects)
           result = { ok: true, scope, fetchedAt: now(), ...board }
           // Only the real plugin is given `faces`, so only it reads the bots' pictures.
           if (faces) result.avatars = await faces().catch(() => ({}))
@@ -381,10 +382,11 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
         const { close, ...offers } = controlsFor(row, { finished })
         const session = at.sessionId ? byAgent.get(at.sessionId) : null
         const title = shown.name
+        const item = workerProjects.get(dispatchId)
         Object.assign(shown, {
           bot: at.bot,
           name: names.plainTitle(title) || title,
-          project: names.fromTitle(title) ?? names.fromWorktree(at.worktreeId),
+          project: (item && !hiddenBots.includes(item.bot) ? item.project : null) ?? names.fromTitle(title) ?? names.fromWorktree(at.worktreeId),
           terminal: !dispatchId
         })
         if (!finished) {

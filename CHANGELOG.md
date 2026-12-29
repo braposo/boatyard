@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.27.1
+
+No new permissions.
+
+### Fixed
+
+- Status shows a worker under the project of the item it is linked to. It used to go by the worker’s name and repository alone, so one in a folder workspace could show under **No project**.
+
 ## 0.27.0
 
 No new permissions.

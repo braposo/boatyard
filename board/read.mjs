@@ -186,7 +186,7 @@ async function readProjects(run) {
 /** Reads every open and finished item of every bot, and provider usage. `run(args)` is injectable
  *  so tests never start the CLI. `privateNames` are the owner's private bots; paused comes from the
  *  bot list. Both are named in `hiddenBots`. The items themselves stay, for the Bots panel. */
-export async function readBoard(run = runCli, names = {}, privateNames = [], chatProjects = new Map()) {
+export async function readBoard(run = runCli, names = {}, privateNames = [], chatProjects = new Map(), workerProjects = new Map()) {
   const { bots, skipped } = normalizeBots(await getJson(run, botListArgs()))
   const hiddenBots = boardHidden(bots, privateNames)
   const usageRead = getJson(run, accountListArgs()).then(normalizeUsage, () => null)
@@ -213,7 +213,16 @@ export async function readBoard(run = runCli, names = {}, privateNames = [], cha
   const usage = await usageRead
   const found = await projectRead
   const every = [...items, ...fin.finished]
+  // Taken now: naming the projects removes a finished item's dispatch ids.
+  const linked = every.map((it) => [it, [...(it.refs ?? (it.workers ?? []).map((w) => w.ref)), ...(it.retries ?? [])]])
   const projects = applyProjects(every, found?.known ?? null, found?.repoByDispatch, names)
+  // Each worker's project is its item's own tag, never the repositories `pills` falls back to.
+  // Open items come first, so one wins over a done item that linked the same worker.
+  workerProjects.clear()
+  for (const [it, refs] of linked) {
+    delete it.retries
+    if (it.project) for (const ref of refs) if (!workerProjects.has(ref)) workerProjects.set(ref, { project: it.project, bot: it.bot })
+  }
   await chatProviders(run, items)
   chatProjects.clear()
   for (const it of items) {
