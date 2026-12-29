@@ -45,6 +45,15 @@ test('a comment in the short-then-details style shows tables, quotes and collaps
   for (const source of ['<details open><summary>x</summary>\ny\n</details>', '<details><summary>x</summary>\nno end']) assert.ok(!tags(render(source)).includes('details') && render(source).textContent.includes('<summary>'))
 })
 
+test('quotes and collapsed sections nest only so deep, and the rest stays text', () => {
+  const quotes = render(`${'>'.repeat(100000)} end`)
+  assert.equal(tags(quotes).filter((t) => t === 'blockquote').length, 8)
+  assert.ok(quotes.textContent.endsWith('> end'))
+  const folds = render(`${'<details><summary>x</summary>\n'.repeat(2000)}end\n${'</details>\n'.repeat(2000)}`)
+  assert.equal(tags(folds).filter((t) => t === 'details').length, 8)
+  assert.ok(folds.textContent.includes('<summary>') && folds.textContent.includes('end'))
+})
+
 const chunk = (type: string, data: Buffer) => {
   const body = Buffer.concat([Buffer.from(type), data])
   const out = Buffer.alloc(body.length + 8)

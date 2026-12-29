@@ -17,6 +17,8 @@ const QUOTE = /^ {0,3}>\s?(.*)$/
 // Only the one form the bots write: the tag, its summary and nothing else on the line.
 const FOLD = /^\s*<details>\s*<summary>(.*?)<\/summary>\s*$/
 const FOLD_END = /^\s*<\/details>\s*$/
+// Deeper quotes and sections stay text: each level is a call, and a long run of them would overflow.
+const MAX_DEPTH = 8
 const RULE = /^\s*\|?(\s*:?-+:?\s*\|)+(\s*:?-+:?\s*)?$/
 const cells = (line) => line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((c) => c.trim().replaceAll('\\|', '|'))
 // Code first, so stars inside it stay as they are.
@@ -41,7 +43,7 @@ function spans(str, inline) {
 
 /** The blocks of a comment as elements. `inline(text)` returns the nodes for a run of plain text.
  *  `folds` holds the collapsed sections the reader opened, so that a redraw leaves them open. */
-export function markdown(source, inline, folds = new Set(), id = '') {
+export function markdown(source, inline, folds = new Set(), id = '', depth = 0) {
   const box = el('div', 'md')
   let para = []
   const lists = [] // { indent, node }, innermost last
@@ -84,7 +86,7 @@ export function markdown(source, inline, folds = new Set(), id = '') {
     lists.length = 0
     box.append(node)
   }
-  const inner = (from, to, key) => markdown(from.slice(0, to).join('\n'), inline, folds, key)
+  const inner = (from, to, key) => markdown(from.slice(0, to).join('\n'), inline, folds, key, depth + 1)
   const row = (line, tag) => {
     const tr = el('tr')
     for (const c of cells(line)) {
@@ -106,7 +108,7 @@ export function markdown(source, inline, folds = new Set(), id = '') {
       box.append(pre)
       continue
     }
-    const fold = FOLD.exec(line)
+    const fold = depth < MAX_DEPTH ? FOLD.exec(line) : null
     const end = fold ? closing(i) : -1
     if (end > 0) {
       const key = `${id}/${i}:${fold[1]}`
@@ -133,7 +135,7 @@ export function markdown(source, inline, folds = new Set(), id = '') {
       block(scroll)
       continue
     }
-    if (QUOTE.test(line)) {
+    if (depth < MAX_DEPTH && QUOTE.test(line)) {
       const quoted = []
       for (; i < lines.length && QUOTE.test(lines[i]); i += 1) quoted.push(QUOTE.exec(lines[i])[1])
       i -= 1
