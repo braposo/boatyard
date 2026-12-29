@@ -2,8 +2,10 @@
 // `shell.openExternal` takes only http, https and mailto, so the worker hands the link to the
 // operating system, where Orca registers `orca://`. No shell, one fixed program per platform.
 import { execFile } from 'node:child_process'
+import { realpath, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { canOpenFile } from './attachments.mjs'
 
 // The same id and number rules Orca's link parser applies.
 const BOT_ID_RE = /^[A-Za-z0-9_-]{1,128}$/
@@ -17,7 +19,20 @@ export function itemLink(botId, number) {
   return `orca://bot/${botId}?botItem=${number}`
 }
 
-/** Resolves once the system opener has taken the link. It cannot tell what Orca then did. */
+/** The file a click may open: where the path really leads, and only if that too is an attachment of
+ *  a type that is safe to open. Null otherwise. */
+export async function openableFile(path) {
+  if (!canOpenFile(path)) return null
+  try {
+    const real = await realpath(path)
+    return canOpenFile(real) && (await stat(real)).isFile() ? real : null
+  } catch {
+    return null
+  }
+}
+
+/** Resolves once the system opener has taken the link, or an attached file's checked path. It cannot
+ *  tell what the app then did. */
 export function openLink(url, { platform = process.platform, exec = execFile } = {}) {
   const env = {}
   for (const k of ENV_KEYS) if (typeof process.env[k] === 'string') env[k] = process.env[k]

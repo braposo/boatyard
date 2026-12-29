@@ -3,6 +3,7 @@
 // or report text: of a report it keeps only that one exists. One item's detail, read on demand, also
 // carries bounded text, worker reports included. Chat titles, emails and full paths are never kept.
 
+import { canOpenFile, fileName, isAttachmentPath, splitAttachments } from './attachments.mjs'
 import { CHAT_ID_RE } from './controls.mjs'
 
 export const MAX_PAGES = 10
@@ -427,7 +428,18 @@ function actorOf(e, names) {
   return { actor: kind, actorName: null }
 }
 
-function detailEvent(e, names) {
+/** The files of one comment, for the page: a name, and a key where a click may open it. The path
+ *  goes only into `files`, which stays in the worker. */
+function filesFor(id, paths, files) {
+  return [...new Set(paths)].slice(0, MAX_ATTACHED).map((path, i) => {
+    if (!files || !canOpenFile(path)) return { name: fileName(path).slice(0, 120) }
+    const key = `${id}:${i}`
+    files.set(key, path)
+    return { name: fileName(path).slice(0, 120), key }
+  })
+}
+
+function detailEvent(e, names, files) {
   if (!e || typeof e !== 'object') return null
   const at = time(e.at)
   const id = str(e.id, ID_RE)
@@ -437,10 +449,14 @@ function detailEvent(e, names) {
   switch (e.kind) {
     case 'commented': {
       // Whole comments: the page shows them in full.
-      const text = long(d.text, REPORT_MAX)
-      if (!text) return null
-      const context = d.ask && typeof d.ask === 'object' ? long(d.ask.context, REPORT_MAX) : null
-      return { ...base, kind: 'comment', text, ...(context ? { context } : {}) }
+      const said = splitAttachments(typeof d.text === 'string' ? d.text : '')
+      const asked = splitAttachments(d.ask && typeof d.ask === 'object' && typeof d.ask.context === 'string' ? d.ask.context : '')
+      const pasted = (Array.isArray(d.images) ? d.images : []).map((i) => i?.path).filter(isAttachmentPath)
+      const attached = filesFor(id, [...pasted, ...said.paths, ...asked.paths], files)
+      const text = long(said.words, REPORT_MAX) ?? (attached.length ? '' : null)
+      if (text === null) return null
+      const context = long(asked.words, REPORT_MAX)
+      return { ...base, kind: 'comment', text, ...(context ? { context } : {}), ...(attached.length ? { files: attached } : {}) }
     }
     case 'status':
       return { ...base, kind: 'status', from: label(d.from), to: label(d.to), text: long(d.note, 400) }
@@ -547,7 +563,7 @@ function attachedNames(links, events) {
 /** The `item show` envelope -> what the detail view shows: only fields Orca really gives, text
  *  bounded, a bounded number of recent events newest first, only github.com pull request links.
  *  Throws a coded error if the answer is not for the item asked about. */
-export function normalizeDetail(page, uid) {
+export function normalizeDetail(page, uid, files) {
   if (!page || page.ok !== true || !page.result || typeof page.result !== 'object') throw fail('bad_output')
   const raw = page.result.item
   if (!raw || typeof raw !== 'object' || raw.uid !== uid) throw fail('wrong_item')
@@ -578,7 +594,7 @@ export function normalizeDetail(page, uid) {
   }
   const status = Object.hasOwn(STATUS, raw.status) ? raw.status : null
   const rawEvents = Array.isArray(page.result.events) ? page.result.events : []
-  const all = quoteAnswers(rawEvents.map((e) => detailEvent(e, names)).filter(Boolean), rawEvents)
+  const all = quoteAnswers(rawEvents.map((e) => detailEvent(e, names, files)).filter(Boolean), rawEvents)
   all.sort((a, b) => b.at - a.at)
   const wait = raw.wait && typeof raw.wait === 'object' ? long(raw.wait.text, 300) : null
   return {

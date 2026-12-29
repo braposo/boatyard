@@ -272,7 +272,7 @@ body {
 .event-comment { display: flex; flex-direction: column; }
 .event-comment > .entry-head, .event-comment > .quote, .event-comment > .md { border: solid var(--by-line); border-width: 0 1px; background: var(--by-raise); padding-inline: 15px; }
 .event-comment > .entry-head { border-top-width: 1px; border-radius: var(--by-radius) var(--by-radius) 0 0; padding-top: 12px; padding-bottom: 4px; }
-.event-comment > .md { border-bottom-width: 1px; border-radius: 0 0 var(--by-radius) var(--by-radius); padding-bottom: 14px; }
+.event-comment > .md:last-child, .event-comment > .md-files { border-bottom-width: 1px; border-radius: 0 0 var(--by-radius) var(--by-radius); padding-bottom: 14px; }
 .event-owner > .entry-head, .event-owner > .quote, .event-owner > .md { background: var(--orca-muted, #f0f0f0); border-color: var(--by-line2); }
 .entry-head { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 500; }
 .entry-name { font-weight: 500; overflow-wrap: anywhere; }
@@ -280,6 +280,9 @@ body {
 .quote { display: flex; align-items: flex-start; gap: 6px; color: var(--by-dim); font-size: 12px; padding-bottom: 2px; }
 .quote .ic { margin-top: 2px; }
 .event-comment > p.quote { margin: 0; }
+.md-files { list-style: none; margin: 0; padding: 4px 0 6px; overflow-wrap: anywhere; }
+.event-comment > .md-files { margin: 0; border: solid var(--by-line); border-width: 0 1px 1px; background: var(--by-raise); padding-inline: 15px; }
+.event-owner > .md-files { background: var(--orca-muted, #f0f0f0); border-color: var(--by-line2); }
 .md { max-width: 100%; overflow-wrap: anywhere; }
 .md > * { max-width: 86ch; }
 .md p, .md ul, .md ol, .md pre { margin: 0 0 9px; white-space: pre-wrap; }
