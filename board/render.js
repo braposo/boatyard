@@ -50,7 +50,7 @@ function headline(data, view) {
   return countLine(src.items.length, src.bots, data.fetchedAt) + freshness(data)
 }
 /** In place of a list that has not been read, so it never looks empty. */
-const unread = (data, what) => el('p', 'info', data.detailsFailed ? `${what} could not be read.` : `Reading ${what.toLowerCase()}…`)
+const unread = (data, what) => el('p', 'info', data.detailsPending ? `Reading ${what.toLowerCase()}…` : `${what} could not be read.`)
 const when = (ms) => new Date(ms).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })
 const finishedAt = (ms) => new Date(ms).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 const dayKey = (ms) => {
@@ -1282,7 +1282,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     if (view === 'archive') {
       showFilter(older, 'archived items', archiveData)
       const kept = shown(older)
-      archive.replaceChildren(data.detailsPending || data.detailsFailed ? unread(data, 'Finished items') : archiveView(kept, openItem, data.fetchedAt, older.length - kept.length))
+      archive.replaceChildren(data.detailsPending || data.detailsFailed || data.finishedKnown === false ? unread(data, 'Finished items') : archiveView(kept, openItem, data.fetchedAt, older.length - kept.length))
       archive.hidden = false
       return
     }
@@ -1339,7 +1339,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       board.append(sec)
     }
     const narrow = root.clientWidth > 0 && root.clientWidth < NARROW_PX
-    done.replaceChildren(data.detailsPending || data.detailsFailed ? unread(data, 'Finished items') : doneView({ items: shown(recent), total: recent.length, older: older.length > 0, shown: doneShown, fold: doneFold, page: narrow ? DONE_ROWS_NARROW : DONE_ROWS, now: data.fetchedAt, onOpen: openItem }))
+    done.replaceChildren(data.detailsPending || data.detailsFailed || data.finishedKnown === false ? unread(data, 'Finished items') : doneView({ items: shown(recent), total: recent.length, older: older.length > 0, shown: doneShown, fold: doneFold, page: narrow ? DONE_ROWS_NARROW : DONE_ROWS, now: data.fetchedAt, onOpen: openItem }))
     done.hidden = false
   }
 

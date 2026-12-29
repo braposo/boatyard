@@ -255,6 +255,20 @@ test('a later stage that fails leaves the lanes and calls the rest unread, not e
   assert.doesNotMatch(root.textContent, /Nothing finished yet|still reading/)
 })
 
+test('finished items that could not be read are never shown as none finished', async () => {
+  const c = cli()
+  c.world.fail = /--status done/
+  const board = { ok: true, fetchedAt: 100000, ...(await (reads as any).readBoard(c.run)) }
+  assert.equal(board.finishedKnown, false)
+  const root = new Node_('div')
+  mount(root as any, async (n: string) => (n === 'board.read' ? board : { ok: false }))
+  await tick()
+  assert.match(root.textContent, /Finished items could not be read\./)
+  assert.doesNotMatch(root.textContent, /Nothing finished yet/)
+  root.find((n) => n.tag === 'button' && n.textContent === 'Archive')!.click()
+  assert.doesNotMatch(root.textContent, /Nothing finished more than/)
+})
+
 test('the first read after a start does not hold back a later Needs you alert', async () => {
   const p = await plugin({ hold: DETAIL })
   await p.pass(0)
