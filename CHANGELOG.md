@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.27.0
+
+No new permissions.
+
+### Changed
+
+- The Janitor's cleanup card leads with the decision. It shows what needs a look and what is safe in tables, says what each answer does and folds the rest. The attached list still has every row in full. A card posted before this update is still answered.
+- The Janitor asks about a Home Chat, a long chat and its other decisions in the same short shape.
+
+### Fixed
+
+- Comments show tables, quotes and collapsed sections instead of their raw text.
+
 ## 0.26.0
 
 No new permissions.
