@@ -191,7 +191,6 @@ export function botsView({ data, now, request, openExternal, onBot, draft = {} }
 
   // Errors are kept by bot, so a redraw (skills arriving) does not lose them.
   const chatErrors = new Map()
-  let shipwrightOpen = false // the closed setup text of an earlier Shipwright, kept open across redraws
   function openChat(bot, button) {
     button.disabled = true
     chatErrors.delete(bot)
@@ -214,8 +213,8 @@ export function botsView({ data, now, request, openExternal, onBot, draft = {} }
     const again = () => {
       if (!start?.earlier) return
       const fold = el('details', 'shipwright-again')
-      fold.open = shipwrightOpen
-      fold.addEventListener('toggle', () => (shipwrightOpen = fold.open))
+      fold.open = draft.shipwrightOpen === true
+      fold.addEventListener('toggle', () => (draft.shipwrightOpen = fold.open))
       fold.append(el('summary', '', 'Shipwright not set up? Show the setup text'), shipwrightStart(start))
       sec.append(fold)
     }
