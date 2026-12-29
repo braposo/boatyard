@@ -13,7 +13,7 @@
 // is kept in memory, never on disk, so the panel is answered at once while it is read again. Alerts and the Workers preview stay on this computer.
 // After an update it also runs your "Boatyard update check" automation, if you made one.
 import { boardHidden, nameLookup, pathKey, readTitle } from './board/normalize.mjs'
-import { readBoard, readLanes, readBotStats, readItem, readLedger, readStatus, readStatusTimes, readWorkerSessions, runCli } from './board/read.mjs'
+import { readBoard, readDone, readLanes, readBotStats, readItem, readLedger, readStatus, readStatusTimes, readWorkerSessions, runCli } from './board/read.mjs'
 import { admit, buildChats, createOwnership, isBotPlace, linkedProjects, projectNamer, quietSince } from './board/status.mjs'
 import { MAX_FINISHED, liveWorkers, mergeFinished } from './board/ledger.mjs'
 import { closeSummary, controlsFor, keepResult, pickChat, releaseResult, stopResult, stopSummary } from './board/controls.mjs'
@@ -64,7 +64,7 @@ const FAIL = { cli_missing: MESSAGES.cli_missing, timeout: 'The Orca command lin
 const KEY_RE = /^[A-Za-z0-9._-]{1,80}$/
 const AGENT_RE = /^[a-z0-9][a-z0-9._-]{0,39}$/
 
-export function createActivate({ read = readBoard, lanes = read === readBoard ? readLanes : read, readOne = readItem, now = () => Date.now(), run = runCli, home, examples, agents = readAgents, timers, defaults, openUrl = openLink, outside, faces, follow = false, attachmentRoot = join(orcaDataDir(), 'agent-session-attachments') } = {}) {
+export function createActivate({ read = readBoard, lanes = read === readBoard ? readLanes : read, closed = readDone, readOne = readItem, now = () => Date.now(), run = runCli, home, examples, agents = readAgents, timers, defaults, openUrl = openLink, outside, faces, follow = false, attachmentRoot = join(orcaDataDir(), 'agent-session-attachments') } = {}) {
   return function activate(orca) {
     // Orca fails a panel request whose answer is not strict JSON, and one property set to `undefined`
     // is enough, so every answer leaves as its JSON copy.
@@ -154,6 +154,8 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
         return read(run, projectNames(), privateNames, chatProjects, workerLinks, onLanes)
       },
       light: (privateNames) => lanes(run, projectNames(), privateNames),
+      closed: (bots) => closed(run, bots, projectNames()),
+      ...(timers ? { later: timers.setTimer } : {}),
       dress: (board) => ({ ok: true, scope, fetchedAt: now(), ...(avatars ? { avatars } : {}), ...board }),
       finish: async (board) => {
         const result = { ok: true, scope, fetchedAt: now(), ...board }
@@ -168,7 +170,7 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
       },
       onBoard: (result) => {
         last = { at: now(), result }
-        known = new Set([...result.items, ...result.finished].map((i) => i.id))
+        known = new Set([...result.items, ...result.finished, ...(result.unconfirmed ?? [])].map((i) => i.id))
         // The open panels re-read through board.read, which answers from here.
         orca.panels.post('board.changed', { at: now() })
       },

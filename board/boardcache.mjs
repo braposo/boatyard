@@ -2,15 +2,26 @@
 // behind it. Two kinds of read feed it: `full`, the whole board in two stages, and `light`, the lanes
 // alone. The newest lanes are kept apart from the newest full board, and each read is numbered when
 // it starts, so one that started earlier never puts back what a later one found.
+//
+// An item that leaves the lanes is named until a read of the finished items started after that has
+// landed. Without a full read on the way, a small one reads only the finished items of its bot.
+
+import { readTitle } from './normalize.mjs'
 
 /** A finished read answers again for this long without a new one. */
 export const MIN_GAP_MS = 2000
 /** With a panel only following along, workers, usage and Done are read again after this long. */
 export const DETAIL_MS = 2 * 60 * 1000
-/** Sooner than that when an item has appeared or left since they were read. */
+/** Sooner than that when an item has appeared since they were read. */
 export const CHANGED_MS = 30 * 1000
+/** The waits before each try at reading Done for what left. After the last, only a panel asks again. */
+export const CATCH_UP_MS = [0, 5000, 30000]
+/** The least time between two such reads, so items closing one after another share them. */
+export const CATCH_UP_GAP_MS = 5000
 
-const ids = (items) => items.map((i) => i.id).sort().join(' ')
+/** What a title is called, knowing the names a full read learned from Orca's project list. */
+const named = (it, board) => readTitle(it.title, new Map((board.projects ?? []).map((p) => [p.id, p.name]))).name
+const titled = (was) => ({ title: was.title, project: was.project, pills: was.pills, projects: was.projects })
 
 /** The newer items, keeping what only the full read of the same item can say. */
 function carry(items, board) {
@@ -22,49 +33,89 @@ function carry(items, board) {
     const out = { ...it, workers: it.workers.map((w) => ({ ...w, model: refs.get(w.ref)?.model ?? w.model, workspace: refs.get(w.ref)?.workspace ?? w.workspace })) }
     if (!out.providers && was?.providers && same) out.providers = was.providers
     if (same) out.failedAt = was.failedAt
-    if (was && was.name === it.name) Object.assign(out, { title: was.title, project: was.project, pills: was.pills, projects: was.projects })
+    if (was && (was.name === it.name || named(it, board) === was.name)) Object.assign(out, { name: was.name, ...titled(was) })
     else if (board.projectsKnown) out.projects = (out.pills ?? []).map((p) => p.toLowerCase())
     return out
   })
 }
 
+const finishedPart = ({ finished, finishedKnown, finishedHidden, finishedTruncated, finishedMatch }) => ({ finished, finishedKnown, finishedHidden, finishedTruncated, finishedMatch })
+
+/** Done with these bots' finished items read again. */
+function redone(done, read, bots, board) {
+  const open = new Map(board.items.map((i) => [i.id, i]))
+  const old = new Map(done.finished.map((i) => [i.id, i]))
+  const fresh = read.finished.map((it) => {
+    const was = old.get(it.id) ?? open.get(it.id)
+    if (was && (was.name === it.name || named(it, board) === was.name)) return { ...it, name: was.name, ...titled(was) }
+    return board.projectsKnown ? { ...it, projects: (it.pills ?? []).map((p) => p.toLowerCase()) } : it
+  })
+  const finished = [...done.finished.filter((i) => !bots.has(i.bot)), ...fresh].sort((a, b) => b.closedAt - a.closedAt || a.bot.localeCompare(b.bot) || b.number - a.number)
+  return { ...done, finished, finishedTruncated: done.finishedTruncated || read.finishedTruncated, finishedMatch: read.finishedMatch === false ? false : done.finishedMatch }
+}
+
 /**
- * `full(onLanes, privateNames)` and `light(privateNames)` read; `finish(board)` adds what the worker
+ * `full(onLanes, privateNames)` and `light(privateNames)` read; `closed(bots, privateNames)` reads the
+ * named bots' finished items alone; `finish(board)` adds what the worker
  * puts on a full board, `dress(lanes)` what it puts on the lanes. `onLanes(board)` runs for every
  * newer set of lanes, `onBoard(board)` whenever what would be answered has changed.
  */
-export function createBoardCache({ full, light, finish, dress, onLanes, onBoard, failure, now }) {
+export function createBoardCache({ full, light, closed, finish, dress, onLanes, onBoard, failure, now, later = (fn, ms) => setTimeout(fn, ms).unref?.() }) {
   let key // the settings the cache was read under
   let epoch = 0
   let seq = 0
   let open, detail, error, fullRun, lightRun, fullEnded
   let notUpdated = false
   let detailsFailed = false
+  let done // { seq, finished, ... }: the newest finished items, which may be newer than the rest of `detail`
+  const gone = new Map() // id -> { bot, seq }: left the lanes, and Done not read since
+  let catching, waiting
+  let tries = 0
+  let caughtAt = -Infinity
+  let asks = '' // the private names to read under
 
   function drop() {
     epoch += 1
     open = detail = error = fullRun = lightRun = fullEnded = undefined
     notUpdated = detailsFailed = false
+    done = catching = waiting = undefined
+    gone.clear()
+    tries = 0
+    caughtAt = -Infinity
   }
+
+  /** What left and is in no list: not guessed to be finished, as it may have moved or been hidden. */
+  const unconfirmed = () => {
+    if (!done?.finishedKnown) return []
+    const there = new Set(done.finished.map((i) => i.id))
+    return [...gone].filter(([id]) => !there.has(id))
+  }
+  /** The part of it that no read on its way will cover. */
+  const owed = () => unconfirmed().filter(([, e]) => !(fullRun && fullRun.seq >= e.seq))
 
   function compose() {
     if (!open) return null
     const extra = { refreshing: Boolean(fullRun), ...(notUpdated ? { notUpdated: true } : {}) }
     if (!detail) {
-      if (!detailsFailed) return { ...open.board, ...extra }
+      // A retry on its way is reading, whatever the last one did.
+      if (!detailsFailed || fullRun) return { ...open.board, ...extra }
       const { detailsPending, ...lanes } = open.board
       return { ...lanes, ...extra, detailsFailed: true }
     }
-    if (open.seq <= detail.seq) return { ...detail.board, ...extra }
+    const left = unconfirmed().map(([id, e]) => ({ id, bot: e.bot }))
+    if (left.length) extra.unconfirmed = left
     const lanes = open.board
-    const live = new Set(lanes.items.map((i) => i.id))
+    const live = new Set((open.seq <= detail.seq ? detail.board : lanes).items.map((i) => i.id))
+    const shut = { ...done, finished: done.finished.filter((i) => !live.has(i.id)) }
+    delete shut.seq
+    if (open.seq <= detail.seq) return { ...detail.board, ...shut, ...extra }
     return {
       ...detail.board,
+      ...shut,
       ...extra,
       fetchedAt: lanes.fetchedAt,
       detailsAt: detail.board.fetchedAt,
       items: carry(lanes.items, detail.board),
-      finished: detail.board.finished.filter((i) => !live.has(i.id)),
       hidden: lanes.hidden,
       bots: lanes.bots,
       botNames: lanes.botNames,
@@ -80,11 +131,74 @@ export function createBoardCache({ full, light, finish, dress, onLanes, onBoard,
     if (board) onBoard(board)
   }
 
+  /** Notes what newer lanes no longer hold, and forgets what they hold again. */
+  function follow(before, board, mine) {
+    const live = new Set(board.items.map((i) => i.id))
+    for (const id of live) gone.delete(id)
+    // A later departure must not bring back how an item was closed the time before.
+    if (done) done = { ...done, finished: done.finished.filter((i) => !live.has(i.id)) }
+    const listed = new Set(board.botNames)
+    for (const [id, e] of gone) if (!listed.has(e.bot)) gone.delete(id)
+    for (const it of before?.items ?? []) {
+      if (live.has(it.id) || !listed.has(it.bot)) continue
+      gone.set(it.id, { bot: it.bot, seq: mine })
+      tries = 0
+      waiting = undefined
+    }
+  }
+  /** Done now holds what was so when read `mine` started. */
+  function covered(mine, bots) {
+    for (const [id, e] of gone) if (e.seq <= mine && (!bots || bots.has(e.bot))) gone.delete(id)
+  }
+
+  /** Reads Done for what left, unless something already will. */
+  function plan() {
+    if (catching || waiting || tries >= CATCH_UP_MS.length || !owed().length) return
+    const wait = Math.max(CATCH_UP_MS[tries], caughtAt + CATCH_UP_GAP_MS - now())
+    if (wait <= 0) return void catchUp()
+    const at = epoch
+    const timer = (waiting = {})
+    later(() => {
+      if (at !== epoch || waiting !== timer) return
+      waiting = undefined
+      void catchUp()
+    }, wait)
+  }
+  async function catchUp() {
+    const left = owed()
+    if (catching || !left.length) return
+    waiting = undefined
+    const at = epoch
+    const mine = (seq += 1)
+    const bots = new Set(left.map(([, e]) => e.bot))
+    caughtAt = now()
+    catching = true
+    try {
+      const read = await closed([...bots], asks)
+      if (at !== epoch) return
+      if (!read.finishedKnown) throw Object.assign(new Error('cli_failed'), { code: 'cli_failed' })
+      if (done && mine > done.seq) {
+        done = { seq: mine, ...finishedPart(redone(done, read, bots, detail.board)) }
+        covered(mine, bots)
+        tries = 0
+        tell()
+      }
+    } catch (e) {
+      if (at !== epoch) return
+      tries += 1
+      failure(e)
+    } finally {
+      if (at === epoch) catching = false
+    }
+    if (at === epoch) plan()
+  }
+
   /** Takes in one read's answer, unless a later read already has. */
   async function commit(board, mine, at) {
     if (at !== epoch) return
     const newer = !open || mine > open.seq
     if (newer) {
+      follow(open?.board, board, mine)
       open = { seq: mine, board }
       notUpdated = false
       error = undefined
@@ -92,8 +206,13 @@ export function createBoardCache({ full, light, finish, dress, onLanes, onBoard,
     if (!board.detailsPending && (!detail || mine > detail.seq)) {
       detail = { seq: mine, board }
       detailsFailed = false
+      if (!done || mine > done.seq) {
+        done = { seq: mine, ...finishedPart(board) }
+        if (board.finishedKnown) covered(mine)
+      }
     }
     tell()
+    plan()
     if (newer) await onLanes(board).catch(() => {})
   }
   function failed(e, at) {
@@ -107,7 +226,7 @@ export function createBoardCache({ full, light, finish, dress, onLanes, onBoard,
     if (fullRun) return fullRun
     const at = epoch
     const mine = (seq += 1)
-    const run = {}
+    const run = { seq: mine }
     let show, settle
     run.lanes = new Promise((r) => (show = r))
     run.alerted = new Promise((r) => (settle = r))
@@ -137,6 +256,7 @@ export function createBoardCache({ full, light, finish, dress, onLanes, onBoard,
         if (detail) notUpdated = true
         else if (open) detailsFailed = true
         tell()
+        plan()
       } finally {
         if (fullRun === run) fullRun = undefined
         if (at === epoch) fullEnded = now()
@@ -182,6 +302,7 @@ export function createBoardCache({ full, light, finish, dress, onLanes, onBoard,
     under,
     /** The panel's read. `silent` is one that follows a change rather than a person asking. */
     async read({ silent, privateNames }) {
+      asks = privateNames
       const kept = compose()
       if (!kept) {
         if (error && now() - error.at < MIN_GAP_MS && !fullRun) return error.result
@@ -189,11 +310,18 @@ export function createBoardCache({ full, light, finish, dress, onLanes, onBoard,
         return compose() ?? error?.result ?? failure(new Error('dropped'))
       }
       const age = fullEnded === undefined ? Infinity : now() - fullEnded
-      const changed = detail && open.seq > detail.seq && ids(open.board.items) !== ids(detail.board.items)
+      // What left is read on its own above; only something new needs the rest read again.
+      const had = new Set(detail?.board.items.map((i) => i.id))
+      const changed = detail && open.seq > detail.seq && open.board.items.some((i) => !had.has(i.id))
       if (age >= (silent ? (changed ? CHANGED_MS : DETAIL_MS) : MIN_GAP_MS)) readFull(privateNames)
+      // Given up on its own, it is tried once more while someone is looking.
+      else if (now() - caughtAt >= CATCH_UP_MS.at(-1)) void catchUp()
       return compose()
     },
     /** The worker's own refresh: everything the first time, so the panel has it, then the lanes. */
-    background: (privateNames) => (detail || fullEnded !== undefined || fullRun ? refresh(privateNames) : readFull(privateNames).alerted)
+    background(privateNames) {
+      asks = privateNames
+      return detail || fullEnded !== undefined || fullRun ? refresh(privateNames) : readFull(privateNames).alerted
+    }
   }
 }

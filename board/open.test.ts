@@ -1,6 +1,8 @@
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { createActivate } from '../worker.mjs'
 import * as reads from './read.mjs'
+import { createBoardCache } from './boardcache.mjs'
+import { botPageView } from './botpage.js'
 import { mount } from './render.js'
 
 // Synthetic data only. The real read code runs against a fake command line, never the real Orca.
@@ -10,7 +12,7 @@ const item = (n: number, status = 'planned', links: any[] = []) => ({ uid: `u${n
 const DETAIL = /^(orchestration|account|project|agent|bot work)|--status done/
 
 function cli() {
-  const world = { usage: {} as object, items: { Alpha: [item(1, 'in_progress', [link('ctx_1')])], Quill: [item(2)] } as Record<string, any[]>, fail: null as RegExp | null }
+  const world = { usage: {} as object, done: {} as Record<string, any[]>, projects: [] as any[], items: { Alpha: [item(1, 'in_progress', [link('ctx_1')])], Quill: [item(2)] } as Record<string, any[]>, fail: null as RegExp | null }
   const calls: string[] = []
   const held: { key: string; go: () => void }[] = []
   let gate: RegExp | null = null
@@ -23,10 +25,10 @@ function cli() {
     if (k === 'bot list --json') out = ok({ bots: [{ id: 'b1', name: 'Alpha' }, { id: 'b2', name: 'Quill' }] })
     else if (k.startsWith('bot item list')) {
       const done = k.includes('--status')
-      const rows = done ? [{ uid: `f-${name}`, number: 9, title: `Done ${name}`, status: 'done', closedAt: 1000, links: [] }] : world.items[name]
+      const rows = done ? [{ uid: `f-${name}`, number: 9, title: `Done ${name}`, status: 'done', closedAt: 1000, links: [] }, ...(world.done[name] ?? [])] : world.items[name]
       out = ok({ botId: name === 'Alpha' ? 'b1' : 'b2', botName: name, items: rows })
     } else if (k === 'account list --json') out = ok({ rateLimits: world.usage })
-    else if (k === 'project list --json') out = ok({ projects: [] })
+    else if (k === 'project list --json') out = ok({ projects: world.projects })
     else if (k.startsWith('orchestration worker-list')) out = ok({ workers: [] })
     else if (k.startsWith('orchestration worker-show')) out = ok({ dispatchId: args[3], settings: { configured: { model: 'model-a' } } })
     else if (k.startsWith('bot work list')) out = ok({ items: [], workspaces: [] })
@@ -60,6 +62,7 @@ async function plugin({ hold }: { hold?: RegExp } = {}) {
     run: c.run,
     read: (_: unknown, ...rest: any[]) => (reads.readBoard as any)(c.run, ...rest),
     lanes: (_: unknown, ...rest: any[]) => (reads as any).readLanes(c.run, ...rest),
+    closed: (_: unknown, ...rest: any[]) => (reads as any).readDone(c.run, ...rest),
     now: () => t,
     agents: async () => ({ agentsByWorkspace: new Map() }),
     timers: { setTimer: (fn: () => unknown, ms: number) => timers.push({ at: t + ms, fn }), clearTimer() {} }
@@ -302,4 +305,232 @@ test('the Status tab says how old the usage it shows is', async () => {
   root.find((n) => n.tag === 'button' && n.textContent === 'Status')!.click()
   await tick()
   assert.match(root.textContent, /Usage as of /)
+})
+
+// ---- An item that leaves the open list is never just gone ----
+const closed = (n: number, status = 'done') => ({ uid: `u${n}`, number: n, title: `Synthetic ${n}`, status, closedAt: 2000 + n, links: [] })
+/** Closes Quill's items as Orca would: off the open list, onto the finished one. */
+function close(p: any, ns: number[], status = 'done') {
+  p.world.items.Quill = p.world.items.Quill.filter((i: any) => !ns.includes(i.number))
+  p.world.done.Quill = [...(p.world.done.Quill ?? []), ...ns.map((n) => closed(n, status))]
+}
+/** A started plugin with its first full read done, at the moment events may be read again: within 30 s of it. */
+async function started(quill = [item(2)]) {
+  const p = await plugin()
+  p.world.items.Quill = quill
+  await p.pass(0); await tick()
+  return p
+}
+async function event(p: any) { await p.event(); await p.pass(15000); await tick() }
+const finishedIds = (a: any) => a.finished.map((i: any) => i.id)
+/** What the worker holds, read without starting anything: the calls must not change. */
+async function held(p: any) {
+  const before = p.calls.length
+  const a = await p.ask({ silent: true })
+  assert.equal(p.calls.length, before, 'asking started a read')
+  return a
+}
+
+test('an item finished within 30 s of a full read reaches Done with no click and no further event', async () => {
+  const p = await started()
+  const before = p.calls.length
+  close(p, [2])
+  await event(p)
+  const made = p.calls.slice(before)
+  assert.deepEqual(made.slice(3), ['bot list --json', 'bot item list --bot Quill --status done,canceled --limit 100 --json'])
+  const a = await held(p)
+  assert.ok(finishedIds(a).includes('u2'), 'in Done')
+  assert.deepEqual(a.unconfirmed ?? [], [])
+  await p.worker.deactivate()
+})
+
+test('a cancelled item arrives in Done as cancelled', async () => {
+  const p = await started()
+  close(p, [2], 'canceled')
+  await event(p)
+  assert.equal((await held(p)).finished.find((i: any) => i.id === 'u2')?.outcome, 'Cancelled')
+  await p.worker.deactivate()
+})
+
+test('ten items closing together share one read of Done', async () => {
+  const ns = [2, 3, 4, 5, 6, 7, 8, 10, 11, 12]
+  const p = await started(ns.map((n) => item(n)))
+  const before = p.calls.length
+  close(p, ns)
+  await event(p)
+  assert.equal(p.calls.length - before, 5, p.calls.slice(before).join(' | '))
+  const a = await held(p)
+  assert.ok(ns.every((n) => finishedIds(a).includes(`u${n}`)))
+  await p.worker.deactivate()
+})
+
+test('a catch-up read that fails once says so, then works by itself', async () => {
+  const p = await started()
+  close(p, [2])
+  p.world.fail = /--status done/
+  await event(p)
+  const a = await held(p)
+  assert.deepEqual(a.unconfirmed, [{ id: 'u2', bot: 'Quill' }])
+  assert.ok(!finishedIds(a).includes('u2'), 'not guessed to be finished')
+  p.world.fail = null
+  await p.pass(5000); await tick()
+  const b = await held(p)
+  assert.ok(finishedIds(b).includes('u2'))
+  assert.deepEqual(b.unconfirmed ?? [], [])
+  await p.worker.deactivate()
+})
+
+test('with no panel open a catch-up that keeps failing gives up, and a panel asking tries once more', async () => {
+  const p = await started()
+  close(p, [2])
+  p.world.fail = /--status done/
+  await event(p)
+  const before = p.calls.length
+  for (let i = 0; i < 30; i += 1) await p.pass(60000)
+  assert.equal(p.calls.slice(before).filter((k) => k.includes('--status done')).length, 2, 'two retries, then none')
+  p.world.fail = null
+  await p.ask({ silent: true }); await tick()
+  const a = await held(p)
+  assert.ok(finishedIds(a).includes('u2'))
+  await p.worker.deactivate()
+})
+
+test('an item reopened while Done is being caught up stays open and out of Done', async () => {
+  const p = await started()
+  close(p, [2])
+  p.hold(/--status done/)
+  await event(p)
+  p.world.items.Quill = [item(2)]
+  p.world.done.Quill = []
+  await event(p)
+  p.release(); await tick()
+  const a = await p.ask({ silent: true })
+  assert.ok(a.items.some((i: any) => i.id === 'u2'))
+  assert.ok(!finishedIds(a).includes('u2'))
+  assert.deepEqual(a.unconfirmed ?? [], [])
+  await p.worker.deactivate()
+})
+
+test('a full read that listed Done before the item closed never takes it out again', async () => {
+  const p = await started()
+  p.hold(/^account/)
+  await p.pass(60000)
+  await p.ask()
+  close(p, [2])
+  p.hold(/nothing/)
+  await event(p)
+  p.release(); await tick()
+  const a = await held(p)
+  assert.ok(finishedIds(a).includes('u2'))
+  assert.deepEqual(a.unconfirmed ?? [], [])
+  await p.worker.deactivate()
+})
+
+test('a project known only from the project list keeps its pill through an event', async () => {
+  const p = await plugin()
+  p.world.projects = [{ id: 'p1', displayName: 'Tide' }]
+  p.world.items.Quill = [{ ...item(2), title: 'tide: Synthetic 2' }]
+  await p.pass(0); await tick()
+  const pills = async () => (await held(p)).items.find((i: any) => i.id === 'u2').pills
+  assert.deepEqual(await pills(), ['Tide'])
+  await event(p)
+  assert.deepEqual(await pills(), ['Tide'])
+  await p.worker.deactivate()
+})
+
+// The cache alone, with stand-in reads.
+function cache() {
+  const lanes = (...ids: string[]) => ({ detailsPending: true, items: ids.map((id) => ({ id, bot: 'Quill', name: id, workers: [] })), botNames: ['Quill'], finished: [], finishedKnown: false })
+  const full = (open: string[], done: string[]) => ({ ...lanes(...open), detailsPending: undefined, projects: [], finished: done.map((id) => ({ id, bot: 'Quill', name: id, closedAt: 1, number: 1 })), finishedKnown: true })
+  const w = { t: 100000, open: ['a'], done: [] as string[], failFull: false, failDone: false, holdFull: false, doneReads: 0, go: () => {} }
+  const timers: { at: number; fn: () => unknown }[] = []
+  const c = createBoardCache({
+    now: () => w.t,
+    later: (fn: () => unknown, ms: number) => timers.push({ at: w.t + ms, fn }),
+    full: async (onLanes: any) => {
+      onLanes(lanes(...w.open))
+      if (w.holdFull) await new Promise<void>((go) => { w.go = go })
+      if (w.failFull) throw new Error('x')
+      return full(w.open, w.done)
+    },
+    light: async () => lanes(...w.open),
+    closed: async () => {
+      w.doneReads += 1
+      if (w.failDone) return { finished: [], finishedKnown: false }
+      return full([], w.done)
+    },
+    finish: async (b: any) => ({ ...b, fetchedAt: w.t }),
+    dress: (b: any) => ({ ...b, fetchedAt: w.t }),
+    onLanes: async () => {}, onBoard: () => {}, failure: () => ({ ok: false })
+  } as any)
+  return { c, w, async pass(ms: number) { w.t += ms; for (const x of timers.filter((x) => x.at <= w.t)) { timers.splice(timers.indexOf(x), 1); void x.fn() } await tick() } }
+}
+const peek = (c: any) => c.read({ silent: true, privateNames: [] })
+
+test('cache: what left is named until Done is read again, and Done is retried after a failure', async () => {
+  const { c, w, pass } = cache()
+  await peek(c); await tick()
+  w.open = []; w.done = ['a']; w.failDone = true
+  await pass(1000); await c.background([]); await tick()
+  const a = await peek(c)
+  assert.deepEqual(a.unconfirmed, [{ id: 'a', bot: 'Quill' }])
+  assert.deepEqual(a.finished, [])
+  w.failDone = false
+  await pass(5000)
+  const b = await peek(c)
+  assert.deepEqual(b.finished.map((i: any) => i.id), ['a'])
+  assert.deepEqual(b.unconfirmed ?? [], [])
+  assert.equal(w.doneReads, 2)
+})
+
+test('cache: another item leaving does not wait behind a long retry', async () => {
+  const { c, w, pass } = cache()
+  w.open = ['a', 'b']
+  await peek(c); await tick()
+  w.open = ['b']; w.done = ['a']; w.failDone = true
+  await pass(1000); await c.background([]); await tick()
+  await pass(5000)
+  assert.equal(w.doneReads, 2, 'the next try is 30 s away')
+  w.open = []; w.done = ['a', 'b']; w.failDone = false
+  await pass(10000); await c.background([]); await tick()
+  assert.deepEqual((await peek(c)).finished.map((i: any) => i.id).sort(), ['a', 'b'])
+})
+
+test('cache: a retry after a failed detail stage says it is reading, not that it failed', async () => {
+  const { c, w, pass } = cache()
+  w.failFull = true
+  await peek(c); await tick()
+  assert.equal((await peek(c)).detailsFailed, true)
+  w.failFull = false; w.holdFull = true
+  await pass(5 * 60000)
+  const a = await c.read({ privateNames: [] })
+  assert.equal(a.detailsFailed, undefined)
+  assert.equal(a.detailsPending, true)
+  w.go(); await tick()
+})
+
+// The panel.
+const gone = () => ({ ...partial, detailsPending: undefined, finishedKnown: true, usageKnown: true, bots: 2, botNames: ['Alpha', 'Quill'], hiddenBots: ['Alpha'], unconfirmed: [{ id: 'x1', bot: 'Quill' }, { id: 'x2', bot: 'Alpha' }] })
+
+test('the Board and Archive say an item left and Done has not been read again, leaving hidden bots out', async () => {
+  const root = new Node_('div')
+  const asked: any[] = []
+  const timers: Function[] = []
+  mount(root as any, async (n: string, input?: any) => (asked.push([n, input]), n === 'board.read' ? gone() : { ok: false }), { every: (f: Function, ms: number) => (ms >= 60000 && timers.push(f), {}) } as any)
+  await tick()
+  const said = /1 item left the open list\. Done has not been read again yet\./
+  assert.match(root.textContent, said)
+  const reads = () => asked.filter((a) => a[0] === 'board.read').length
+  const before = reads()
+  timers[0](); await tick()
+  assert.equal(reads(), before + 1, 'the timer asks again')
+  root.find((n) => n.tag === 'button' && n.textContent === 'Archive')!.click()
+  assert.match(root.textContent, said)
+})
+
+test('a bot page says so for its own bot only', async () => {
+  const data = gone()
+  const said = (bot: string) => botPageView({ page: { bot, tab: 'work', cache: {} }, data: { ...data, finished: [] }, request: async () => ({ ok: false }), onOpen() {} } as any).textContent
+  assert.match(said('Quill'), /1 item left the open list/)
+  assert.doesNotMatch(said('Other'), /left the open list/)
 })

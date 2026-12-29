@@ -230,6 +230,15 @@ export async function readLanes(run = runCli, names = {}, privateNames = []) {
   return lanesView(await readOpen(run, privateNames), names)
 }
 
+/** The finished items of the named bots alone, for items that have just left the open list. */
+export async function readDone(run = runCli, only = [], names = {}) {
+  const { bots } = normalizeBots(await getJson(run, botListArgs()))
+  const read = await readFinished(run, bots.filter((b) => only.includes(b.name)))
+  applyProjects(read.finished, null, undefined, names)
+  for (const it of read.finished) delete it.retries
+  return read
+}
+
 /** Reads every open and finished item of every bot, and provider usage. `run(args)` is injectable
  *  so tests never start the CLI. `privateNames` are the owner's private bots; paused comes from the
  *  bot list. Both are named in `hiddenBots`. The items themselves stay, for the Bots panel. */

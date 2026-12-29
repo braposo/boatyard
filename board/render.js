@@ -1,5 +1,5 @@
 import { botsView } from './bots.js'
-import { botPageView } from './botpage.js'
+import { botPageView, leftNote } from './botpage.js'
 import { createStatusView, usageProblems } from './statusview.js'
 import { applicable, clearSelection, createSelection, forArchive, forBoard, matches } from './filter.mjs'
 import { filterBar, showMenu } from './filterbar.js'
@@ -1282,7 +1282,8 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     if (view === 'archive') {
       showFilter(older, 'archived items', archiveData)
       const kept = shown(older)
-      archive.replaceChildren(data.detailsPending || data.detailsFailed || data.finishedKnown === false ? unread(data, 'Finished items') : archiveView(kept, openItem, data.fetchedAt, older.length - kept.length))
+      const list = data.detailsPending || data.detailsFailed || data.finishedKnown === false ? unread(data, 'Finished items') : archiveView(kept, openItem, data.fetchedAt, older.length - kept.length)
+      archive.replaceChildren(...leftNote(data, (bot) => !data.hiddenBots?.includes(bot)), list)
       archive.hidden = false
       return
     }
@@ -1339,7 +1340,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       board.append(sec)
     }
     const narrow = root.clientWidth > 0 && root.clientWidth < NARROW_PX
-    done.replaceChildren(data.detailsPending || data.detailsFailed || data.finishedKnown === false ? unread(data, 'Finished items') : doneView({ items: shown(recent), total: recent.length, older: older.length > 0, shown: doneShown, fold: doneFold, page: narrow ? DONE_ROWS_NARROW : DONE_ROWS, now: data.fetchedAt, onOpen: openItem }))
+    done.replaceChildren(...leftNote(data, (bot) => !data.hiddenBots?.includes(bot)), data.detailsPending || data.detailsFailed || data.finishedKnown === false ? unread(data, 'Finished items') : doneView({ items: shown(recent), total: recent.length, older: older.length > 0, shown: doneShown, fold: doneFold, page: narrow ? DONE_ROWS_NARROW : DONE_ROWS, now: data.fetchedAt, onOpen: openItem }))
     done.hidden = false
   }
 
@@ -1439,7 +1440,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     } else {
       if (statusStale) readStatusPage()
       // Should a change never be announced, what is still on its way is asked for again.
-      if (state.phase === 'ok' && (state.data.detailsPending || state.data.refreshing)) load({ silent: true })
+      if (state.phase === 'ok' && (state.data.detailsPending || state.data.refreshing || state.data.unconfirmed?.length)) load({ silent: true })
     }
   }, STATUS_EVERY_MS)?.unref?.()
   // The count on the Status tab is read once the lanes are up, so it never holds them back.

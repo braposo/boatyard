@@ -417,6 +417,13 @@ function setupTab({ page, request }) {
   return box
 }
 
+/** Said while an item has left the open list and Done has not been read since: it may have finished,
+ *  been cancelled or moved, so neither list is claimed to have it. `shows` picks the bots counted. */
+export function leftNote(data, shows) {
+  const n = (data.unconfirmed ?? []).filter((x) => shows(x.bot)).length
+  return n ? [el('p', 'info', `${n} ${n === 1 ? 'item' : 'items'} left the open list. Done has not been read again yet.`)] : []
+}
+
 export function botPageView({ page, data, request, onOpen }) {
   const open = data.items.filter((i) => i.bot === page.bot).sort((a, b) => (a.createdAt ?? Infinity) - (b.createdAt ?? Infinity) || a.number - b.number)
   const finished = data.finished.filter((i) => i.bot === page.bot)
@@ -442,7 +449,7 @@ export function botPageView({ page, data, request, onOpen }) {
   if (needs) pills.append(el('span', 'pill-chip pill-alert', `${needs} Needs you`))
   const done = finished.filter((i) => i.outcome === 'Done').length
   pills.append(el('span', 'bot-counts', data.finishedKnown ? `${open.length} open · ${done} done` : `${open.length} open`))
-  head.append(row, pills, said)
+  head.append(row, pills, said, ...leftNote(data, (bot) => bot === page.bot))
 
   const seg = el('div', 'seg bp-seg')
   seg.setAttribute('role', 'group')
