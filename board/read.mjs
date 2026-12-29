@@ -267,10 +267,10 @@ async function readShow(run, uid) {
  *  of it) plus `worker-show` for each linked worker (the 20 the page lists). A worker that cannot be read only
  *  loses its model and workspace. `uid` must match a strict pattern; the answer must be for that
  *  item. */
-export async function readItem(uid, run = runCli, paths = new Map(), asked = {}, files = new Map()) {
+export async function readItem(uid, run = runCli, paths = new Map(), asked = {}, files = new Map(), attachmentRoot) {
   if (!isItemRef(uid)) throw badOutput()
   const page = await readShow(run, uid)
-  const detail = normalizeDetail(page, uid, files)
+  const detail = normalizeDetail(page, uid, files, attachmentRoot)
   // For the worker only, like the paths: the chat ids never reach a panel.
   // With a question, the chat that asked it; else the item's own chat.
   Object.assign(asked, askedFrom(detail.question ? page : { result: { item: page.result.item, events: [] } }) ?? {})

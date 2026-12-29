@@ -611,7 +611,7 @@ function foldEntry(run, ctx, open) {
 function timeline(events, ctx, bot, now, { newest, ask, open }) {
   const wrap = el('div', 'days')
   const ordered = newest ? events : [...events].reverse()
-  const answered = new Set(events.filter((e) => e.quote).flatMap((e) => e.quote))
+  const answered = new Set(events.map((e) => e.answers).filter(Boolean))
   let key = null
   let list_ = null
   let run = []
@@ -635,7 +635,7 @@ function timeline(events, ctx, bot, now, { newest, ask, open }) {
     }
     flush()
     const asking = ask && e.id === ask.eventId
-    const li = commentEntry(e, ctx, bot, e.context && (asking || answered.size) ? e.context : e.text, open)
+    const li = commentEntry(e, ctx, bot, e.context && (asking || answered.has(e.id)) ? e.context : e.text, open)
     if (asking) li.append(ask.box(true))
     list_.append(li)
   }

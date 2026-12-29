@@ -1,5 +1,5 @@
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createActivate } from '../worker.mjs'
@@ -10,7 +10,8 @@ import { mount } from './render.js'
 
 // Synthetic data only.
 const ID = '11111111-2222-4333-8444-555555555555'
-const at = (name: string) => `C:\\fake\\agent-session-attachments\\${ID}\\${name}`
+const ROOT = 'C:\\fake\\agent-session-attachments'
+const at = (name: string) => `${ROOT}\\${ID}\\${name}`
 
 class Node_ {
   tag: string; className = ''; children: Node_[] = []; attrs: Record<string, string> = {}; handlers: Record<string, Function[]> = {}
@@ -40,16 +41,16 @@ const page = (text: string, more: any = {}) => ({ ok: true, result: {
 
 test('attachment lines leave the words and are listed by name, with the paths kept back', () => {
   const files = new Map()
-  const text = `Here they are.\n\n- one\n- two\n\n@${at('a.png')}\n@"${at('b c.pdf')}"\n@${at('run.exe')}`
-  const [c] = normalizeDetail(page(text, { images: [{ path: at('pasted.jpg'), name: 'x', bytes: 1 }] }), 'u1', files).events as any[]
+  const text = `Here they are.\n\n- one\n- two\n\n@${at('a.png')}\n@"${at('b c.md')}"\n@${at('run.exe')}`
+  const [c] = normalizeDetail(page(text, { images: [{ path: at('pasted.jpg'), name: 'x', bytes: 1 }] }), 'u1', files, ROOT).events as any[]
   assert.equal(c.text, 'Here they are.\n\n- one\n- two')
-  assert.deepEqual(c.files, [{ name: 'pasted.jpg', key: 'e1:0' }, { name: 'a.png', key: 'e1:1' }, { name: 'b c.pdf', key: 'e1:2' }, { name: 'run.exe' }])
+  assert.deepEqual(c.files, [{ name: 'pasted.jpg', key: 'e1:0' }, { name: 'a.png', key: 'e1:1' }, { name: 'b c.md', key: 'e1:2' }, { name: 'run.exe' }])
   assert.ok(!JSON.stringify(c).includes('agent-session-attachments'))
-  assert.equal(files.get('e1:2'), at('b c.pdf'))
+  assert.equal(files.get('e1:2'), at('b c.md'))
 })
 
 test('a comment that is only attachments is still shown', () => {
-  const [c] = normalizeDetail(page(`@${at('a.png')}`), 'u1', new Map()).events as any[]
+  const [c] = normalizeDetail(page(`@${at('a.png')}`), 'u1', new Map(), ROOT).events as any[]
   assert.equal(c.text, '')
   assert.equal(c.files.length, 1)
 })
@@ -58,13 +59,15 @@ test('only paths Orca treats as attachments become files; the rest stays text', 
   const others = ['@someone', '@C:\\fake\\notes.txt', `@agent-session-attachments\\${ID}\\a.png`, `@\\\\evil.example\\s\\agent-session-attachments\\${ID}\\a.png`,
     `@//evil.example/s/agent-session-attachments/${ID}/a.png`, `@file:///x/agent-session-attachments/${ID}/a.png`, `@${at('.upload.part')}`,
     '@C:\\fake\\agent-session-attachments\\not-an-id\\a.png']
-  for (const t of others) assert.deepEqual(splitAttachments(t), { words: t, paths: [] }, t)
-  assert.ok(isAttachmentPath(`/home/x/agent-session-attachments/${ID}/a.png`))
-  for (const name of ['a.exe', 'a.bat', 'a.lnk', 'a.html', 'a.svg', 'a.js', 'a.png.cmd', 'a.txt:b.exe', 'a.txt:b.png', 'a.exe ', 'noext']) assert.ok(!canOpenFile(at(name)), name)
+  for (const t of others) assert.deepEqual(splitAttachments(t, ROOT), { words: t, paths: [] }, t)
+  assert.ok(isAttachmentPath(`/home/x/agent-session-attachments/${ID}/a.png`, '/home/x/agent-session-attachments'))
+  assert.ok(isAttachmentPath(at('a.png').toUpperCase().replaceAll('\\', '/'), ROOT))
+  assert.ok(!isAttachmentPath(at('a.png')), 'no folder, no attachments')
+  for (const name of ['a.exe', 'a.bat', 'a.lnk', 'a.html', 'a.svg', 'a.js', 'a.png.cmd', 'a.txt:b.exe', 'a.txt:b.png', 'a.exe ', 'noext', 'a.csv', 'a.pdf']) assert.ok(!canOpenFile(at(name), ROOT), name)
 })
 
 test('markup in a comment or a file name stays text', () => {
-  const [c] = normalizeDetail(page(`<img src=x onerror=alert(1)>\n@"${at("<b>.png")}"`), 'u1', new Map()).events as any[]
+  const [c] = normalizeDetail(page(`<img src=x onerror=alert(1)>\n@"${at("<b>.png")}"`), 'u1', new Map(), ROOT).events as any[]
   assert.equal(c.text, '<img src=x onerror=alert(1)>')
   assert.equal(c.files[0].name, '<b>.png')
 })
@@ -74,35 +77,44 @@ const root = async () => {
   const dir = join(base, 'agent-session-attachments', ID)
   await mkdir(dir, { recursive: true })
   await writeFile(join(dir, 'a b.txt'), 'x')
-  return { base, dir }
+  return { base, dir, top: join(base, 'agent-session-attachments') }
 }
 
-test('a click opens only a real attachment file, checked where the path really leads', async (t: any) => {
-  const { base, dir } = await root()
+test('a click opens only a real attachment file, checked where the path really leads', async () => {
+  const { base, dir, top } = await root()
   try {
-    assert.equal(await openableFile(join(dir, 'a b.txt')), join(dir, 'a b.txt'))
-    assert.equal(await openableFile(join(dir, 'gone.txt')), null)
+    assert.equal(await openableFile(join(dir, 'a b.txt'), top), join(dir, 'a b.txt'))
+    assert.equal(await openableFile(join(dir, 'gone.txt'), top), null)
     await mkdir(join(dir, 'folder.txt'))
-    assert.equal(await openableFile(join(dir, 'folder.txt')), null)
+    assert.equal(await openableFile(join(dir, 'folder.txt'), top), null)
     // A junction needs no special right on Windows. It looks like an attachment and leads outside.
     const outside = join(base, 'outside')
     await mkdir(outside)
     await writeFile(join(outside, 'secret.txt'), 'x')
     const bent = join(base, 'agent-session-attachments', '99999999-2222-4333-8444-555555555555')
     await symlink(outside, bent, 'junction')
-    assert.equal(await openableFile(join(bent, 'secret.txt')), null)
+    // A folder that only looks like Orca's, and a junction from Orca's folder into it.
+    const fake = join(base, 'repo', 'agent-session-attachments', ID)
+    await mkdir(fake, { recursive: true })
+    await writeFile(join(fake, 'report.txt'), 'x')
+    assert.equal(await openableFile(join(fake, 'report.txt'), top), null)
+    const across = join(top, '88888888-2222-4333-8444-555555555555')
+    await symlink(fake, across, 'junction')
+    assert.equal(await openableFile(join(across, 'report.txt'), top), null)
+    assert.equal(await openableFile(join(bent, 'secret.txt'), top), null)
   } finally {
     await rm(base, { recursive: true, force: true })
   }
 })
 
 test('the worker opens the file behind a key it gave, and nothing the panel names itself', async () => {
-  const { base, dir } = await root()
+  const { base, dir, top } = await root()
   const opened: string[] = []
   const board = { ok: true, items: [{ id: 'u1' }], finished: [], projects: [], fetchedAt: 1 }
   const worker = await mountWorker({ default: createActivate({
     read: async () => board as any,
-    readOne: (async (_u: string, _r: unknown, _p: unknown, _a: unknown, files: Map<string, string>) => normalizeDetail(page(`@"${join(dir, 'a b.txt')}"`), 'u1', files)) as any,
+    readOne: (async (_u: string, _r: unknown, _p: unknown, _a: unknown, files: Map<string, string>, folder: string) => normalizeDetail(page(`@"${join(dir, 'a b.txt')}"`), 'u1', files, folder)) as any,
+    attachmentRoot: top,
     openUrl: (async (p: string) => { opened.push(p) }) as any,
     defaults: { read: async () => ({ privateBots: [], packs: {} }), publish: async () => false, projects: () => ({}) } as any
   }) }, { host: mockHost({}) })
@@ -123,7 +135,7 @@ test('the worker opens the file behind a key it gave, and nothing the panel name
 
 test('a comment shows its words, safe links and file names; a click asks for that file or link', async () => {
   const words = `**Bold** [site](https://example.com/a) and https://example.org/b, [bad](javascript:alert(1)) data:text/html,x [who](https://u:p@example.com) <a href=x>no</a>\n\n@${at('a.png')}\n@${at('run.exe')}`
-  const detail = { ...normalizeDetail(page(words), 'u1', new Map()) }
+  const detail = { ...normalizeDetail(page(words), 'u1', new Map(), ROOT) }
   const listed = { id: 'u1', number: 1, bot: 'Alpha', title: 'Synthetic title', status: 'planned', statusLabel: 'Planned', workers: [] }
   const asked: any[] = []
   const opened: string[] = []
@@ -149,7 +161,7 @@ test('a comment shows its words, safe links and file names; a click asks for tha
 })
 
 test('a question offers Open item as the primary button, with Open chat beside the head', async () => {
-  const detail = { ...normalizeDetail(page('Which one?'), 'u1', new Map()), canChat: true, canOpenInOrca: true, question: { eventId: 'e1', text: 'Which one?', decisions: [] } }
+  const detail = { ...normalizeDetail(page('Which one?'), 'u1', new Map(), ROOT), canChat: true, canOpenInOrca: true, question: { eventId: 'e1', text: 'Which one?', decisions: [] } }
   const asked: string[] = []
   const tree = new Node_('div')
   mount(tree as any, async (name: string) => {
@@ -168,4 +180,37 @@ test('a question offers Open item as the primary button, with Open chat beside t
   all('Open item')[1].click()
   await until(() => asked.includes('item.open'))
   assert.ok(asked.includes('item.open') && !asked.includes('item.chat'))
+})
+
+test('a path outside Orca’s folder stays as typed words and is never a file', () => {
+  const files = new Map()
+  const typed = `See\n@C:\\repo\\agent-session-attachments\\${ID}\\report.txt\n@Z:\\agent-session-attachments\\${ID}\\report.txt`
+  const [c] = normalizeDetail(page(typed, { images: [{ path: `C:\\repo\\agent-session-attachments\\${ID}\\a.png` }] }), 'u1', files, ROOT).events as any[]
+  assert.equal(c.text, typed)
+  assert.equal(c.files, undefined)
+  assert.equal(files.size, 0)
+})
+
+test('only the answered question shrinks to its context; a later one keeps its choices', async () => {
+  const bot = { kind: 'bot', botId: 'b1' }
+  const ask = (id: string, at: number, n: string) => ({ id, at, actor: bot, kind: 'commented', data: { text: `Context ${n}.\n\nQuestion ${n}?\n - choice ${n}`, ask: { context: `Context ${n}.`, questions: [{ prompt: `Question ${n}?` }] } } })
+  const detail = normalizeDetail({ ok: true, result: { item: page('').result.item, events: [
+    ask('e1', 1, 'one'),
+    { id: 'e2', at: 2, actor: { kind: 'owner' }, kind: 'commented', data: { text: 'Picked.', answers: 'e1' } },
+    ask('e3', 3, 'two'),
+    { id: 'e4', at: 4, actor: { kind: 'owner' }, kind: 'commented', data: { text: 'Answered in words.' } }
+  ] } }, 'u1', new Map(), ROOT)
+  const tree = new Node_('div')
+  mount(tree as any, async (name: string) => (name === 'board.read' ? { ok: true, items: [{ id: 'u1', number: 1, bot: 'Alpha', title: 'Synthetic title', status: 'planned', statusLabel: 'Planned', workers: [] }], finished: [], usage: [], bots: 1, botNames: ['Alpha'], hidden: 0 } : { ok: true, item: detail }))
+  const title = () => tree.all((n) => n.tag === 'button' && n.textContent === 'Synthetic title')[0]
+  await until(() => Boolean(title()))
+  title().click()
+  await until(() => tree.textContent.includes('Context two.'))
+  assert.ok(tree.textContent.includes('choice two'))
+  assert.ok(!tree.textContent.includes('choice one'))
+})
+
+test('a comment card with an open question below it keeps its bottom border', async () => {
+  const css = await readFile(new URL('./board.css', import.meta.url), 'utf8')
+  assert.match(css, /\.event-comment > \.md:has\(\+ \.standing\),[^{]*\{ border-bottom-width: 1px;/)
 })

@@ -272,7 +272,7 @@ body {
 .event-comment { display: flex; flex-direction: column; }
 .event-comment > .entry-head, .event-comment > .quote, .event-comment > .md { border: solid var(--by-line); border-width: 0 1px; background: var(--by-raise); padding-inline: 15px; }
 .event-comment > .entry-head { border-top-width: 1px; border-radius: var(--by-radius) var(--by-radius) 0 0; padding-top: 12px; padding-bottom: 4px; }
-.event-comment > .md:last-child, .event-comment > .md-files { border-bottom-width: 1px; border-radius: 0 0 var(--by-radius) var(--by-radius); padding-bottom: 14px; }
+.event-comment > .md:last-child, .event-comment > .md:has(+ .standing), .event-comment > .md-files { border-bottom-width: 1px; border-radius: 0 0 var(--by-radius) var(--by-radius); padding-bottom: 14px; }
 .event-owner > .entry-head, .event-owner > .quote, .event-owner > .md { background: var(--orca-muted, #f0f0f0); border-color: var(--by-line2); }
 .entry-head { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 500; }
 .entry-name { font-weight: 500; overflow-wrap: anywhere; }

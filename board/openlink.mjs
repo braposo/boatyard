@@ -21,11 +21,12 @@ export function itemLink(botId, number) {
 
 /** The file a click may open: where the path really leads, and only if that too is an attachment of
  *  a type that is safe to open. Null otherwise. */
-export async function openableFile(path) {
-  if (!canOpenFile(path)) return null
+export async function openableFile(path, root) {
+  // Checked as written first, so a path elsewhere, such as a mapped drive, is never touched.
+  if (!canOpenFile(path, root)) return null
   try {
     const real = await realpath(path)
-    return canOpenFile(real) && (await stat(real)).isFile() ? real : null
+    return canOpenFile(real, await realpath(root)) && (await stat(real)).isFile() ? real : null
   } catch {
     return null
   }

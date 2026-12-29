@@ -21,6 +21,7 @@ import { createStore } from './board/skillstore.mjs'
 import { createOutside } from './board/outsidecheck.mjs'
 import { alertNotice } from './board/outside.mjs'
 import { itemLink, openableFile, openLink } from './board/openlink.mjs'
+import { orcaDataDir } from './board/collectread.mjs'
 import { randomUUID } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -57,7 +58,7 @@ const FAIL = { cli_missing: MESSAGES.cli_missing, timeout: 'The Orca command lin
 const KEY_RE = /^[A-Za-z0-9._-]{1,80}$/
 const AGENT_RE = /^[a-z0-9][a-z0-9._-]{0,39}$/
 
-export function createActivate({ read = readBoard, readOne = readItem, now = () => Date.now(), run = runCli, home, examples, agents = readAgents, timers, defaults, openUrl = openLink, outside, faces, follow = false } = {}) {
+export function createActivate({ read = readBoard, readOne = readItem, now = () => Date.now(), run = runCli, home, examples, agents = readAgents, timers, defaults, openUrl = openLink, outside, faces, follow = false, attachmentRoot = join(orcaDataDir(), 'agent-session-attachments') } = {}) {
   return function activate(orca) {
     // Orca fails a panel request whose answer is not strict JSON, and one property set to `undefined`
     // is enough, so every answer leaves as its JSON copy.
@@ -731,7 +732,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
         const paths = new Map()
         const asked = {}
         const files = new Map()
-        const item = await readOne(uid, undefined, paths, asked, files)
+        const item = await readOne(uid, undefined, paths, asked, files, attachmentRoot)
         attachments.set(uid, files)
         item.title = readTitle(item.title, nameLookup(projectNames(), last?.result.projects?.map((x) => x.name))).title
         await resolveWorkspaces(uid, item, paths)
@@ -753,7 +754,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     handle('item.attachment', async (input) => {
       const path = attachments.get(input?.uid)?.get(input?.key)
       if (!path) return { ok: false, message: 'Reopen the item and try again.' }
-      const real = await openableFile(path)
+      const real = await openableFile(path, attachmentRoot)
       if (!real) return { ok: false, message: 'That file is not there any more, or is not one Boatyard opens. Open the item in Orca.' }
       try {
         await openUrl(real)

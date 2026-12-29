@@ -430,16 +430,16 @@ function actorOf(e, names) {
 
 /** The files of one comment, for the page: a name, and a key where a click may open it. The path
  *  goes only into `files`, which stays in the worker. */
-function filesFor(id, paths, files) {
+function filesFor(id, paths, files, root) {
   return [...new Set(paths)].slice(0, MAX_ATTACHED).map((path, i) => {
-    if (!files || !canOpenFile(path)) return { name: fileName(path).slice(0, 120) }
+    if (!files || !canOpenFile(path, root)) return { name: fileName(path).slice(0, 120) }
     const key = `${id}:${i}`
     files.set(key, path)
     return { name: fileName(path).slice(0, 120), key }
   })
 }
 
-function detailEvent(e, names, files) {
+function detailEvent(e, names, files, root) {
   if (!e || typeof e !== 'object') return null
   const at = time(e.at)
   const id = str(e.id, ID_RE)
@@ -449,10 +449,10 @@ function detailEvent(e, names, files) {
   switch (e.kind) {
     case 'commented': {
       // Whole comments: the page shows them in full.
-      const said = splitAttachments(typeof d.text === 'string' ? d.text : '')
-      const asked = splitAttachments(d.ask && typeof d.ask === 'object' && typeof d.ask.context === 'string' ? d.ask.context : '')
-      const pasted = (Array.isArray(d.images) ? d.images : []).map((i) => i?.path).filter(isAttachmentPath)
-      const attached = filesFor(id, [...pasted, ...said.paths, ...asked.paths], files)
+      const said = splitAttachments(typeof d.text === 'string' ? d.text : '', root)
+      const asked = splitAttachments(d.ask && typeof d.ask === 'object' && typeof d.ask.context === 'string' ? d.ask.context : '', root)
+      const pasted = (Array.isArray(d.images) ? d.images : []).map((i) => i?.path).filter((p) => isAttachmentPath(p, root))
+      const attached = filesFor(id, [...pasted, ...said.paths, ...asked.paths], files, root)
       const text = long(said.words, REPORT_MAX) ?? (attached.length ? '' : null)
       if (text === null) return null
       const context = long(asked.words, REPORT_MAX)
@@ -528,7 +528,7 @@ function quoteAnswers(events, raw) {
     const prompts = e.kind === 'comment' ? asked.get(byId.get(e.id)) : null
     if (!prompts?.length) return e
     const text = prompts.reduce((t, q) => t.replace(`${q} → `, ''), e.text)
-    return { ...e, quote: prompts, text }
+    return { ...e, quote: prompts, answers: byId.get(e.id), text }
   })
 }
 
@@ -563,7 +563,7 @@ function attachedNames(links, events) {
 /** The `item show` envelope -> what the detail view shows: only fields Orca really gives, text
  *  bounded, a bounded number of recent events newest first, only github.com pull request links.
  *  Throws a coded error if the answer is not for the item asked about. */
-export function normalizeDetail(page, uid, files) {
+export function normalizeDetail(page, uid, files, root) {
   if (!page || page.ok !== true || !page.result || typeof page.result !== 'object') throw fail('bad_output')
   const raw = page.result.item
   if (!raw || typeof raw !== 'object' || raw.uid !== uid) throw fail('wrong_item')
@@ -594,7 +594,7 @@ export function normalizeDetail(page, uid, files) {
   }
   const status = Object.hasOwn(STATUS, raw.status) ? raw.status : null
   const rawEvents = Array.isArray(page.result.events) ? page.result.events : []
-  const all = quoteAnswers(rawEvents.map((e) => detailEvent(e, names, files)).filter(Boolean), rawEvents)
+  const all = quoteAnswers(rawEvents.map((e) => detailEvent(e, names, files, root)).filter(Boolean), rawEvents)
   all.sort((a, b) => b.at - a.at)
   const wait = raw.wait && typeof raw.wait === 'object' ? long(raw.wait.text, 300) : null
   return {
