@@ -183,22 +183,29 @@ async function readProjects(run) {
   }
 }
 
-/** Reads every open and finished item of every bot, and provider usage. `run(args)` is injectable
- *  so tests never start the CLI. `privateNames` are the owner's private bots; paused comes from the
- *  bot list. Both are named in `hiddenBots`. The items themselves stay, for the Bots panel. */
-export async function readBoard(run = runCli, names = {}, privateNames = [], chatProjects = new Map(), workerLinks = []) {
+/** How many bots' open items are read at once. */
+const ITEM_LANES = 4
+
+/** The first stage: the bot list and every bot's open items, nothing else. */
+async function readOpen(run, privateNames) {
   const { bots, skipped } = normalizeBots(await getJson(run, botListArgs()))
   const hiddenBots = boardHidden(bots, privateNames)
-  const usageRead = getJson(run, accountListArgs()).then(normalizeUsage, () => null)
-  const projectRead = readProjects(run)
+  const byBot = new Array(bots.length)
+  let at = 0
+  const lane = async () => {
+    while (at < bots.length) {
+      const n = at++
+      byBot[n] = await readBotItems(run, bots[n])
+    }
+  }
+  await Promise.all(Array.from({ length: ITEM_LANES }, lane))
   const items = []
   const seen = new Set()
   let pageCount = 0
   let truncated = false
   let hidden = 0
   const matches = []
-  for (const bot of bots) {
-    const r = await readBotItems(run, bot)
+  for (const r of byBot) {
     for (const it of r.items) if (!seen.has(it.id)) (seen.add(it.id), items.push(it))
     pageCount += r.pageCount
     truncated ||= r.truncated
@@ -207,6 +214,32 @@ export async function readBoard(run = runCli, names = {}, privateNames = [], cha
   }
   // false if any bot disagrees with its CLI summary; true only when every bot agrees.
   const countsMatch = matches.includes(false) ? false : matches.length > 0 && matches.every((m) => m === true) ? true : null
+  return { bots, skipped, hiddenBots, items, hidden, pageCount, truncated, countsMatch }
+}
+
+/** The first stage as a board. What it has not read is marked unread, never given as empty. Works on
+ *  copies, as the second stage goes on with the same items. */
+function lanesView({ bots, skipped, hiddenBots, items, hidden, pageCount, truncated, countsMatch }, names) {
+  const copies = items.map(({ retryCheck, retries, chatId, ...it }) => ({ ...it, workers: it.workers.map((w) => ({ ...w })) }))
+  applyProjects(copies, null, undefined, names)
+  return { detailsPending: true, projects: [], projectsKnown: false, items: copies, hidden, bots: bots.length, botNames: bots.map((b) => b.name), hiddenBots, skippedBots: skipped, pageCount, truncated, countsMatch, usage: [], usageKnown: false, workersRead: 0, workersTotal: 0, finished: [], finishedKnown: false, finishedHidden: 0, finishedTruncated: false, finishedMatch: null }
+}
+
+/** The lanes alone: what an event needs for the counts and alerts. */
+export async function readLanes(run = runCli, names = {}, privateNames = []) {
+  return lanesView(await readOpen(run, privateNames), names)
+}
+
+/** Reads every open and finished item of every bot, and provider usage. `run(args)` is injectable
+ *  so tests never start the CLI. `privateNames` are the owner's private bots; paused comes from the
+ *  bot list. Both are named in `hiddenBots`. The items themselves stay, for the Bots panel. */
+export async function readBoard(run = runCli, names = {}, privateNames = [], chatProjects = new Map(), workerLinks = [], onLanes) {
+  const open = await readOpen(run, privateNames)
+  // A caller that wants the lanes early gets them before anything slower is asked.
+  onLanes?.(lanesView(open, names))
+  const { bots, skipped, hiddenBots, items, hidden, pageCount, truncated, countsMatch } = open
+  const usageRead = getJson(run, accountListArgs()).then(normalizeUsage, () => null)
+  const projectRead = readProjects(run)
   const { workersRead, workersTotal } = await enrich(run, items, bots)
   await dropRetried(run, items)
   const fin = await readFinished(run, bots)

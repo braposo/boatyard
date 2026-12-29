@@ -8,15 +8,16 @@
 // outside check remembers (kept, already alerted, changes made) which bots have Switch model by usage on, and what was done
 // about stopped work. Nothing is logged. Reads come from an open panel or editor, a five-minute timer for usage
 // limits, or Orca's own events
-// (agent status, workspace created or removed), at most once every 5 seconds, to keep the status bar
-// count and the "needs you" alerts current. Alerts and the Workers preview stay on this computer.
+// (agent status, workspace created or removed), at most once every 15 seconds, to keep the status bar
+// count and the "needs you" alerts current. Those read only the bot list and open items. The last board
+// is kept in memory, never on disk, so the panel is answered at once while it is read again. Alerts and the Workers preview stay on this computer.
 // After an update it also runs your "Boatyard update check" automation, if you made one.
 import { boardHidden, nameLookup, pathKey, readTitle } from './board/normalize.mjs'
-import { readBoard, readBotStats, readItem, readLedger, readStatus, readStatusTimes, readWorkerSessions, runCli } from './board/read.mjs'
+import { readBoard, readLanes, readBotStats, readItem, readLedger, readStatus, readStatusTimes, readWorkerSessions, runCli } from './board/read.mjs'
 import { admit, buildChats, createOwnership, isBotPlace, linkedProjects, projectNamer, quietSince } from './board/status.mjs'
 import { MAX_FINISHED, liveWorkers, mergeFinished } from './board/ledger.mjs'
 import { closeSummary, controlsFor, keepResult, pickChat, releaseResult, stopResult, stopSummary } from './board/controls.mjs'
-import { normalizeBots } from './board/normalize.mjs'
+import { normalizeBots, normalizeUsage } from './board/normalize.mjs'
 import { createStore } from './board/skillstore.mjs'
 import { createOutside } from './board/outsidecheck.mjs'
 import { alertNotice } from './board/outside.mjs'
@@ -25,6 +26,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { createBoardCache } from './board/boardcache.mjs'
 import { buildOffer, buildCreate } from './board/offer.mjs'
 import { agentName, createDefaults, signedOutAgents } from './board/defaults.mjs'
 import { updateCheck } from './board/updatecheck.mjs'
@@ -47,6 +49,10 @@ const MESSAGES = {
   wrong_bot: 'A board answer was for a different bot than asked, so it was discarded.'
 }
 const MIN_GAP_MS = 2000
+/** Between two reads that Orca's events start. */
+export const BACKGROUND_GAP_MS = 15 * 1000
+/** The least time between two usage samples taken for the history when only the lanes are being read. */
+const USAGE_GAP_MS = 5 * 60 * 1000
 const LIMIT_GAP_MS = 5 * 60 * 1000
 
 const HANDLER_KEY = 'handlerBot'
@@ -57,7 +63,7 @@ const FAIL = { cli_missing: MESSAGES.cli_missing, timeout: 'The Orca command lin
 const KEY_RE = /^[A-Za-z0-9._-]{1,80}$/
 const AGENT_RE = /^[a-z0-9][a-z0-9._-]{0,39}$/
 
-export function createActivate({ read = readBoard, readOne = readItem, now = () => Date.now(), run = runCli, home, examples, agents = readAgents, timers, defaults, openUrl = openLink, outside, faces, follow = false } = {}) {
+export function createActivate({ read = readBoard, lanes = read === readBoard ? readLanes : read, readOne = readItem, now = () => Date.now(), run = runCli, home, examples, agents = readAgents, timers, defaults, openUrl = openLink, outside, faces, follow = false } = {}) {
   return function activate(orca) {
     // Orca fails a panel request whose answer is not strict JSON, and one property set to `undefined`
     // is enough, so every answer leaves as its JSON copy.
@@ -67,8 +73,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     const publish = () => own.publish().catch((e) => orca.log(`defaults.publish failed: ${e && typeof e.code === 'string' ? e.code : 'error'}`))
     // Only after the live files are written, so the check an update starts reads the new ones.
     if (defaults) void publish().then((live) => live && updateCheck(orca, run))
-    let inflight = null
-    let last = null // { at, result } held in memory only, to absorb repeated clicks
+    let last = null // { at, result } of what board.read would answer, held in memory only
     const openable = new Map() // `${uid} ${ref}` -> workspace id, from the last item.read; memory only
     const askChats = new Map() // uid -> the chat a held question was asked from; memory only
     const chatProjects = new Map() // chat id -> its item's project, from the last board read; memory only
@@ -125,38 +130,65 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       }
     }
 
-    // One shared read for the panel and for the event-driven refresh below. A result newer than
-    // MIN_GAP_MS is reused, so an event and the panel it wakes cost one read.
-    function readCached() {
-      if (inflight) return inflight
-      if (last && now() - last.at < MIN_GAP_MS) return last.result
-      inflight = (async () => {
-        let result
-        try {
-          // Private names come from this computer's settings. A list that cannot be read hides no one
-          // as private: guessing could take a question off the board. Paused still comes from the bot list.
-          const privateNames = await privateBots().catch(() => [])
-          const board = await read(undefined, projectNames(), privateNames, chatProjects, workerLinks)
-          result = { ok: true, scope, fetchedAt: now(), ...board }
-          // Only the real plugin is given `faces`, so only it reads the bots' pictures.
-          if (faces) result.avatars = await faces().catch(() => ({}))
-          if (Array.isArray(board.usage) && board.usage.length) result.usageTrend = await usageTrend(board.usage, result.fetchedAt)
-          known = new Set([...board.items, ...board.finished].map((i) => i.id))
-        } catch (e) {
-          const code = e && Object.hasOwn(MESSAGES, e.code) ? e.code : 'cli_failed'
-          // Reason only: a fixed code and a system error code, never item or CLI content.
-          orca.log(`board.read failed: ${code}${e && typeof e.detail === 'string' ? ` (${e.detail})` : ''}`)
-          result = { ok: false, scope, fetchedAt: now(), code, message: MESSAGES[code] }
-        }
-        last = { at: now(), result }
-        if (result.ok) await afterRead(result).catch(() => {})
-        return result
-      })().finally(() => {
-        inflight = null
-      })
-      return inflight
+    // The board is kept in memory, so the panel is answered at once while the reading goes on behind
+    // it (board/boardcache.mjs). Only the real plugin is given `faces`, so only it reads the bots' pictures.
+    let avatars
+    // A full read records usage for the history. Events read only the lanes, so usage is sampled apart.
+    let sampledAt = null
+    async function sampleUsage() {
+      if (sampledAt !== null && now() - sampledAt < USAGE_GAP_MS) return
+      sampledAt = now()
+      try {
+        const usage = normalizeUsage(JSON.parse(await run(['account', 'list', '--json'])))
+        if (usage.length) await usageTrend(usage, now())
+      } catch {
+        // no sample this time
+      }
     }
-    handle('board.read', () => readCached())
+    const cache = createBoardCache({
+      now,
+      full: (onLanes, privateNames) => {
+        sampledAt = now()
+        return read(run, projectNames(), privateNames, chatProjects, workerLinks, onLanes)
+      },
+      light: (privateNames) => lanes(run, projectNames(), privateNames),
+      dress: (board) => ({ ok: true, scope, fetchedAt: now(), ...(avatars ? { avatars } : {}), ...board }),
+      finish: async (board) => {
+        const result = { ok: true, scope, fetchedAt: now(), ...board }
+        if (faces) result.avatars = avatars = await faces().catch(() => ({}))
+        if (Array.isArray(board.usage) && board.usage.length) result.usageTrend = await usageTrend(board.usage, result.fetchedAt)
+        return result
+      },
+      onLanes: (result) => {
+        // Not awaited: an alert never waits for usage.
+        if (result.detailsPending) void sampleUsage()
+        return afterRead(result)
+      },
+      onBoard: (result) => {
+        last = { at: now(), result }
+        known = new Set([...result.items, ...result.finished].map((i) => i.id))
+        // The open panels re-read through board.read, which answers from here.
+        orca.panels.post('board.changed', { at: now() })
+      },
+      failure: (e) => {
+        const code = e && Object.hasOwn(MESSAGES, e.code) ? e.code : 'cli_failed'
+        // Reason only: a fixed code and a system error code, never item or CLI content.
+        orca.log(`board.read failed: ${code}${e && typeof e.detail === 'string' ? ` (${e.detail})` : ''}`)
+        return { ok: false, scope, fetchedAt: now(), code, message: MESSAGES[code] }
+      }
+    })
+    // Private names come from this computer's settings. A list that cannot be read hides no one as
+    // private: guessing could take a question off the board. Paused still comes from the bot list. A
+    // change to them, or to the project names, drops what was read under the old ones.
+    async function boardSettings() {
+      const privateNames = await privateBots().catch(() => [])
+      cache.under(JSON.stringify([privateNames, projectNames()]))
+      return privateNames
+    }
+    handle('board.read', async (input) => {
+      const privateNames = await boardSettings()
+      return cache.read({ silent: input?.silent === true, privateNames })
+    })
 
     // ---- Live: status bar count, "needs you" alerts, event-driven refresh (all memory only) ----
     let needsYou = null // the items in Needs you at the last read; null until the first read
@@ -216,13 +248,12 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     })
     const refresher = createThrottle({
       now,
+      gap: BACKGROUND_GAP_MS,
       ...(timers ?? {}),
       task: async () => {
         // Only the real plugin is given `follow`, so only it changes a bot by itself. Not awaited.
         if (follow) lookAtLimits()
-        await readCached()
-        // The open panels re-read through board.read, which answers from the read just made.
-        orca.panels.post('board.changed', { at: now() })
+        await cache.background(await boardSettings())
       }
     })
     for (const name of ['workspace.created', 'workspace.removed']) orca.events.on(name, () => refresher.request())
@@ -767,6 +798,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
         const bot = await namedBot(input)
         const board = last && last.result && last.result.ok ? last.result : null
         if (!board) return { ok: false, message: 'Refresh the board first.' }
+        if (board.detailsPending) return { ok: false, message: 'Finished items are still being read. Open this again in a moment.' }
         const mine = (list) => list.filter((i) => i.bot === bot.name)
         return { ok: true, ...(await readStatusTimes([...mine(board.items), ...mine(board.finished)], run, now())) }
       } catch (e) {

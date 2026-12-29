@@ -1,5 +1,5 @@
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
-import { createActivate } from '../worker.mjs'
+import { BACKGROUND_GAP_MS, createActivate } from '../worker.mjs'
 import { REFRESH_GAP_MS, buildWorkers, cleanOutput, createAgentAlerts, createThrottle, diffNeedsYou, needsYouNotice, readAgents, statusBarState } from './live.mjs'
 
 // Synthetic data only: invented names, ids and paths.
@@ -258,16 +258,16 @@ test('worker: a newly arrived Needs you item notifies once, never again for the 
   assert.equal(l.bar.at(-1).text, '\u26F5\uFE0E 0')
   assert.equal(l.bar.at(-1).tone, 'neutral')
   await l.worker.emit('workspace.created', { workspaceId: 'x', kind: 'worktree', path: '/x', branch: 'b' })
-  l.time.advance(REFRESH_GAP_MS); await l.time.idle()
+  l.time.advance(BACKGROUND_GAP_MS); await l.time.idle()
   assert.equal(l.notes.length, 1)
   assert.deepEqual(l.notes[0], { title: 'Needs you', body: 'Alpha: Synthetic a1' })
   assert.equal(l.bar.at(-1).text, '\u26F5\uFE0E 1')
   assert.equal(l.bar.at(-1).tone, 'warning')
   await l.worker.emit('workspace.removed', { workspaceId: 'x', kind: 'worktree', path: '/x' })
-  l.time.advance(REFRESH_GAP_MS); await l.time.idle()
+  l.time.advance(BACKGROUND_GAP_MS); await l.time.idle()
   assert.equal(l.notes.length, 1, 'same item, same state: no repeat')
   await l.worker.emit('workspace.created', { workspaceId: 'y', kind: 'worktree', path: '/y', branch: 'b' })
-  l.time.advance(REFRESH_GAP_MS); await l.time.idle()
+  l.time.advance(BACKGROUND_GAP_MS); await l.time.idle()
   assert.equal(l.notes.length, 2)
   assert.equal(l.notes[1].body, 'Alpha: Synthetic b2')
   assert.equal(l.bar.at(-1).text, '\u26F5\uFE0E 2')
@@ -275,17 +275,17 @@ test('worker: a newly arrived Needs you item notifies once, never again for the 
   await l.worker.deactivate()
 })
 
-test('worker: events refresh at most once per 5 seconds and tell open panels', async () => {
+test('worker: events refresh at most once per 15 seconds and tell open panels', async () => {
   const l = await live({ reads: [board([])], results: status })
   l.time.advance(0); await l.time.idle()
   assert.equal(l.reads(), 1)
   for (let i = 0; i < 30; i += 1) await l.worker.emit('agent.status.changed', ev(i % 2 ? 'working' : 'done'))
-  l.time.advance(REFRESH_GAP_MS - 1); await l.time.idle()
+  l.time.advance(BACKGROUND_GAP_MS - 1); await l.time.idle()
   assert.equal(l.reads(), 1, 'a burst inside the gap reads nothing yet')
   l.time.advance(1); await l.time.idle()
   assert.equal(l.reads(), 2, 'one read for the whole burst')
   assert.deepEqual(l.worker.posts.at(-1), { event: 'board.changed', payload: { at: l.time.now() } })
-  l.time.advance(REFRESH_GAP_MS * 6); await l.time.idle()
+  l.time.advance(BACKGROUND_GAP_MS * 6); await l.time.idle()
   assert.equal(l.reads(), 2, 'no timer polling')
   await l.worker.deactivate()
 })
@@ -314,7 +314,7 @@ test('worker: a refused notification or status bar update never breaks the refre
   const l = await live({ reads: [board([]), board([item('a1', 'needs_you')])], results: { ...status, 'notifications.show': () => { throw new Error('no') }, 'statusBar.update': () => { throw new Error('no') } } })
   l.time.advance(0); await l.time.idle()
   await l.worker.emit('workspace.created', { workspaceId: 'x', kind: 'worktree', path: '/x', branch: 'b' })
-  l.time.advance(REFRESH_GAP_MS); await l.time.idle()
+  l.time.advance(BACKGROUND_GAP_MS); await l.time.idle()
   assert.equal(l.reads(), 2)
   await l.worker.deactivate()
 })
@@ -352,7 +352,7 @@ test('worker: keys stay the same across reads while an agent is listed', async (
   const l = await live({ reads: [board([])], results: status })
   l.time.advance(0); await l.time.idle()
   const a: any = await l.worker.request('workers.read')
-  l.time.advance(REFRESH_GAP_MS); await l.time.idle()
+  l.time.advance(BACKGROUND_GAP_MS); await l.time.idle()
   const b: any = await l.worker.request('workers.read')
   assert.deepEqual(a.running.map((w: any) => w.key), b.running.map((w: any) => w.key))
   await l.worker.deactivate()

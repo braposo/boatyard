@@ -35,11 +35,22 @@ const el = (tag, cls, text) => {
 
 const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 const countLine = (n, b, at) => `Updated ${clock(at)} · ${n} open · ${b} ${b === 1 ? 'bot' : 'bots'}`
+/** What on screen is old or still on its way, for the end of the status line. */
+function freshness(data) {
+  const said = []
+  if (data.detailsPending) said.push('still reading workers, projects, usage and Done')
+  else if (data.refreshing) said.push('refreshing')
+  if (data.notUpdated) said.push('the last refresh failed')
+  if (data.detailsAt && data.fetchedAt - data.detailsAt >= 60000) said.push(`workers, usage and Done as of ${clock(data.detailsAt)}`)
+  return said.map((s) => ` · ${s}`).join('')
+}
 /** The status line. Board and Archive count what they show; the Bots tab still counts every bot. */
 function headline(data, view) {
   const src = view === 'board' || view === 'archive' ? forBoard(data) : data
-  return countLine(src.items.length, src.bots, data.fetchedAt)
+  return countLine(src.items.length, src.bots, data.fetchedAt) + freshness(data)
 }
+/** In place of a list that has not been read, so it never looks empty. */
+const unread = (data, what) => el('p', 'info', data.detailsFailed ? `${what} could not be read.` : `Reading ${what.toLowerCase()}…`)
 const when = (ms) => new Date(ms).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })
 const finishedAt = (ms) => new Date(ms).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 const dayKey = (ms) => {
@@ -1171,8 +1182,12 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     showStatus()
     if (view === 'status') {
       statusView.node.hidden = false
-      if (!data.usageKnown) {
-        notice.textContent = 'Usage could not be read.'
+      if (data.detailsPending) {
+        notice.textContent = 'Reading usage…'
+        notice.hidden = false
+      }
+      if (data.detailsFailed || (!data.usageKnown && !data.detailsPending)) {
+        notice.textContent = data.detailsFailed ? 'Workers, projects, usage and Done could not be read.' : 'Usage could not be read.'
         notice.hidden = false
       }
       showStatus()
@@ -1182,8 +1197,11 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     if (data.truncated) warnings.push(`Showing the first ${data.items.length} open items; more exist.`)
     if (data.finishedTruncated) warnings.push(`Showing the newest ${data.finished.length} finished items; older ones exist.`)
     if (data.skippedBots > 0) warnings.push(`${data.skippedBots} bot(s) were not read.`)
-    if (!data.finishedKnown) warnings.push('Finished items could not be read, so Done and Archive are empty.')
-    if (data.projectsKnown === false) warnings.push('Projects could not be read, so the board cannot be filtered by project.')
+    if (data.detailsFailed) warnings.push('Workers, projects, usage and Done could not be read.')
+    else if (!data.detailsPending) {
+      if (!data.finishedKnown) warnings.push('Finished items could not be read, so Done and Archive are empty.')
+      if (data.projectsKnown === false) warnings.push('Projects could not be read, so the board cannot be filtered by project.')
+    }
     if (data.hidden > 0) warnings.push(`${data.hidden} open item(s) with an unrecognised status are not shown.`)
     if (data.finishedHidden > 0) warnings.push(`${data.finishedHidden} finished item(s) without a completion time are not shown.`)
     if (data.countsMatch === false || data.finishedMatch === false) warnings.push('An item count does not match the command line summary.')
@@ -1224,7 +1242,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     if (view === 'archive') {
       showFilter(older, 'archived items', archiveData)
       const kept = shown(older)
-      archive.replaceChildren(archiveView(kept, openItem, data.fetchedAt, older.length - kept.length))
+      archive.replaceChildren(data.detailsPending || data.detailsFailed ? unread(data, 'Finished items') : archiveView(kept, openItem, data.fetchedAt, older.length - kept.length))
       archive.hidden = false
       return
     }
@@ -1281,7 +1299,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       board.append(sec)
     }
     const narrow = root.clientWidth > 0 && root.clientWidth < NARROW_PX
-    done.replaceChildren(doneView({ items: shown(recent), total: recent.length, older: older.length > 0, shown: doneShown, fold: doneFold, page: narrow ? DONE_ROWS_NARROW : DONE_ROWS, now: data.fetchedAt, onOpen: openItem }))
+    done.replaceChildren(data.detailsPending || data.detailsFailed ? unread(data, 'Finished items') : doneView({ items: shown(recent), total: recent.length, older: older.length > 0, shown: doneShown, fold: doneFold, page: narrow ? DONE_ROWS_NARROW : DONE_ROWS, now: data.fetchedAt, onOpen: openItem }))
     done.hidden = false
   }
 
@@ -1293,8 +1311,14 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
 
   // `silent` is an event-driven refresh: no loading state, no flicker, and it never redraws over
   // something you are using (an open item, the Bots forms, a text field). A failure keeps what is shown.
+  let again = null // what was asked for while a read was on its way: 'change' or, from a person, 'asked'
+  const readAgain = () => again && load({ silent: again === 'change' })
   async function load({ silent = false } = {}) {
-    if (busy) return
+    if (busy) {
+      again = again === 'asked' || !silent ? 'asked' : 'change'
+      return
+    }
+    again = null
     silent = silent && state.phase === 'ok'
     busy = true
     if (!silent) {
@@ -1303,7 +1327,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       draw()
     }
     try {
-      const answer = await withTimeout(Promise.resolve().then(() => request('board.read')), timeoutMs)
+      const answer = await withTimeout(Promise.resolve().then(() => (silent ? request('board.read', { silent: true }) : request('board.read'))), timeoutMs)
       state =
         answer && answer.ok === true && Array.isArray(answer.items)
           ? { phase: 'ok', data: answer }
@@ -1311,7 +1335,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     } catch (e) {
       if (silent) {
         busy = false
-        return
+        return void readAgain()
       }
       state = {
         phase: 'error',
@@ -1320,6 +1344,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       }
     }
     busy = false
+    if (again) queueMicrotask(readAgain)
     // A bot page's Work tab follows the board like the lanes do; its other tabs stay as they are.
     if (silent && (state.phase !== 'ok' || detail || (view === 'bots' && botPage?.tab !== 'work') || typing(root))) {
       // Keep the new data for the next draw, but leave the screen alone.
@@ -1357,6 +1382,8 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   if (typeof subscribe === 'function') {
     subscribe('board.changed', () => {
       load({ silent: true })
+      // Before the lanes are up, Status waits for them.
+      if (state.phase === 'loading') return
       if (!detail && (view === 'status' || now() - statusReadAt >= STATUS_EVERY_MS)) readStatusPage()
       else statusStale = true
     })
@@ -1369,8 +1396,12 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     if (view === 'status') {
       readStatusPage()
       load({ silent: true })
-    } else if (statusStale) readStatusPage()
+    } else {
+      if (statusStale) readStatusPage()
+      // Should a change never be announced, what is still on its way is asked for again.
+      if (state.phase === 'ok' && (state.data.detailsPending || state.data.refreshing)) load({ silent: true })
+    }
   }, STATUS_EVERY_MS)?.unref?.()
-  load()
-  readStatusPage() // for the count on the Status tab
+  // The count on the Status tab is read once the lanes are up, so it never holds them back.
+  load().finally(readStatusPage)
 }

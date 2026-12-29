@@ -124,7 +124,7 @@ function workTab({ page, open, finished, data, onOpen }) {
     page.filter = id
     for (const [k, b] of Object.entries(buttons)) b.setAttribute('aria-pressed', String(k === id))
     if (id === 'finished') {
-      body.replaceChildren(!data.finishedKnown ? empty('Finished items could not be read.') : finished.length ? finishedList(finished, onOpen) : empty('Nothing finished yet.'))
+      body.replaceChildren(!data.finishedKnown ? empty(data.detailsPending ? 'Reading finished items…' : 'Finished items could not be read.') : finished.length ? finishedList(finished, onOpen) : empty('Nothing finished yet.'))
       return
     }
     const groups = STATUS_GROUPS.filter(([status]) => id === 'open' || id === status)

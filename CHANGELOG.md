@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+No new permissions.
+
+### Changed
+
+- Boatyard opens at once from the last read it holds in memory, and reads again behind it. The status line says when it is still reading, when a refresh failed and how old the workers, usage and Done are.
+- After a restart the lanes show first, from the bot list and open items. Workers, projects, usage and Done follow.
+- Orca's events now re-read only the bot list and open items, at most every 15 seconds instead of the whole board every 5. Nothing new is stored.
+
 ## 0.28.0
 
 No new permissions.

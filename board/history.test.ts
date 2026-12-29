@@ -148,10 +148,14 @@ test('board.read stores one snapshot per read in the plugin storage and returns 
   const stored: any = host.data().storage[HISTORY_KEY]
   assert.equal(stored.providers.claude.length, 1)
   assert.deepEqual(Object.keys(stored.providers.claude[0]).sort(), ['s', 'sr', 't', 'w', 'wr'])
+  // A later read answers from memory and records when the read behind it finishes.
+  const settle = () => new Promise((r) => setTimeout(r, 50))
   t = T0 + 10000
   await worker.request('board.read')
+  await settle()
   t = T0 + 70000
   await worker.request('board.read')
+  await settle()
   assert.equal((host.data().storage[HISTORY_KEY] as any).providers.claude.length, 2)
   assert.deepEqual(worker.refusals, [])
   await worker.deactivate()
