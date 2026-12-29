@@ -1,4 +1,4 @@
-// The Status page: what needs you, provider usage, the chats and workers running now (grouped by bot,
+// The Status page: provider usage, the chats and workers running now (grouped by bot,
 // project or provider), and the finished workers. A terminal's output is read only when you press
 // Output. A running row, Open chat, Go to terminal, Workspace and Keep open act on a click; Stop and
 // Close ask you to confirm inside the row first. Nothing is sent to a terminal, and nothing is kept: the output
@@ -446,40 +446,6 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     return c
   }
 
-  function attentionSection(list) {
-    const sec = el('section', 'st-attention')
-    sec.setAttribute('aria-labelledby', 'st-attention-head')
-    const h = el('h2', 'st-head', 'Needs attention')
-    h.id = 'st-attention-head'
-    h.append(el('span', 'count', String(list.length)))
-    const ul = el('ul', 'st-attention-list')
-    for (const p of list) {
-      const li = el('li', `st-problem st-problem-${p.tone}`)
-      const text = el('div', 'st-text')
-      const name = el('p', 'st-name')
-      name.append(dot(p.tone, p.hollow), el('span', 'st-title', p.title))
-      text.append(name, el('p', 'st-problem-text', p.text))
-      li.append(text)
-      // A provider's limit has no row, so no Open.
-      const go = p.row && opener(p.row)
-      if (go) li.append(button('Open', 'btn', `open:${p.key}:${p.text.split(' ')[0]}`, go, `Open ${p.title}`))
-      ul.append(li)
-    }
-    sec.append(h, ul)
-    return sec
-  }
-
-  /** What Open does for a problem row: the nearest thing Orca can show, else its row on this page. */
-  function opener(row) {
-    if (row.kind === 'chat' && row.canOpenChat) return () => openChat(row)
-    if (row.kind !== 'chat' && row.canFocus) return () => focus(row)
-    if (row.canOpenWorkspace) return () => openWorkspace(row)
-    return () => {
-      if (row.kind === 'finished') finishedOpen = true
-      draw(rowAct(row))
-    }
-  }
-
   function runningSection(d, t) {
     const sec = el('section', 'st-running')
     sec.setAttribute('aria-labelledby', 'st-running-head')
@@ -566,8 +532,6 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
   function draw(refocus) {
     const had = refocus ?? (typeof document !== 'undefined' && document.activeElement && root.contains(document.activeElement) ? document.activeElement.dataset.act : null)
     root.replaceChildren()
-    const list = problems()
-    if (list.length) root.append(attentionSection(list))
     if (extras.node) {
       const slot = el('div', 'st-usage')
       slot.append(extras.node)

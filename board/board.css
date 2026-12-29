@@ -704,20 +704,12 @@ ol.model-list > .model::before { content: counter(model); flex: none; width: 14p
   .filter-menu { max-width: none; }
 }
 
-/* Status: items needing attention as rows, usage as one strip, running work one row each. In the
-   sidebar usage goes last. */
+/* Status: provider usage as one strip, running work one row each. In the sidebar usage goes last. */
 .status { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .st-usage { order: 1; min-width: 0; }
 .st-head { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; font-weight: 500; }
-.st-attention { overflow: hidden; border: 1px solid var(--by-needs-line); border-radius: var(--by-radius); background: var(--by-raise); }
-.st-attention > .st-head { padding: 8px 12px; background: var(--by-needs-bg); border-bottom: 1px solid var(--by-needs-line); }
-.st-attention-list { list-style: none; margin: 0; padding: 0; }
-.st-problem { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; padding: 8px 12px; }
-.st-problem + .st-problem { border-top: 1px solid var(--by-line); }
-.st-problem-text { margin: 0; padding-left: 22px; font-size: 12px; color: var(--by-warn); overflow-wrap: anywhere; }
-.st-problem-bad .st-problem-text { color: var(--by-danger); }
 /* Violet means Waiting. Where it waits for you the clock is a warning, so it is amber. */
-.st-attention .st-wait, .st-urgent .st-wait { color: var(--by-needs); }
+.st-urgent .st-wait { color: var(--by-needs); }
 .st-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .st-name { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 13px; font-weight: 500; }
 .st-name .ic { margin-top: 3px; }

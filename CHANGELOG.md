@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+No new permissions.
+
+### Changed
+
+- **Status** no longer has a **Needs attention** panel. Waiting and quiet chats and workers still show their warning on their row, usage still warns in the usage strip, and a failed worker is still under **Finished workers**.
+
 ## 0.27.2
 
 No new permissions.

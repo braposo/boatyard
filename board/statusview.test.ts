@@ -134,8 +134,8 @@ test('Output reads once on click; it survives a refresh and goes with its row', 
   assert.equal(pre().length, 0)
 })
 
-test('Needs attention lists waiting, recent failed, quiet and usage problems, each with Open', async () => {
-  const { v, root, calls } = await view(() =>
+test('no attention panel: waiting and quiet rows keep their warning, and the count still counts them', async () => {
+  const { v, root } = await view(() =>
     list({
       chats: [chat({ state: 'waiting' })],
       running: [worker({ quietSince: NOW - 20 * M })],
@@ -144,16 +144,11 @@ test('Needs attention lists waiting, recent failed, quiet and usage problems, ea
   )
   v.setUsage({ node: null, providers: [], problems: [{ key: 'u', tone: 'bad', title: 'Codex', text: 'Week used up' }] })
   v.draw()
-  const rows = cls(root, 'st-problem').map((n) => n.textContent)
-  assert.equal(rows.length, 4)
-  assert.ok(rows[0].includes('Plan the release') && rows[0].includes('waiting for you'))
-  assert.ok(rows[1].includes('Done thing') && rows[1].includes('failed'))
-  assert.ok(rows[2].includes('no activity for 20m'))
-  assert.ok(rows[3].includes('Week used up'))
+  assert.equal(cls(root, 'st-attention').length, 0)
+  assert.equal(cls(root, 'st-problem').length, 0)
+  assert.ok(root.textContent.includes('Waiting for you'))
+  assert.ok(root.textContent.includes('No activity for 20m'))
   assert.equal(v.attention(), 4)
-  press(cls(root, 'st-problem')[0], 'Open')
-  await settle()
-  assert.deepEqual(calls.at(-1), ['workers.openChat', { key: 'c1' }])
 })
 
 test('finished workers are closed by default; opened they offer Close, More and the PR link', async () => {
@@ -170,30 +165,13 @@ test('finished workers are closed by default; opened they offer Close, More and 
   assert.deepEqual(links, ['https://github.com/example/repo/pull/142'])
 })
 
-test('Open on a failed worker Orca cannot show opens Finished workers on its row', async () => {
-  const { root, calls } = await view(() => list({ finished: [fin({ outcome: 'failed', canFocus: false, canOpenWorkspace: false })] }))
-  assert.equal(cls(root, 'st-row').length, 0)
-  press(cls(root, 'st-problem')[0], 'Open')
-  assert.equal(focused, cls(root, 'st-row')[0])
-  assert.equal(calls.length, 1, 'nothing is asked of Orca')
-})
-
-test('every chat and worker under Needs attention has Open; a provider has none', async () => {
-  const { v, root } = await view(() => list({ chats: [chat({ state: 'waiting', canOpenChat: false })], running: [worker({ state: 'waiting', canFocus: false })] }))
-  v.setUsage({ node: null, providers: [], problems: [{ key: 'u', tone: 'bad', title: 'Codex', text: 'Week used up' }] })
-  v.draw()
-  assert.deepEqual(cls(root, 'st-problem').map((n) => button(n, 'Open').length), [1, 1, 0])
-  press(cls(root, 'st-problem')[0], 'Open')
-  assert.ok(focused.textContent.includes('Plan the release'))
-})
-
 test('grouped by provider, a card does not repeat the provider name', async () => {
   const { root } = await view(() => list({ running: [worker({ agent: 'codex', model: 'gpt-6.2' })] }))
   press(root, 'AI provider')
   assert.deepEqual(cls(root, 'st-pill').map((n) => n.textContent), ['Worker', 'Alpha', 'Ferry', 'gpt-6.2'])
 })
 
-test('chats of no known bot are one counted line, outside Needs attention', async () => {
+test('chats of no known bot are one counted line, not counted as needing attention', async () => {
   const line = async (omittedChats: number, omittedChatsWaiting: number) => {
     const { v, root } = await view(() => list({ omittedChats, omittedChatsWaiting }))
     assert.equal(v.attention(), 0)
