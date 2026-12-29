@@ -121,11 +121,11 @@ const reason = (r) => `${r.cell?.why ?? capital(linked(r.why, r.links?.why))}${r
 function rowsTable(kind, rows, { long, brief }) {
   const unsaved = kind === 'unsaved'
   const short = brief && kind === 'chat'
-  const head = unsaved ? ['#', 'Workspace', 'Uncommitted files', 'My read'] : kind === 'chat' ? ['#', 'Chat', ...(short ? [] : ['Why'])] : ['#', 'What', 'Why']
+  const head = unsaved ? ['#', 'Workspace', 'Uncommitted files'] : kind === 'chat' ? ['#', 'Chat', ...(short ? [] : ['Why'])] : ['#', 'What', 'Why']
   const cells = (r) => {
     if (!unsaved) return [r.n, named(r), ...(short ? [] : [reason(r)])]
     const read = r.cell?.safe ? 'Looks safe' : '**Save first**'
-    return [r.n, named(r), r.cell?.files ?? r.why, `${read}${r.days ? `. Listed ${count(r.days, 'day')}` : ''}`]
+    return [r.n, named(r), `${read}. ${r.cell?.files ?? r.why}${r.days ? `. Listed ${count(r.days, 'day')}` : ''}`]
   }
   const out = []
   for (const where of [...new Set(rows.map((r) => r.where))]) {
