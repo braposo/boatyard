@@ -3,8 +3,10 @@
 // alone. The newest lanes are kept apart from the newest full board, and each read is numbered when
 // it starts, so one that started earlier never puts back what a later one found.
 //
-// An item that leaves the lanes is named until a read of the finished items started after that has
-// landed. Without a full read on the way, a small one reads only the finished items of its bot.
+// An item that leaves the lanes is named until it is seen on a finished list or an open one again.
+// Without a full read on the way, a small one reads only the finished items of its bot. An item that
+// read does not list may have been reopened, so the open items are read once more. After that it is
+// only named, and the next full read forgets it.
 
 import { readTitle } from './normalize.mjs'
 
@@ -68,7 +70,9 @@ export function createBoardCache({ full, light, closed, finish, dress, onLanes, 
   let notUpdated = false
   let detailsFailed = false
   let done // { seq, finished, ... }: the newest finished items, which may be newer than the rest of `detail`
-  const gone = new Map() // id -> { bot, seq }: left the lanes, and Done not read since
+  // id -> { bot, seq }: left the lanes and not seen since. Once a read of Done does not list it, also
+  // { unlisted: the newest read then started, partial: that list was not whole, looked: open read again }
+  const gone = new Map()
   let catching, waiting
   let tries = 0
   let caughtAt = -Infinity
@@ -91,7 +95,7 @@ export function createBoardCache({ full, light, closed, finish, dress, onLanes, 
     return [...gone].filter(([id]) => !there.has(id))
   }
   /** The part of it that no read on its way will cover. */
-  const owed = () => unconfirmed().filter(([, e]) => !(fullRun && fullRun.seq >= e.seq))
+  const owed = () => unconfirmed().filter(([, e]) => e.unlisted === undefined && !(fullRun && fullRun.seq >= e.seq))
 
   function compose() {
     if (!open) return null
@@ -102,7 +106,7 @@ export function createBoardCache({ full, light, closed, finish, dress, onLanes, 
       const { detailsPending, ...lanes } = open.board
       return { ...lanes, ...extra, detailsFailed: true }
     }
-    const left = unconfirmed().map(([id, e]) => ({ id, bot: e.bot }))
+    const left = unconfirmed().map(([id, e]) => ({ id, bot: e.bot, ...(e.unlisted !== undefined ? { unlisted: true } : {}), ...(e.partial ? { partial: true } : {}) }))
     if (left.length) extra.unconfirmed = left
     const lanes = open.board
     const live = new Set((open.seq <= detail.seq ? detail.board : lanes).items.map((i) => i.id))
@@ -146,13 +150,32 @@ export function createBoardCache({ full, light, closed, finish, dress, onLanes, 
       waiting = undefined
     }
   }
-  /** Done now holds what was so when read `mine` started. */
-  function covered(mine, bots) {
-    for (const [id, e] of gone) if (e.seq <= mine && (!bots || bots.has(e.bot))) gone.delete(id)
+  /** Takes in the finished items read `mine` listed, of every bot or only of `bots`. */
+  function covered(mine, read, bots) {
+    const listed = new Set(read.finished.map((i) => i.id))
+    const partial = Boolean(read.finishedTruncated || read.finishedHidden > 0)
+    for (const [id, e] of gone) {
+      if (e.seq > mine || (bots && !bots.has(e.bot))) continue
+      // A full read started since it was missed has had its say, so it is not named for good.
+      if (listed.has(id) || (!bots && mine > e.unlisted)) gone.delete(id)
+      else if (e.unlisted === undefined) gone.set(id, { ...e, unlisted: seq, partial })
+    }
+  }
+
+  /** The open items, read by a read that starts now or later. */
+  async function lookAgain() {
+    const at = epoch
+    await lightRun
+    if (at === epoch) await refresh(asks)
   }
 
   /** Reads Done for what left, unless something already will. */
   function plan() {
+    const missed = [...gone.values()].filter((e) => e.unlisted !== undefined && !e.looked)
+    if (missed.length) {
+      for (const e of missed) e.looked = true
+      void lookAgain()
+    }
     if (catching || waiting || tries >= CATCH_UP_MS.length || !owed().length) return
     const wait = Math.max(CATCH_UP_MS[tries], caughtAt + CATCH_UP_GAP_MS - now())
     if (wait <= 0) return void catchUp()
@@ -179,7 +202,7 @@ export function createBoardCache({ full, light, closed, finish, dress, onLanes, 
       if (!read.finishedKnown) throw Object.assign(new Error('cli_failed'), { code: 'cli_failed' })
       if (done && mine > done.seq) {
         done = { seq: mine, ...finishedPart(redone(done, read, bots, detail.board)) }
-        covered(mine, bots)
+        covered(mine, read, bots)
         tries = 0
         tell()
       }
@@ -208,7 +231,7 @@ export function createBoardCache({ full, light, closed, finish, dress, onLanes, 
       detailsFailed = false
       if (!done || mine > done.seq) {
         done = { seq: mine, ...finishedPart(board) }
-        if (board.finishedKnown) covered(mine)
+        if (board.finishedKnown) covered(mine, board)
       }
     }
     tell()

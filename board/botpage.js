@@ -417,11 +417,19 @@ function setupTab({ page, request }) {
   return box
 }
 
-/** Said while an item has left the open list and Done has not been read since: it may have finished,
- *  been cancelled or moved, so neither list is claimed to have it. `shows` picks the bots counted. */
+/** Said while an item has left the open list and is on no finished one: it may have finished, been
+ *  cancelled or moved, so neither list is claimed to have it. `shows` picks the bots counted. */
 export function leftNote(data, shows) {
-  const n = (data.unconfirmed ?? []).filter((x) => shows(x.bot)).length
-  return n ? [el('p', 'info', `${n} ${n === 1 ? 'item' : 'items'} left the open list. Done has not been read again yet.`)] : []
+  const left = (data.unconfirmed ?? []).filter((x) => shows(x.bot))
+  const say = (items, after) => {
+    const n = items.length
+    return n ? [el('p', 'info', `${n} ${n === 1 ? 'item' : 'items'} left the open list${after(n === 1)}`)] : []
+  }
+  return [
+    ...say(left.filter((x) => !x.unlisted), () => '. Done has not been read again yet.'),
+    ...say(left.filter((x) => x.unlisted && !x.partial), (one) => ` and ${one ? 'is' : 'are'} not in Done. ${one ? 'It' : 'They'} may have been moved or hidden.`),
+    ...say(left.filter((x) => x.partial), (one) => ` and ${one ? 'was' : 'were'} not found in the part of Done that was read.`)
+  ]
 }
 
 export function botPageView({ page, data, request, onOpen }) {

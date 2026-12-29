@@ -534,3 +534,76 @@ test('a bot page says so for its own bot only', async () => {
   assert.match(said('Quill'), /1 item left the open list/)
   assert.doesNotMatch(said('Other'), /left the open list/)
 })
+
+// An item that a later read of Done does not list: not finished as far as anyone knows.
+const OPEN_AGAIN = ['bot list --json', 'bot item list --bot Alpha --limit 100 --json', 'bot item list --bot Quill --limit 100 --json']
+const DONE_AGAIN = ['bot list --json', 'bot item list --bot Quill --status done,canceled --limit 100 --json']
+/** Off the open list, and on no finished one. */
+const vanish = (p: any, ns: number[]) => { p.world.items.Quill = p.world.items.Quill.filter((i: any) => !ns.includes(i.number)) }
+
+test('an item reopened while Done was being read is back in its lane with no later event', async () => {
+  const p = await started()
+  vanish(p, [2])
+  p.hold(/--status done/)
+  const before = p.calls.length
+  await event(p)
+  p.world.items.Quill = [item(2)]
+  p.release(); await tick()
+  assert.deepEqual(p.calls.slice(before), [...OPEN_AGAIN, ...DONE_AGAIN, ...OPEN_AGAIN])
+  const a = await held(p)
+  assert.ok(a.items.some((i: any) => i.id === 'u2'))
+  assert.deepEqual(a.unconfirmed ?? [], [])
+  await p.worker.deactivate()
+})
+
+test('of two items leaving together, the one Done does not list is still named', async () => {
+  const p = await started([item(2), item(3)])
+  close(p, [2])
+  vanish(p, [3])
+  await event(p)
+  const a = await held(p)
+  assert.ok(finishedIds(a).includes('u2'))
+  assert.deepEqual(a.unconfirmed, [{ id: 'u3', bot: 'Quill', unlisted: true }])
+  await p.worker.deactivate()
+})
+
+test('an item in neither list is named, is read for once, and clears at the next full read', async () => {
+  const p = await started()
+  vanish(p, [2])
+  const before = p.calls.length
+  await event(p)
+  assert.deepEqual(p.calls.slice(before), [...OPEN_AGAIN, ...DONE_AGAIN, ...OPEN_AGAIN])
+  assert.deepEqual((await held(p)).unconfirmed, [{ id: 'u2', bot: 'Quill', unlisted: true }])
+  for (let i = 0; i < 30; i += 1) await p.pass(1000)
+  await held(p)
+  for (let i = 0; i < 30; i += 1) await p.pass(60000)
+  assert.equal(p.calls.length, before + 8, 'nothing reads for it again by itself')
+  await p.ask({ silent: true }); await tick()
+  assert.ok(p.calls.slice(before + 8).includes('project list --json'), 'a full read')
+  assert.deepEqual((await held(p)).unconfirmed ?? [], [])
+  await p.worker.deactivate()
+})
+
+test('an item missing from a finished list with hidden rows is not called gone', async () => {
+  const p = await started()
+  vanish(p, [2])
+  p.world.done.Quill = [{ uid: 'u7', number: 7, title: 'No time', status: 'done', links: [] }]
+  await event(p)
+  assert.deepEqual((await held(p)).unconfirmed, [{ id: 'u2', bot: 'Quill', unlisted: true, partial: true }])
+  await p.worker.deactivate()
+})
+
+test('the panel says what is true of an item Done does not list, and does not keep asking', async () => {
+  const data = { ...gone(), hiddenBots: [], unconfirmed: [{ id: 'x1', bot: 'Quill', unlisted: true }, { id: 'x2', bot: 'Alpha', unlisted: true, partial: true }] }
+  const root = new Node_('div')
+  let reads = 0
+  const timers: Function[] = []
+  mount(root as any, async (n: string) => (n === 'board.read' ? (reads += 1, data) : { ok: false }), { every: (f: Function, ms: number) => (ms >= 60000 && timers.push(f), {}) } as any)
+  await tick()
+  assert.match(root.textContent, /1 item left the open list and is not in Done\. It may have been moved or hidden\./)
+  assert.match(root.textContent, /1 item left the open list and was not found in the part of Done that was read\./)
+  assert.doesNotMatch(root.textContent, /has not been read again/)
+  const before = reads
+  timers[0](); await tick()
+  assert.equal(reads, before)
+})

@@ -1440,7 +1440,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     } else {
       if (statusStale) readStatusPage()
       // Should a change never be announced, what is still on its way is asked for again.
-      if (state.phase === 'ok' && (state.data.detailsPending || state.data.refreshing || state.data.unconfirmed?.length)) load({ silent: true })
+      if (state.phase === 'ok' && (state.data.detailsPending || state.data.refreshing || state.data.unconfirmed?.some((x) => !x.unlisted))) load({ silent: true })
     }
   }, STATUS_EVERY_MS)?.unref?.()
   // The count on the Status tab is read once the lanes are up, so it never holds them back.
