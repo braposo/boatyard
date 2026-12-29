@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.29.0
+
+No new permissions.
+
+### Added
+
+- A comment's attached files are listed by name under its words, in place of raw file paths. Clicking an image or plain text file (TXT, LOG, MD) opens it with your computer's default app. PDF, CSV and other types are names only, because they can run content. Orca records only pasted images apart from the words, so a comment can also name a file in Orca's attachment folder that was not attached to it.
+
+### Changed
+
+- **Answer in chat** and **Open in Orca** are now **Open item**, the main button on an item page and under an open question. From another workspace, Orca also moves the main view to the bot's Home Chat.
+- Web and mail links in comments open in your browser, not only GitHub links.
+
+### Fixed
+
+- A later question on an item keeps its choices after an earlier one is answered.
+
 ## 0.28.0
 
 No new permissions.
