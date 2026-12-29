@@ -6,7 +6,7 @@ No new permissions.
 
 ### Fixed
 
-- The text to get Shipwright stays until Shipwright is set up, not only until a bot has that name. The steps are numbered, start with **Copy** and say how to make a bot in Orca. A Shipwright you already had when you update counts as set up.
+- The text to get Shipwright stays until Shipwright is set up, not only until a bot has that name. The steps are numbered, start with **Copy** and say how to make a bot in Orca. A Shipwright you already had when you update is not asked for again. If its setup never happened, open **Shipwright not set up? Show the setup text** under **Bots**, **Overview**.
 - The Get Shipwright card and the README say that you need a signed-in agent. **Bots** shows **not signed in** on a bot whose agent is signed out, where it showed **Idle**, and Defaults says to sign in when that is why nothing is available.
 - **Create bot** shows its form only once you have a bot.
 - The five parts of **Bots** fit one row in the sidebar, and the Shipwright text is no longer cut off.

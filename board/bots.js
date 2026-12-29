@@ -191,6 +191,7 @@ export function botsView({ data, now, request, openExternal, onBot, draft = {} }
 
   // Errors are kept by bot, so a redraw (skills arriving) does not lose them.
   const chatErrors = new Map()
+  let shipwrightOpen = false // the closed setup text of an earlier Shipwright, kept open across redraws
   function openChat(bot, button) {
     button.disabled = true
     chatErrors.delete(bot)
@@ -207,8 +208,18 @@ export function botsView({ data, now, request, openExternal, onBot, draft = {} }
   function drawOverview() {
     const sec = panels.overview
     sec.replaceChildren()
-    if (skills?.shipwright) sec.append(shipwrightStart(skills.shipwright))
-    if (rows.length === 0) return sec.append(el('p', 'lane-empty', 'No bots yet.'))
+    // A Shipwright from before the update is not asked for again: its text waits, closed, under the bots.
+    const start = skills?.shipwright
+    if (start && !start.earlier) sec.append(shipwrightStart(start))
+    const again = () => {
+      if (!start?.earlier) return
+      const fold = el('details', 'shipwright-again')
+      fold.open = shipwrightOpen
+      fold.addEventListener('toggle', () => (shipwrightOpen = fold.open))
+      fold.append(el('summary', '', 'Shipwright not set up? Show the setup text'), shipwrightStart(start))
+      sec.append(fold)
+    }
+    if (rows.length === 0) return sec.append(el('p', 'lane-empty', 'No bots yet.')), again()
     if (failure) sec.append(el('p', 'form-status error', failure))
     const cols = el('div', 'bot-cols')
     cols.setAttribute('aria-hidden', 'true')
@@ -221,13 +232,14 @@ export function botsView({ data, now, request, openExternal, onBot, draft = {} }
       list.append(botCard({ r, signedOut: skills?.signedOut?.[r.bot], onBot, onChat: openChat, chatError: chatErrors.get(r.bot) ?? '' }))
     }
     sec.append(list)
+    again()
   }
 
   function drawCreate() {
     const sec = panels.create
     sec.replaceChildren()
     if (!skills) return sec.append(el('div', 'builder-skel', 'Reading skills and templates…'))
-    if (skills.shipwright) sec.append(shipwrightStart(skills.shipwright))
+    if (skills.shipwright && !skills.shipwright.earlier) sec.append(shipwrightStart(skills.shipwright))
     // With no bot, the form has nobody to send its request to.
     if (!skills.handler.choices.length) return sec.append(el('p', 'lane-empty', 'The Create bot form appears once you have a bot.'))
     sec.append(createBuilder({ request, skills, draft, reload: () => reload() }))

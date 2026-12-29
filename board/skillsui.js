@@ -112,7 +112,7 @@ export function shipwrightStart(start) {
       })
   })
   box.append(list, ta, copy, note)
-  if (start.made) box.append(el('p', 'field-hint', 'This stays until Shipwright has saved the file’s path in its memory.'))
+  if (start.made) box.append(el('p', 'field-hint', `This ${start.earlier ? 'line goes once' : 'stays until'} Shipwright has saved the file’s path in its memory.`))
   return box
 }
 

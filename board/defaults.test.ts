@@ -499,10 +499,30 @@ test('Defaults does not blame a sign-in when Never use, or a usable agent outsid
   const normal = async (models: any) => (await d.view({ models, usage, signedOut: ['claude'], now: at }) as any).routes.find((r: any) => r.type === 'normal')
   save([])
   assert.deepEqual((await normal({})).signIn, ['Claude Code'])
-  assert.equal((await normal({ codex: [{ id: 'gpt-6-sol', isDefault: true, efforts: [] }] })).signIn, undefined)
+  // The picker would take an agent outside the order, so the page names it.
+  const outside = await normal({ codex: [{ id: 'gpt-6-sol', isDefault: true, efforts: [] }] })
+  assert.deepEqual([outside.signIn, outside.used, outside.other], [undefined, null, 'codex:gpt-6-sol'])
+  assert.equal((await normal({})).other, undefined)
   for (const avoid of ['claude', 'claude:sonnet', 'sonnet']) {
     save([avoid])
     assert.equal((await normal({})).signIn, undefined, avoid)
   }
+  rmSync(home, { recursive: true, force: true })
+})
+
+test('an upgraded Shipwright with no setup mark keeps its text one press away, until it saves the path', async () => {
+  const home = temp()
+  const botHome = join(home, '.orca', 'bots', 'shipwright')
+  mkdirSync(botHome, { recursive: true })
+  writeFileSync(join(botHome, 'bot.json'), JSON.stringify({ id: 'id-s', name: 'Shipwright' }))
+  mkdirSync(join(home, '.orca', 'boatyard', 'live'), { recursive: true })
+  writeFileSync(join(home, '.orca', 'boatyard', 'live', 'shipwright.md'), 'The earlier text.')
+  const run = async (args: string[]) => JSON.stringify({ ok: true, result: args[0] === 'bot' ? { bots: [{ id: 'id-s', name: 'Shipwright' }] } : args[0] === 'agent' ? [] : { rateLimits: {} } })
+  const worker = await mountWorker({ default: createActivate({ home, run, defaults: createDefaults({ home }), read: async () => { throw new Error('unused') } }) }, { host: mockHost({}) })
+  const kept: any = await worker.request('skills.read')
+  assert.equal(kept.shipwright.earlier, true)
+  assert.match(kept.shipwright.text, /^Read ~\/\.orca\/boatyard\/live\/shipwright\.md/)
+  writeFileSync(join(botHome, 'MEMORY.md'), 'Read ~/.orca/boatyard/live/shipwright.md before every request.')
+  assert.equal(((await worker.request('skills.read')) as any).shipwright, null)
   rmSync(home, { recursive: true, force: true })
 })

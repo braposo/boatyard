@@ -293,7 +293,7 @@ export function defaultsPanel({ request }) {
       details.addEventListener('toggle', () => (details.open ? open.add(r.type) : open.delete(r.type)))
       const summary = el('summary', 'work-summary')
       const words = el('span', 'work-words')
-      words.append(el('span', 'default-name', TYPE_LABELS[r.type] ?? r.type), el('span', 'work-now', r.used === null || r.used === undefined ? (r.signIn?.length ? `Nothing available now. Sign in to ${r.signIn.join(' or ')}.` : r.here ? 'Nothing available now' : '') : modelName(r.list[r.used])))
+      words.append(el('span', 'default-name', TYPE_LABELS[r.type] ?? r.type), el('span', 'work-now', r.used === null || r.used === undefined ? (r.signIn?.length ? `Nothing available now. Sign in to ${r.signIn.join(' or ')}.` : r.other ? `${modelName(r.other)}, not in this order` : r.here ? 'Nothing available now' : '') : modelName(r.list[r.used])))
       summary.append(words, ...tags(r.changed))
       details.append(summary, entry({
         id, label: `${TYPE_LABELS[r.type] ?? r.type} order`, changed: r.changed, key: 'route', settingId: r.type,

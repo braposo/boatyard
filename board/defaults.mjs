@@ -301,7 +301,9 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
     const allowed = ([agent, want]) => !eff.avoid.some((a) => a === agent || a === want || a === `${agent}:${want}`)
     const agents = [...new Set(entries.map((e) => e[0]))]
     const signIn = !best.ok && agents.every((a) => !models[a] || usage[a]?.signedOut) ? agents.filter((a) => signedOut.includes(a) && entries.some((e) => e[0] === a && allowed(e))).map(agentName) : []
-    return { here, used: used === -1 ? null : used, ...(signIn.length ? { signIn } : {}) }
+    // With nothing in the order usable, the picker takes another listed agent's own default: say which.
+    const other = best.ok && used === -1 ? `${best.agent}:${best.model}` : null
+    return { here, used: used === -1 ? null : used, ...(other ? { other } : {}), ...(signIn.length ? { signIn } : {}) }
   }
 
   /** What can be added to a list without typing: every shipped entry, and each model family listed here. */

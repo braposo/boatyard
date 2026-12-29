@@ -612,6 +612,9 @@ ol.model-list > .model::before { content: counter(model); flex: none; width: 14p
 .model-tools { display: flex; flex: none; gap: 4px; }
 .btn.icon { min-width: 28px; padding: 0; }
 .shipwright-start { margin-bottom: 12px; }
+.shipwright-again { margin-top: 12px; font-size: 12px; }
+.shipwright-again > summary { cursor: pointer; min-height: 28px; color: var(--by-dim); }
+.shipwright-again > .shipwright-start { margin-top: 6px; }
 .shipwright-steps { display: flex; flex-direction: column; gap: 4px; margin: 0; padding-left: 18px; font-size: 12px; }
 /* The whole text shows without a second scroll, up to a long command's first lines. */
 .shipwright-start .offer-text { field-sizing: content; max-height: 14em; }

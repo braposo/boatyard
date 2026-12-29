@@ -957,13 +957,15 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     }
     // Until Shipwright is set up: the one thing to paste. It counts as set up once a bot of that name
     // names shipwright.md in its own SOUL.md (a card writes it) or MEMORY.md (the pasted text asks),
-    // or if it was already there when this version of Boatyard first ran.
+    // One that was already there when this version of Boatyard first ran is not asked again, but with no
+    // such mark it is returned as `earlier`: the setup may have failed, so the text stays one press away.
     // Orca makes a bot only when you accept its card, and the command for a card runs only in a bot's
     // chat, so someone with no bot makes it in Orca.
     async function shipwrightStart(bots) {
       const named = bots.filter((b) => b.name === 'Shipwright')
-      const earlier = named.length ? await own.earlierShipwrights?.() : []
-      for (const b of named) if (earlier?.includes(b.id) || (await store.notes(b.id, 'boatyard/live/shipwright.md'))) return null
+      for (const b of named) if (await store.notes(b.id, 'boatyard/live/shipwright.md')) return null
+      const before = named.length ? await own.earlierShipwrights?.() : []
+      const earlier = named.some((b) => before?.includes(b.id))
       const hasBot = bots.length > 0
       const made = named.length > 0
       const { models, signedOut } = await lists()
@@ -971,7 +973,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       const theirs = made ? (await rawBots().catch(() => [])).filter((b) => b.name === 'Shipwright').map((b) => b.agent) : []
       const signIn = (made ? signedOut.filter((a) => theirs.includes(a)) : signedOut).map(agentName)
       const none = !Object.keys(models).length
-      if (made || !hasBot) return { hasBot, made, signIn, none, text: 'Read ~/.orca/boatyard/live/shipwright.md and follow it. Read it again before every request for a bot. Save that, with the file’s path, in your MEMORY.md.' }
+      if (made || !hasBot) return { hasBot, made, ...(earlier ? { earlier } : {}), signIn, none, text: 'Read ~/.orca/boatyard/live/shipwright.md and follow it. Read it again before every request for a bot. Save that, with the file’s path, in your MEMORY.md.' }
       const form = {
         name: 'Shipwright',
         purpose: 'Designs new bots and helps me decide whether I need one',
