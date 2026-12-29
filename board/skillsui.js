@@ -72,6 +72,21 @@ export function confirmFlow({ request, input, host, note, done }) {
     }, () => say(note, 'That could not be planned.', true))
 }
 
+/** Copies a text box's whole text, inside the click. Orca refuses navigator.clipboard in a plugin panel. */
+function copyBox(ta) {
+  try {
+    const top = ta.scrollTop
+    ta.focus()
+    ta.select()
+    const copied = document.execCommand('copy') === true
+    // Selecting scrolls to the end; keep the start of the text in view.
+    ta.scrollTop = top
+    return copied
+  } catch {
+    return false
+  }
+}
+
 /** Until Shipwright is set up: the steps, in order, and the text to paste. */
 export function shipwrightStart(start) {
   const box = el('section', 'builder-card shipwright-start')
@@ -104,12 +119,8 @@ export function shipwrightStart(start) {
   ta.setAttribute('aria-label', 'Text to get Shipwright')
   const note = status()
   const copy = button('Copy', 'btn', () => {
-    Promise.resolve()
-      .then(() => navigator.clipboard.writeText(start.text))
-      .then(() => say(note, 'Copied.'), () => {
-        if (typeof ta.select === 'function') ta.select()
-        say(note, 'Could not copy. The text is selected; copy it yourself.', true)
-      })
+    if (copyBox(ta)) say(note, 'Copied.')
+    else say(note, 'Could not copy. The text is selected; copy it yourself.', true)
   })
   box.append(list, ta, copy, note)
   if (start.made) box.append(el('p', 'field-hint', `This ${start.earlier ? 'line goes once' : 'stays until'} Shipwright has saved the file’s path in its memory.`))
@@ -486,13 +497,8 @@ export function createBuilder({ request, skills, draft, reload }) {
     ta.setAttribute('aria-label', `Text to give to ${who}`)
     const cn = status()
     const copy = button('Copy', 'btn', () => {
-      const clip = typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText
-      Promise.resolve()
-        .then(() => (clip ? navigator.clipboard.writeText(text) : Promise.reject(new Error('unavailable'))))
-        .then(() => say(cn, `Copied. Paste it into ${who}’s chat.`), () => {
-          if (typeof ta.select === 'function') ta.select()
-          say(cn, 'Could not copy. The text is selected; copy it yourself.', true)
-        })
+      if (copyBox(ta)) say(cn, `Copied. Paste it into ${who}’s chat.`)
+      else say(cn, 'Could not copy. The text is selected; copy it yourself.', true)
     })
     textBox.replaceChildren(el('p', 'confirm-line', lead), ta, copy, cn)
   }

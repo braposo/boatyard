@@ -3,6 +3,7 @@ import { deflateSync, crc32 } from 'node:zlib'
 import { shrinkPng } from './avatar.mjs'
 import { markdown } from './markdown.js'
 import { normalizeDetail } from './normalize.mjs'
+import { shipwrightStart } from './skillsui.js'
 
 // Synthetic data only.
 class Node_ {
@@ -87,4 +88,32 @@ test('an answer comment quotes the question it answered', () => {
   const answer = d.events.find((e: any) => e.id === 'a1')
   assert.deepEqual(answer.quote, ['Which one?'])
   assert.equal(answer.text, 'The second')
+})
+
+test('Copy takes the text box through the copy command, which a plugin panel is allowed', () => {
+  class Box extends Node_ {
+    value = ''; scrollTop = 0; press = () => {}; picked = false
+    focus() {}
+    select() { this.picked = true }
+    addEventListener(type?: string, fn?: any) { if (type === 'click') this.press = fn }
+  }
+  const before = (globalThis as any).document
+  let allowed = true
+  const asked: string[] = []
+  ;(globalThis as any).document = { createElement: (t: string) => new Box(t), execCommand: (c: string) => (asked.push(c), allowed) }
+  try {
+    const all = (n: any): any[] => [n, ...n.children.flatMap(all)]
+    const made = all(shipwrightStart({ text: 'invented text' }))
+    const area = made.find((n) => n.tag === 'textarea')
+    const copy = made.find((n) => n.tag === 'button')
+    const said = () => made.map((n) => n._text).join('|')
+    copy.press()
+    assert.deepEqual(asked, ['copy'])
+    assert.ok(area.picked && said().includes('Copied.'))
+    allowed = false
+    copy.press()
+    assert.ok(said().includes('Could not copy.'))
+  } finally {
+    ;(globalThis as any).document = before
+  }
 })
