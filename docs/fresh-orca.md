@@ -22,7 +22,7 @@ The **Install to Orca** button and `orca://` links open your real Orca, not the 
 | `--no-agent-clis` | Leaves Claude Code and Codex out of the copy. |
 | `--base <folder>` | Puts test folders somewhere else. It must be outside your user folder. |
 | `--orca <Orca.exe>` | Copies an Orca installed somewhere else. |
-| `--cleanup` | Deletes closed test folders, and stops the terminal host each one left running. Open copies are kept. Links are removed without being followed. Nothing is ever deleted unless you pass this. |
+| `--cleanup` | Deletes closed test folders, and stops the terminal host each one left running, with whatever it started. A process that only mentions a test folder is left alone. Open copies are kept. Links and junctions are removed without being followed. Nothing is ever deleted unless you pass this. |
 
 ## What is separate
 
@@ -30,7 +30,7 @@ The **Install to Orca** button and `orca://` links open your real Orca, not the 
 - Its environment is built from a short list of Windows variables. `ORCA_*`, `CLAUDE_*`, `CODEX_*`, API keys and tokens are not passed on.
 - Its `PATH` has the machine entries outside your user folder, plus Orca's CLI. Claude Code and Codex are reached through a small script each; your other user-installed tools are not there.
 - Its `orca` CLI, terminal host and pipes belong to the copy.
-- Git sign-ins go to files in the test folder instead of Windows Credential Manager, and git over SSH does not use your keys.
+- Git sign-ins go to files in the test folder instead of Windows Credential Manager, and git over SSH does not use your keys or SSH config. To use SSH in the copy, make a key at `home\.ssh\id_ed25519` in the test folder.
 - `gh` is turned off, because it reads your GitHub token from Windows Credential Manager wherever it runs.
 - Orca updates cannot download. An update would install over the Orca you both use. The copy still shows that one is available.
 - The copy's main process is stopped from changing your user `PATH`, protocol links and startup entries. Blocked commands are listed in `blocked.log` in the test folder.

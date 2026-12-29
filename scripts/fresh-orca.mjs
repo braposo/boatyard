@@ -6,7 +6,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { dirname, isAbsolute, join, parse, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, parse, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const MARKER = 'fresh-orca.json';
@@ -100,7 +100,8 @@ export function copyEnv({ dirs, parentEnv, path }) {
   const parent = new Map(Object.entries(parentEnv).map(([key, value]) => [key.toLowerCase(), value]));
   for (const key of PASSED_THROUGH) if (parent.has(key.toLowerCase())) env[key] = parent.get(key.toLowerCase());
   const drive = parse(dirs.home).root.replace(/\\$/, '');
-  const slashed = (file) => file.replaceAll('\\', '/');
+  // git hands this command to a shell, and ssh splits each value at spaces.
+  const sshFile = (option, name) => `-o '${option}="${join(dirs.home, '.ssh', name).replaceAll('\\', '/').replaceAll("'", `'\\''`)}"'`;
   return Object.assign(env, {
     Path: path,
     USERPROFILE: dirs.home,
@@ -126,7 +127,8 @@ export function copyEnv({ dirs, parentEnv, path }) {
     GCM_CREDENTIAL_STORE: 'dpapi',
     GCM_DPAPI_STORE_PATH: join(dirs.home, '.gcm', 'dpapi_store'),
     // Windows ssh also ignores USERPROFILE, so git is told which keys to use.
-    GIT_SSH_COMMAND: `ssh -F NUL -o IdentityAgent=none -o IdentitiesOnly=yes -o IdentityFile=${slashed(join(dirs.home, '.ssh', 'id_ed25519'))} -o UserKnownHostsFile=${slashed(join(dirs.home, '.ssh', 'known_hosts'))}`,
+    // "-F none" reads no config file at all. Git's own ssh rejects "-F NUL".
+    GIT_SSH_COMMAND: `ssh -F none -o IdentityAgent=none -o IdentitiesOnly=yes ${sshFile('IdentityFile', 'id_ed25519')} ${sshFile('UserKnownHostsFile', 'known_hosts')}`,
     // Orca's browser helper also ignores USERPROFILE.
     AGENT_BROWSER_SOCKET_DIR: join(dirs.home, '.agent-browser'),
     // The agent CLIs may be the shared installs. Do not let the copy update them.
@@ -221,6 +223,17 @@ export function makeRoot(base, now = new Date()) {
   return root;
 }
 
+// Windows reports some junctions, such as one made with a volume path, as plain
+// folders. So a folder is only walked into if it resolves to its own place.
+function resolvesInPlace(dir) {
+  try {
+    const own = join(realpathSync.native(dirname(dir)), basename(dir));
+    return realpathSync.native(dir).toLowerCase() === own.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
 // Removes a folder without ever going through a junction or symbolic link.
 export function removeTree(dir) {
   const stat = lstatSync(dir);
@@ -241,8 +254,14 @@ export function removeTree(dir) {
       rmdirSync(dir);
     }
   } else if (stat.isDirectory()) {
-    for (const name of readdirSync(dir)) removeTree(join(dir, name));
-    retryWritable(rmdirSync);
+    // rmdir takes a junction away without touching its target, and refuses a
+    // real folder that still has something in it.
+    if (resolvesInPlace(dir)) {
+      for (const name of readdirSync(dir)) removeTree(join(dir, name));
+      retryWritable(rmdirSync);
+    } else {
+      rmdirSync(dir);
+    }
   } else {
     retryWritable(unlinkSync);
   }
@@ -251,12 +270,13 @@ export function removeTree(dir) {
 // Test folders this command made: real folders, directly in the base, with its marker.
 export function testFolders(base) {
   if (!existsSync(base)) return [];
-  if (lstatSync(base).isSymbolicLink()) throw new Error(`${base} is a link. Nothing was deleted.`);
+  if (lstatSync(base).isSymbolicLink() || !resolvesInPlace(base)) throw new Error(`${base} is a link. Nothing was deleted.`);
   return readdirSync(base, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && !entry.isSymbolicLink())
     .map((entry) => join(base, entry.name))
     .filter((root) => {
       try {
+        if (!resolvesInPlace(root)) return false;
         const marker = join(root, MARKER);
         return lstatSync(marker).isFile() && JSON.parse(readFileSync(marker, 'utf8')).root.toLowerCase() === root.toLowerCase();
       } catch {
@@ -268,26 +288,35 @@ export function testFolders(base) {
 function powershell(command, env) {
   return execFileSync(join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
     ['-NoProfile', '-NonInteractive', '-Command', command],
-    { encoding: 'utf8', windowsHide: true, env: env ?? process.env }).trim();
+    { encoding: 'utf8', windowsHide: true, env: env ?? process.env, maxBuffer: 64 * 1024 * 1024 }).trim();
 }
 
-// The copy's own processes: Orca programs that name the folder, and whatever
-// they started. An editor or shell that only mentions the folder is not one.
-function processesIn(root) {
-  const out = powershell(`
-    $all = Get-CimInstance Win32_Process
-    $found = @($all | Where-Object { $_.Name -in 'Orca.exe','orca-terminal-host.exe','OpenConsole.exe' -and $_.CommandLine -and $_.CommandLine.IndexOf($env:FRESH_ROOT, [StringComparison]::OrdinalIgnoreCase) -ge 0 })
-    for ($i = 0; $i -lt $found.Count; $i++) {
-      $parent = $found[$i]
-      # A child older than its parent has a reused process id and is not its child.
-      $found += @($all | Where-Object { $_.ParentProcessId -eq $parent.ProcessId -and $_.CreationDate -ge $parent.CreationDate -and $found.ProcessId -notcontains $_.ProcessId })
-    }
-    $found | ForEach-Object { "$($_.ProcessId)\`t$($_.Name)\`t$($_.CommandLine)" }
-  `, { ...process.env, FRESH_ROOT: root });
-  return out.split(/\r?\n/).filter(Boolean).map((line) => {
-    const [pid, name, command = ''] = line.split('\t');
-    return { pid: Number(pid), name, command };
-  }).filter(({ pid }) => pid !== process.pid);
+// The copy's own processes: programs running from inside the test folder, the
+// copied Orca started on the copy's data, and whatever those started. A process
+// that only mentions the folder is not one. `open` says the window is still up.
+export function ownProcesses(all, { root, orca }) {
+  const inside = `${root}\\`.toLowerCase();
+  const flag = `--user-data-dir=${folders(root).userData}`.toLowerCase();
+  const onCopyData = ({ command }) => ` ${(command ?? '').replaceAll('"', '').toLowerCase()} `.includes(` ${flag} `);
+  const fromInside = ({ exe }) => !!exe?.toLowerCase().startsWith(inside);
+  const found = all.filter((entry) => fromInside(entry) || (entry.exe?.toLowerCase() === orca.toLowerCase() && onCopyData(entry)));
+  for (let i = 0; i < found.length; i++) {
+    const parent = found[i];
+    // A child older than its parent has a reused process id and is not its child.
+    found.push(...all.filter((entry) => entry.ppid === parent.pid && entry.created >= parent.created && !found.includes(entry)));
+  }
+  // Keeping a folder is the safe mistake, so this does not ask which Orca.exe it is.
+  const open = all.some((entry) => entry.name.toLowerCase() === 'orca.exe' && !fromInside(entry) && onCopyData(entry) && !entry.command.includes('--type='));
+  return { found, open };
+}
+
+function allProcesses() {
+  return JSON.parse(powershell(`
+    [Console]::OutputEncoding = [Text.Encoding]::UTF8
+    ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process | ForEach-Object {
+      @{ pid = $_.ProcessId; ppid = $_.ParentProcessId; created = [long]($_.CreationDate.Ticks / 10000); name = $_.Name; exe = $_.ExecutablePath; command = $_.CommandLine }
+    })
+  `));
 }
 
 // The marker goes last, so a folder that could not be fully deleted is found again.
@@ -301,18 +330,20 @@ function cleanup(base) {
   if (roots.length === 0) return console.log(`No test folders in ${base}.`);
   for (const root of roots) {
     try {
-      const running = processesIn(root);
-      if (running.some(({ name, command }) => name === 'Orca.exe' && command.includes('--user-data-dir=') && !command.includes('--type='))) {
+      const { orca } = JSON.parse(readFileSync(join(root, MARKER), 'utf8'));
+      const { found, open } = ownProcesses(allProcesses(), { root, orca: realpathSync.native(orca) });
+      if (open) {
         console.log(`Kept ${root}: that copy is still open.`);
         continue;
       }
       // Orca's terminal host outlives the window. It belongs to this folder only.
-      for (const { pid } of running) {
+      const stop = found.filter(({ pid }) => pid !== process.pid);
+      for (const { pid } of stop) {
         try {
           process.kill(pid);
         } catch {}
       }
-      if (running.length) powershell('Start-Sleep -Seconds 2');
+      if (stop.length) powershell('Start-Sleep -Seconds 2');
       removeTestFolder(root);
       console.log(`Deleted ${root}`);
     } catch (error) {
@@ -451,7 +482,7 @@ async function open(options) {
   const base = resolve(options.base ?? join(`${process.env.SystemDrive}\\`, 'boatyard-fresh'));
   // Agents look up through parent folders for instructions and skills.
   if (isInside(realHome, base)) throw new Error('--base must be outside your user folder, or agents in the copy would find your own files above it.');
-  if (existsSync(base) && realpathSync(base).toLowerCase() !== base.toLowerCase()) throw new Error(`${base} goes through a link. Pick a real folder.`);
+  if (existsSync(base) && realpathSync.native(base).toLowerCase() !== base.toLowerCase()) throw new Error(`${base} goes through a link. Pick a real folder.`);
 
   const root = makeRoot(base);
   const dirs = folders(root);
@@ -459,7 +490,7 @@ async function open(options) {
   execFileSync(join(process.env.SystemRoot, 'System32', 'icacls.exe'),
     [root, '/inheritance:r', '/grant:r', `${process.env.USERDOMAIN}\\${process.env.USERNAME}:(OI)(CI)F`, '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F'],
     { stdio: 'ignore', windowsHide: true });
-  for (const dir of [dirs.temp, dirs.userData, dirs.blocked, dirs.agents, join(dirs.appData, 'npm'), join(dirs.home, '.local', 'bin'), ...['Documents', 'Downloads', 'Desktop', 'Music', 'Pictures', 'Videos'].map((name) => join(dirs.home, name))]) {
+  for (const dir of [dirs.temp, dirs.userData, dirs.blocked, dirs.agents, join(dirs.appData, 'npm'), join(dirs.home, '.local', 'bin'), join(dirs.home, '.ssh'), ...['Documents', 'Downloads', 'Desktop', 'Music', 'Pictures', 'Videos'].map((name) => join(dirs.home, name))]) {
     mkdirSync(dir, { recursive: true });
   }
   // A file where the updater wants a folder: no update can download, so none can

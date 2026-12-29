@@ -1,11 +1,12 @@
 // Run with: node --test scripts/fresh-orca.test.mjs (Windows).
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { FORBIDDEN, checkPaths, cleanPath, copyEnv, copyPath, folders, guard, parseArgs, removeTree, testFolders } from './fresh-orca.mjs';
+import { FORBIDDEN, checkPaths, cleanPath, copyEnv, copyPath, folders, guard, ownProcesses, parseArgs, removeTree, testFolders } from './fresh-orca.mjs';
 
 const windows = { skip: process.platform !== 'win32' };
 const realHome = 'C:\\Users\\someone';
@@ -109,6 +110,72 @@ test('cleanup deletes its own folders and never goes through a junction', window
 
     symlinkSync(base, join(dir, 'linked-base'), 'junction');
     assert.throws(() => testFolders(join(dir, 'linked-base')), /is a link/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a junction made with a volume path is removed, never followed', windows, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fresh-volume-'));
+  try {
+    const volume = execFileSync('powershell.exe', ['-NoProfile', '-Command', `(Get-Volume -DriveLetter ${dir[0]}).UniqueId`], { encoding: 'utf8' }).trim();
+    const outside = join(dir, 'real');
+    const base = join(dir, 'base');
+    const root = join(base, 'run');
+    for (const folder of [outside, join(root, 'home')]) mkdirSync(folder, { recursive: true });
+    writeFileSync(join(outside, 'keep.txt'), 'keep');
+    writeFileSync(join(root, 'fresh-orca.json'), JSON.stringify({ root }));
+    const junction = (link, target) => execFileSync('cmd.exe', ['/d', '/c', 'mklink', '/J', link, volume + target.slice(3)], { stdio: 'ignore' });
+    junction(join(root, 'home', 'link'), outside);
+    junction(join(base, 'linked-run'), outside);
+    writeFileSync(join(outside, 'fresh-orca.json'), JSON.stringify({ root: join(base, 'linked-run') }));
+
+    assert.deepEqual(testFolders(base), [root]);
+    removeTree(root);
+    removeTree(join(base, 'linked-run'));
+    assert.equal(existsSync(root), false);
+    assert.equal(existsSync(join(base, 'linked-run')), false);
+    assert.equal(readFileSync(join(outside, 'keep.txt'), 'utf8'), 'keep');
+
+    junction(join(dir, 'linked-base'), base);
+    assert.throws(() => testFolders(join(dir, 'linked-base')), /is a link/);
+    removeTree(join(dir, 'linked-base'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('cleanup counts only processes the copy started', () => {
+  const root = 'C:\\base\\one';
+  const orca = 'C:\\Orca\\Orca.exe';
+  const data = `${folders(root).userData}`;
+  const entry = (pid, ppid, exe, command, created = pid) => ({ pid, ppid, created, name: exe.split('\\').at(-1), exe, command });
+  const all = [
+    entry(1, 0, `${root}\\home\\host\\Orca.exe`, 'daemon'),
+    entry(2, 1, 'C:\\Windows\\powershell.exe', 'shell in a copy terminal'),
+    entry(3, 0, `${root}-other\\Orca.exe`, 'a neighbouring folder'),
+    entry(4, 0, orca, `"${orca}" ${root}`),
+    entry(5, 0, 'C:\\tools\\Orca.exe', `Orca.exe ${root}\\notes.txt`),
+    entry(6, 0, 'C:\\Orca\\resources\\bin\\orca.exe', `orca worktree add ${data}`),
+    entry(7, 0, orca, `"${orca}" "--user-data-dir=${data}" --type=crashpad-handler`),
+    entry(8, 0, orca, `"${orca}" --user-data-dir=${data}-2`),
+    entry(9, 1, 'C:\\other.exe', 'older than its parent, so a reused id', 0),
+  ];
+  const result = ownProcesses(all, { root, orca });
+  assert.deepEqual(result.found.map(({ pid }) => pid).sort(), [1, 2, 7]);
+  assert.equal(result.open, false);
+  assert.equal(ownProcesses([entry(10, 0, orca, `"${orca}" --user-data-dir="${data}" --inspect-brk=1`)], { root, orca }).open, true);
+});
+
+test('git can start ssh in the copy, with no config file', windows, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fresh ssh '));
+  try {
+    const dirs = folders(dir);
+    mkdirSync(join(dirs.home, '.ssh'), { recursive: true });
+    const env = copyEnv({ dirs, parentEnv: process.env, path: process.env.Path ?? process.env.PATH });
+    // Nothing listens on port 1, so reaching "refused" means ssh took every option.
+    const { stderr } = spawnSync('git', ['ls-remote', 'ssh://git@127.0.0.1:1/none'], { env, encoding: 'utf8' });
+    assert.match(stderr, /port 1: Connection refused/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
