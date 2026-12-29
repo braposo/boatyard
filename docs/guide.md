@@ -55,6 +55,10 @@ Hooks and organisation policy have no button. A rule file you switch off is no l
 - **Private and paused bots** are left out, including their workers and the chats those started. A running chat that nothing ties to a bot is also only counted, with how many are waiting for you in Orca. Orca names no bot on some old workers. While any bot is private or paused, those are only counted, and their terminals cannot be closed from Boatyard. The page shows nothing if your private bot list or the bot list cannot be read.
 - **Status bar and notifications:** a status bar count and desktop alerts tell you when an item newly enters Needs you or an agent moves to blocked or waiting. Updates are driven by Orca's workspace and agent-status events (throttled to at most once every 5 seconds). The one timer is the five-minute usage check for Switch model by usage.
 
+## Test an install as a new user
+
+`node scripts/fresh-orca.mjs` opens a separate, empty copy of your installed Orca on Windows. See [A fresh Orca for install tests](fresh-orca.md).
+
 ## Checks
 
 Run from the repository root (no install step required):
