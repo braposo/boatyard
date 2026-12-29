@@ -78,12 +78,23 @@ export function shipwrightStart(start) {
   box.setAttribute('aria-label', 'Get Shipwright')
   box.append(el('h3', 'sub-head', start.made ? 'Next, set up Shipwright' : 'First, get Shipwright, the bot that designs your bots'))
   const out = start.signIn ?? []
-  box.append(el('p', out.length ? 'form-status error' : 'field-hint', out.length ? `${out.join(' and ')} ${out.length > 1 ? 'are' : 'is'} not signed in. Sign in to one in Orca first.` : 'You need an agent signed in to Orca, such as Claude Code or Codex.'))
+  const names = out.join(' and ')
+  const are = out.length > 1 ? 'are' : 'is'
+  // Red only when this is what stops the steps: Shipwright's own agent, or no agent at all.
+  const blocked = out.length && (start.made || start.none)
+  const need = !blocked
+    ? 'You need an agent signed in to Orca, such as Claude Code or Codex.'
+    : start.made
+      ? `Shipwright runs on ${names}, which ${are} not signed in. Sign in to ${names} in Orca first.`
+      : `${names} ${are} not signed in. In Orca, sign in to the agent you want to use first.`
+  box.append(el('p', blocked ? 'form-status error' : 'field-hint', need))
+  // With someone signed out, the new bot, or the chat you paste into, must be on another agent.
+  const not = out.length ? ` (${names} ${are} signed out)` : ''
   const steps = start.made
-    ? ['Press Copy.', 'Open Shipwright’s chat and paste the text as a message. Its reply offers a software factory setup, or just Shipwright.']
+    ? ['Press Copy.', 'Open Shipwright’s chat and paste the text as a message. If it has not offered you a setup before, its reply offers a software factory setup, or just Shipwright.']
     : start.hasBot
-      ? ['Press Copy.', 'Paste the text into any bot’s chat, then press Create bot on the card Orca shows.', 'Shipwright offers a software factory setup, or just Shipwright, in its first reply. If you see none, send it any message.']
-      : ['Press Copy.', 'In Orca, press New bot in the left sidebar, name it Shipwright and press Create. The name is enough.', 'Paste the text as your message to Shipwright. Its reply offers a software factory setup, or just Shipwright.']
+      ? ['Press Copy.', `Paste the text into ${out.length ? `the chat of a bot whose agent is signed in${not}` : 'any bot’s chat'}, then press Create bot on the card Orca shows.`, 'Shipwright offers a software factory setup, or just Shipwright, in its first reply. If you see none, send it any message.']
+      : ['Press Copy.', `In Orca, press New bot in the left sidebar, name it Shipwright${out.length ? `, choose under Agent one you are signed in to${start.none ? '' : not}` : ''} and press Create.${out.length ? '' : ' The name is enough.'}`, 'Paste the text as your message to Shipwright. Its reply offers a software factory setup, or just Shipwright.']
   const list = el('ol', 'shipwright-steps')
   for (const step of steps) list.append(el('li', '', step))
   const ta = el('textarea', 'offer-text')

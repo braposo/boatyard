@@ -230,7 +230,37 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
 
   /** Writes live/. Safe to run again and again; only changed files are touched. */
   const publish = () => inTurn(root, write)
+  // Owners who had Boatyard before it asked for a set-up mark are not asked to set Shipwright up
+  // again. Once, before live/ is first written by this version, note the Shipwright bots they have.
+  const kept = join(root, 'setup.json')
+  async function noteEarlierShipwrights() {
+    if (await readFile(kept, 'utf8').catch(() => null)) return
+    const ids = []
+    if (await readFile(join(live, 'shipwright.md'), 'utf8').catch(() => null)) {
+      const bots = join(root, '..', 'bots')
+      for (const folder of await readdir(bots).catch(() => [])) {
+        try {
+          const bot = JSON.parse(await readFile(join(bots, folder, 'bot.json'), 'utf8'))
+          if (bot.name === 'Shipwright' && typeof bot.id === 'string') ids.push(bot.id)
+        } catch {}
+      }
+    }
+    await mkdir(root, { recursive: true })
+    await writeWhole(kept, `${JSON.stringify({ earlierShipwrights: ids })}\n`, { exclusive: true })
+  }
+  /** Ids of the Shipwright bots that were there before this version, after any write in progress. */
+  const earlierShipwrights = () =>
+    inTurn(root, async () => {
+      try {
+        const ids = JSON.parse(await readFile(kept, 'utf8')).earlierShipwrights
+        return Array.isArray(ids) ? ids : []
+      } catch {
+        return []
+      }
+    })
+
   async function write() {
+    await noteEarlierShipwrights().catch(() => {})
     await mkdir(live, { recursive: true })
     // The shared notes live beside live/, not in it. The index is started once and then left to the bots.
     await mkdir(join(root, 'projects'), { recursive: true })
@@ -265,9 +295,12 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
     const here = found.map((c) => Boolean(c) && !usage[c.agent]?.signedOut && !unbacked(c, usage, now) && !eff.avoid.some((a) => a === c.agent || a === c.model || a === `${c.agent}:${c.family}`))
     const best = pick({ type, models, usage, eff, now })
     const used = best.ok ? found.findIndex((c, i) => here[i] && c.agent === best.agent && c.model === best.model) : -1
-    // Signing in is the answer only when no agent of this order can run and at least one is signed out.
-    const agents = [...new Set(eff.routes[type].map((e) => e.split(':')[0]))]
-    const signIn = used === -1 && agents.every((a) => !models[a] || usage[a]?.signedOut) ? agents.filter((a) => signedOut.includes(a)).map(agentName) : []
+    // Signing in is the answer only when the picker has nothing at all, not even outside this order,
+    // no agent of the order can run, and the signed-out one has an entry that Never use leaves in.
+    const entries = eff.routes[type].map((e) => e.split(/[:@]/))
+    const allowed = ([agent, want]) => !eff.avoid.some((a) => a === agent || a === want || a === `${agent}:${want}`)
+    const agents = [...new Set(entries.map((e) => e[0]))]
+    const signIn = !best.ok && agents.every((a) => !models[a] || usage[a]?.signedOut) ? agents.filter((a) => signedOut.includes(a) && entries.some((e) => e[0] === a && allowed(e))).map(agentName) : []
     return { here, used: used === -1 ? null : used, ...(signIn.length ? { signIn } : {}) }
   }
 
@@ -420,5 +453,5 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
     }
   }
 
-  return { publish, keep, view, plan, read, settingsBroken: () => settings().broken, projects: () => projectNames(settings().value), skillNames, paths: { root, live, settingsFile } }
+  return { earlierShipwrights, publish, keep, view, plan, read, settingsBroken: () => settings().broken, projects: () => projectNames(settings().value), skillNames, paths: { root, live, settingsFile } }
 }

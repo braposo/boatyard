@@ -866,8 +866,9 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     // The suggested agent, model and effort for a new bot's card, from the same picker every bot uses.
     // Model and usage lists are read at most once a minute, so typing in the form stays quick.
     let listed = null // { at, value }
-    const lists = () => {
-      if (listed && now() - listed.at < 60_000) return listed.value
+    // With `fresh`, an answer that had someone signed out is read again, so a new sign-in shows at once.
+    const lists = async (fresh = false) => {
+      if (listed && now() - listed.at < 60_000 && !(fresh && (await listed.value).signedOut.length)) return listed.value
       const one = async (args) => {
         try {
           const page = JSON.parse(await run(args))
@@ -934,37 +935,43 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       try {
         const { bots, chosen } = await handlerState()
         const all = await store.readAll()
+        await lists(true)
         const shipwright = await shipwrightStart(bots)
         return { ok: true, ...all, handler: { chosen: chosen ? chosen.id : null, choices: bots.map((b) => ({ id: b.id, name: b.name })) }, shipwright, signedOut: await signedOutBots() }
       } catch (e) {
         return fail('skills.read', e)
       }
     })
+    // Orca's own rows, which carry each bot's agent.
+    const rawBots = async () => JSON.parse(await run(['bot', 'list', '--json'])).result.bots
     // Bot name -> the agent it runs on, for bots whose agent is signed out. Orca's command line does not
     // say that a bot failed to set up, so this is what the Bots tab can tell you instead of "Idle".
     async function signedOutBots() {
       try {
         const { signedOut } = await lists()
         if (!signedOut.length) return {}
-        const listed = JSON.parse(await run(['bot', 'list', '--json'])).result.bots
-        return Object.fromEntries(listed.filter((b) => signedOut.includes(b.agent)).map((b) => [b.name, agentName(b.agent)]))
+        return Object.fromEntries((await rawBots()).filter((b) => signedOut.includes(b.agent)).map((b) => [b.name, agentName(b.agent)]))
       } catch {
         return {}
       }
     }
     // Until Shipwright is set up: the one thing to paste. It counts as set up once a bot of that name
-    // names shipwright.md in its own SOUL.md (a card writes it) or MEMORY.md (the pasted text asks).
+    // names shipwright.md in its own SOUL.md (a card writes it) or MEMORY.md (the pasted text asks),
+    // or if it was already there when this version of Boatyard first ran.
     // Orca makes a bot only when you accept its card, and the command for a card runs only in a bot's
     // chat, so someone with no bot makes it in Orca.
     async function shipwrightStart(bots) {
       const named = bots.filter((b) => b.name === 'Shipwright')
-      for (const b of named) if (await store.notes(b.id, 'boatyard/live/shipwright.md')) return null
+      const earlier = named.length ? await own.earlierShipwrights?.() : []
+      for (const b of named) if (earlier?.includes(b.id) || (await store.notes(b.id, 'boatyard/live/shipwright.md'))) return null
       const hasBot = bots.length > 0
       const made = named.length > 0
       const { models, signedOut } = await lists()
-      // Named only when no agent at all can run, so the card never blames a sign-in that is not needed.
-      const signIn = Object.keys(models).length ? [] : signedOut.map(agentName)
-      if (made || !hasBot) return { hasBot, made, signIn, text: 'Read ~/.orca/boatyard/live/shipwright.md and follow it. Read it again before every request for a bot. Save that, with the file’s path, in your MEMORY.md.' }
+      // A Shipwright that exists needs its own agent. Otherwise: who is signed out, and can any run?
+      const theirs = made ? (await rawBots().catch(() => [])).filter((b) => b.name === 'Shipwright').map((b) => b.agent) : []
+      const signIn = (made ? signedOut.filter((a) => theirs.includes(a)) : signedOut).map(agentName)
+      const none = !Object.keys(models).length
+      if (made || !hasBot) return { hasBot, made, signIn, none, text: 'Read ~/.orca/boatyard/live/shipwright.md and follow it. Read it again before every request for a bot. Save that, with the file’s path, in your MEMORY.md.' }
       const form = {
         name: 'Shipwright',
         purpose: 'Designs new bots and helps me decide whether I need one',
@@ -973,14 +980,14 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       const core = (await own.read()).packs?.core ?? []
       const r = buildCreate(form, null, { suggestion: await suggest('complex'), skills: core, packs: ['core'] })
       await own.keep(r.files)
-      return { hasBot, made, signIn, text: `Please propose a new bot to me. Run exactly this command in this chat, changing nothing, then tell me to press Create bot on the card Orca shows:\n\n${r.command}` }
+      return { hasBot, made, signIn, none, text: `Please propose a new bot to me. Run exactly this command in this chat, changing nothing, then tell me to press Create bot on the card Orca shows:\n\n${r.command}` }
     }
 
     // ---- Defaults: what Boatyard ships, and what you changed ----
     handle('defaults.read', async () => {
       try {
         await publish()
-        const { models, usage, signedOut } = await lists()
+        const { models, usage, signedOut } = await lists(true)
         return { ok: true, ...(await own.view({ models, usage, signedOut, now: now() })), botNames: (await listBots()).map((b) => b.name) }
       } catch (e) {
         return fail('defaults.read', e)

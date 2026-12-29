@@ -449,3 +449,60 @@ test('Defaults asks you to sign in only when that is why nothing is available', 
   assert.ok(!(await d.view()).routes.some((r: any) => r.signIn))
   rmSync(home, { recursive: true, force: true })
 })
+
+test('a Shipwright from before the update counts as set up, one made after a new install does not', async () => {
+  for (const upgraded of [true, false]) {
+    const home = temp()
+    const botHome = join(home, '.orca', 'bots', 'shipwright')
+    mkdirSync(botHome, { recursive: true })
+    writeFileSync(join(botHome, 'bot.json'), JSON.stringify({ id: 'id-s', name: 'Shipwright' }))
+    if (upgraded) {
+      mkdirSync(join(home, '.orca', 'boatyard', 'live'), { recursive: true })
+      writeFileSync(join(home, '.orca', 'boatyard', 'live', 'shipwright.md'), 'The earlier text.')
+    }
+    const d = createDefaults({ home })
+    await d.publish()
+    await d.publish()
+    assert.deepEqual(await d.earlierShipwrights(), upgraded ? ['id-s'] : [])
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('Shipwright’s card asks for its own agent’s sign-in, and a new sign-in shows at once', async () => {
+  const home = temp()
+  let signedIn = false
+  const run = async (args: string[]) => {
+    const wrap = (result: any) => JSON.stringify({ ok: true, result })
+    if (args[0] === 'bot') return wrap({ bots: [{ id: 'id-s', name: 'Shipwright', agent: 'claude' }] })
+    const codex = { agent: 'codex', models: [{ id: 'gpt-6-sol', isDefault: true, efforts: [] }] }
+    if (args[0] === 'agent') return wrap([signedIn ? { agent: 'claude', models: [{ id: 'claude-sonnet-5-6', isDefault: true, efforts: [] }] } : { agent: 'claude', error: 'The provider account is signed out.', models: [] }, codex])
+    if (args[0] === 'account') return wrap({ rateLimits: {} })
+    throw new Error('unused')
+  }
+  const worker = await mountWorker({ default: createActivate({ home, run, defaults: createDefaults({ home }), read: async () => { throw new Error('unused') } }) }, { host: mockHost({}) })
+  const before: any = await worker.request('skills.read')
+  assert.deepEqual(before.shipwright.signIn, ['Claude Code'])
+  signedIn = true
+  const after: any = await worker.request('skills.read')
+  assert.deepEqual(after.shipwright.signIn, [])
+  assert.deepEqual(after.signedOut, {})
+  rmSync(home, { recursive: true, force: true })
+})
+
+test('Defaults does not blame a sign-in when Never use, or a usable agent outside the order, is the matter', async () => {
+  const home = temp()
+  const d = createDefaults({ home })
+  mkdirSync(join(home, '.orca', 'boatyard'), { recursive: true })
+  const at = Date.now()
+  const usage = { claude: { signedOut: true, updatedAt: 0, windows: [] } }
+  const save = (avoid: string[]) => writeFileSync(d.paths.settingsFile, JSON.stringify({ routes: { normal: ['claude:sonnet'] }, avoid }))
+  const normal = async (models: any) => (await d.view({ models, usage, signedOut: ['claude'], now: at }) as any).routes.find((r: any) => r.type === 'normal')
+  save([])
+  assert.deepEqual((await normal({})).signIn, ['Claude Code'])
+  assert.equal((await normal({ codex: [{ id: 'gpt-6-sol', isDefault: true, efforts: [] }] })).signIn, undefined)
+  for (const avoid of ['claude', 'claude:sonnet', 'sonnet']) {
+    save([avoid])
+    assert.equal((await normal({})).signIn, undefined, avoid)
+  }
+  rmSync(home, { recursive: true, force: true })
+})
