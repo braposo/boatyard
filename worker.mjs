@@ -72,7 +72,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     const openable = new Map() // `${uid} ${ref}` -> workspace id, from the last item.read; memory only
     const askChats = new Map() // uid -> the chat a held question was asked from; memory only
     const chatProjects = new Map() // chat id -> its item's project, from the last board read; memory only
-    const workerLinks = [] // { bot, tag, refs } of each tagged item and its workers, likewise
+    const workerLinks = [] // { botId, tag, refs } of each tagged item and its workers, likewise
     const shownItems = new Map() // uid -> { bot, number } of an item that was opened here; memory only
     let known = new Set() // ids from the last board read, in memory only; item.read answers only for these
     const scope = { bot: 'All bots', where: 'This computer' }
@@ -323,7 +323,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       if ([...ledger.unread, ...status.unread].some((name) => hiddenBots.includes(name))) throw closed('A private or paused bot could not be checked, so this page is not shown.')
       const strict = hiddenBots.length > 0 || skipped > 0
       const names = projectNamer(projectNames(), status.projects)
-      const itemProjects = linkedProjects(workerLinks, new Set(bots.map((b) => b.name).filter((n) => !hiddenBots.includes(n))), names)
+      const itemProjects = linkedProjects(workerLinks, new Set(bots.filter((b) => !hiddenBots.includes(b.name)).map((b) => b.id)), names)
       const workOwner = new Map()
       const chatOwner = new Map()
       for (const x of ledger.records) if (x.bot && x.dispatchId) workOwner.set(x.dispatchId, x.bot)
@@ -386,7 +386,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
         Object.assign(shown, {
           bot: at.bot,
           name: names.plainTitle(title) || title,
-          project: itemProjects.get(dispatchId) ?? names.fromTitle(title) ?? names.fromWorktree(at.worktreeId),
+          project: (dispatchId ? itemProjects.get(dispatchId) : null) ?? names.fromTitle(title) ?? names.fromWorktree(at.worktreeId),
           terminal: !dispatchId
         })
         if (!finished) {

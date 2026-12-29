@@ -281,13 +281,13 @@ test('a worker shows under the project of the item it is linked to', async () =>
 
 // The worker on live ids, linked to made-up items. Open is public, Quill private; Harbor is an Orca
 // project. Every worker runs in a folder workspace, so only an item or its name can give a project.
-async function linkedWorkers(items: Record<string, [string, string[]][]>, titles: Record<string, string>) {
-  const listed = { bots: ['Quill', 'Open'] }
+async function linkedWorkers(items: Record<string, [string, (string | null)[]][]>, titles: Record<string, string>, { paused = '', terminal = '' } = {}) {
+  const listed = { bots: ['Quill', 'Open', ...(paused ? [paused] : [])], paused, renewed: '' }
   let clock = 1_000_000
-  const id = (name: string) => `b_${name}`
+  const id = (name: string) => `b_${name}${name === listed.renewed ? '_new' : ''}`
   const run = async (args: string[]) => {
     const k = args.join(' ')
-    if (k === 'bot list --json') return ok({ bots: listed.bots.map((name) => ({ id: id(name), name, agent: 'claude', paused: false, linked: [], chats: { count: 1, home: true } })) })
+    if (k === 'bot list --json') return ok({ bots: listed.bots.map((name) => ({ id: id(name), name, agent: 'claude', paused: name === listed.paused, linked: [], chats: { count: 1, home: true } })) })
     if (k.startsWith('bot item list --bot ')) {
       const mine = args.includes('--status') ? [] : (items[args[4]] ?? [])
       return ok({ botName: args[4], botId: id(args[4]), items: mine.map(([title, refs], n) => ({ uid: `${args[4]}${n}`, number: n + 1, title, status: 'in_progress', links: refs.map((ref) => ({ kind: 'dispatch', ref, state: 'working', agent: 'claude' })) })) })
@@ -297,10 +297,12 @@ async function linkedWorkers(items: Record<string, [string, string[]][]>, titles
     if (k.startsWith('orchestration worker-list')) return ok({ workers: Object.keys(titles).map((dispatchId) => ({ dispatchId, taskId: `t_${dispatchId}`, workspace: 'folder:f', agent: 'claude', state: 'ready', liveness: 'live' })) })
     if (k === 'project list --json') return ok({ projects: [{ id: 'p', displayName: 'Harbor', sourceRepoIds: ['r'] }] })
     if (k === 'agent list --json') return ok({ agents: [] })
-    if (k.startsWith('worktree ps ')) return ok({ worktrees: [] })
+    if (k.startsWith('worktree ps ')) return ok({ worktrees: terminal ? [WS('folder:t', 't')] : [] })
     throw Object.assign(new Error('unexpected'), { code: 'cli_failed' })
   }
-  const host = mockHost({ results: { 'workspace.list': { workspaces: [], truncated: false }, 'agents.list': { agents: [] } } })
+  const space = { id: 'folder:t', kind: 'folder', name: 't', path: '/x/t', branch: null, hostId: 'local', status: { state: 'working', unread: false, terminalCount: 1, lastActivityAt: 1 } }
+  const panes = terminal ? [{ terminalId: 't1', title: terminal, agent: 'claude', state: 'working', stateStartedAt: 1 }] : []
+  const host = mockHost({ results: { 'workspace.list': { workspaces: terminal ? [space] : [], truncated: false }, 'agents.list': { agents: panes } } })
   const defaults = { read: async () => ({ privateBots: ['Quill'] }), publish: async () => null, projects: () => ({}) }
   const w = await mountWorker({ default: createActivate({ run, now: () => clock, read: ((_: unknown, ...rest: any[]) => readBoard(run, ...rest)) as any, defaults: defaults as any, agents: (h: any) => readAgents(h) }) }, { host })
   const board: any = await w.request('board.read')
@@ -313,6 +315,8 @@ async function linkedWorkers(items: Record<string, [string, string[]][]>, titles
       return Object.fromEntries(r.running.map((x: any) => [x.name, x.project]))
     },
     drop: (name: string) => (listed.bots = listed.bots.filter((b) => b !== name)),
+    // Another bot, not paused, now has the name.
+    replace: (name: string) => Object.assign(listed, { paused: '', renewed: name }),
     end: () => w.deactivate()
   }
 }
@@ -342,5 +346,19 @@ test('a private bot that leaves the bot list stays private until the next board 
   assert.deepEqual(await t.projects(), { only: null })
   t.drop('Quill')
   assert.deepEqual(await t.projects(), { only: null })
+  await t.end()
+})
+
+test('a new bot with a gone bot\u2019s name does not bring its project back', async () => {
+  const t = await linkedWorkers({ Pen: [['[Hush] Hide', ['ctx_only']]] }, { ctx_only: 'only' }, { paused: 'Pen' })
+  assert.deepEqual(await t.projects(), { only: null })
+  t.replace('Pen')
+  assert.deepEqual(await t.projects(), { only: null })
+  await t.end()
+})
+
+test('a link with no dispatch id gives no project to a terminal that has none', async () => {
+  const t = await linkedWorkers({ Open: [['[Public] Show', [null]]] }, {}, { terminal: 'shell' })
+  assert.deepEqual(await t.projects(), { shell: null })
   await t.end()
 })

@@ -3,7 +3,7 @@
 // bot on a chat or a worker, so it is worked out from several answers, and a row that cannot be tied
 // to a bot is treated as possibly a hidden bot's (see `admit`).
 import { CHAT_ID_RE } from './controls.mjs'
-import { nameLookup, readTitle } from './normalize.mjs'
+import { isDispatchRef, nameLookup, readTitle } from './normalize.mjs'
 
 /** A working agent Orca has heard nothing from for this long is flagged. Orca has no "stalled" state,
  *  so this is our own limit and a long command can trip it. */
@@ -153,17 +153,17 @@ export function projectNamer(configured = {}, orcaProjects = null) {
   }
 }
 
-/** Dispatch id -> the project of the first item linking it whose bot is in `visible`. Items of other
+/** Dispatch id -> the project of the first item linking it whose bot id is in `visible`. Items of other
  *  bots are not looked at, so none of their names or spellings reaches a row. */
 export function linkedProjects(links, visible, names) {
   const spelled = new Map()
   const out = new Map()
-  for (const { bot, tag, refs } of links) {
-    if (!visible.has(bot)) continue
+  for (const { botId, tag, refs } of links) {
+    if (!botId || !visible.has(botId)) continue
     const project = names.fromTitle(`[${tag}]`)
     const key = project.toLowerCase()
     if (!spelled.has(key)) spelled.set(key, project)
-    for (const ref of refs) if (!out.has(ref)) out.set(ref, spelled.get(key))
+    for (const ref of refs) if (isDispatchRef(ref) && !out.has(ref)) out.set(ref, spelled.get(key))
   }
   return out
 }

@@ -215,7 +215,7 @@ export async function readBoard(run = runCli, names = {}, privateNames = [], cha
   const every = [...items, ...fin.finished]
   // Taken before the projects are named: that rewrites titles from every bot's spellings and removes a
   // finished item's dispatch ids. With no names to go by, only a [Project] tag is read. Open items first.
-  const linked = every.map((it) => ({ bot: it.bot, tag: readTitle(it.title, new Map()).project, refs: [...(it.refs ?? (it.workers ?? []).map((w) => w.ref)), ...(it.retries ?? [])] }))
+  const linked = every.map((it) => ({ botId: bots.find((b) => b.name === it.bot)?.id, tag: readTitle(it.title, new Map()).project, refs: [...(it.refs ?? (it.workers ?? []).map((w) => w.ref)), ...(it.retries ?? [])] }))
   const projects = applyProjects(every, found?.known ?? null, found?.repoByDispatch, names)
   // Status picks among these, as it knows which bots may show when it is read.
   workerLinks.length = 0
