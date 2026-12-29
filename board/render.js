@@ -418,7 +418,7 @@ const GITHUB_URL = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+(\/[^\s]*)?$/
 const GITHUB_PR = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/[0-9]+$/
 // 1 label and 2 target of [label](target); 3 item number in it; 4 a bare link; 5 repo and 6 number
 // of owner/repo#12; 7 a bare "item 28", "item #28" or "item:28".
-const TOKEN = /\[([^\]\n]{1,100})\]\((item:(\d{1,7})|https?:\/\/[^\s)]{1,300})\)|(https?:\/\/[^\s<>"'`]{1,300})|\b([A-Za-z0-9_.-]{1,60}\/[A-Za-z0-9_.-]{1,60})#(\d{1,7})\b|\b[Ii]tem(?::\s?| #?)(\d{1,7})\b/g
+const TOKEN = /\[([^\]\n]{1,100})\]\((item:(\d{1,7})|(?:https?:\/\/|mailto:)[^\s)]{1,300})\)|(https?:\/\/[^\s<>"'`]{1,300})|\b([A-Za-z0-9_.-]{1,60}\/[A-Za-z0-9_.-]{1,60})#(\d{1,7})\b|\b[Ii]tem(?::\s?| #?)(\d{1,7})\b/g
 const CLAMP_CHARS = 280
 const CLAMP_LINES = 3
 
@@ -432,10 +432,20 @@ function ago(ms, now = Date.now()) {
   return finishedAt(ms)
 }
 
+/** The address as the browser will read it, for http, https and mailto only. Else null. */
+function webUrl(url) {
+  try {
+    const u = new URL(url)
+    return ['http:', 'https:', 'mailto:'].includes(u.protocol) && !u.username && !u.password ? u.href : null
+  } catch {
+    return null
+  }
+}
+
 /** Text as parts, with real links where they are safe: a github.com link or owner/repo#12 opens
  *  in the browser (on a click, through the host), and an item reference opens that item here when
  *  the board lists it. Everything else stays plain text. */
-function linkify(str, ctx) {
+function linkify(str, ctx, anyLink = false) {
   const parts = []
   let last = 0
   const plain = (t) => t && parts.push(el('span', null, t))
@@ -451,7 +461,14 @@ function linkify(str, ctx) {
     if (!it) return plain(shown)
     action(shown, `Open item ${n}: ${it.title}`, () => ctx.openItem(it))
   }
-  const web = (url, shown) => (GITHUB_URL.test(url) ? action(shown, `Open ${shown} on GitHub`, () => ctx.open(url)) : plain(shown))
+  // A comment's links open as they do in Orca; Orca itself asks before an unfamiliar host.
+  const web = (url, shown) => {
+    if (GITHUB_URL.test(url)) return action(shown, `Open ${shown} on GitHub`, () => ctx.open(url))
+    const safe = anyLink ? webUrl(url) : null
+    if (!safe) return plain(shown)
+    action(shown, `Open ${safe}`, () => ctx.open(safe))
+    parts.at(-1).title = safe
+  }
   for (const m of str.matchAll(TOKEN)) {
     plain(str.slice(last, m.index))
     last = m.index + m[0].length
@@ -518,8 +535,27 @@ function commentEntry(e, ctx, bot, body = e.text, folds) {
     p.append(icon('reply', 13), el('span', '', q))
     li.append(p)
   }
-  li.append(markdown(body, (t) => linkify(t, ctx), folds, e.id))
+  if (body) li.append(markdown(body, (t) => linkify(t, ctx, true), folds, e.id))
+  if (e.files?.length) li.append(fileList(e.files, ctx))
   return li
+}
+
+/** A comment's attached files by name, below its words as in Orca. Only a file the worker gave a
+ *  key can be opened. */
+function fileList(files, ctx) {
+  const ul = el('ul', 'md-files')
+  for (const f of files) {
+    const li = el('li')
+    if (f.key && ctx.openFile) {
+      const b = el('button', 'inline-link', f.name)
+      b.type = 'button'
+      b.setAttribute('aria-label', `Open attachment ${f.name}`)
+      b.addEventListener('click', () => ctx.openFile(f.key))
+      li.append(b)
+    } else li.append(el('span', null, f.name))
+    ul.append(li)
+  }
+  return ul
 }
 
 /** A status change or other event as one compact line (and its note, if any). */
@@ -586,7 +622,7 @@ function foldEntry(run, ctx, open) {
 function timeline(events, ctx, bot, now, { newest, ask, open }) {
   const wrap = el('div', 'days')
   const ordered = newest ? events : [...events].reverse()
-  const answered = new Set(events.filter((e) => e.quote).flatMap((e) => e.quote))
+  const answered = new Set(events.map((e) => e.answers).filter(Boolean))
   let key = null
   let list_ = null
   let run = []
@@ -610,7 +646,7 @@ function timeline(events, ctx, bot, now, { newest, ask, open }) {
     }
     flush()
     const asking = ask && e.id === ask.eventId
-    const li = commentEntry(e, ctx, bot, e.context && (asking || answered.size) ? e.context : e.text, open)
+    const li = commentEntry(e, ctx, bot, e.context && (asking || answered.has(e.id)) ? e.context : e.text, open)
     if (asking) li.append(ask.box(true))
     list_.append(li)
   }
@@ -669,7 +705,7 @@ function proofView(d, ctx) {
   if (attached.length) {
     const names = el('ul', 'proof-files')
     for (const n of attached) names.append(el('li', 'proof-file', n))
-    box.append(el('p', 'proof-note', 'Attached to this item. Boatyard lists names only; open them on the item in Orca.'), names)
+    box.append(el('p', 'proof-note', 'Attached to this item. Open a file from its comment, or on the item in Orca.'), names)
   }
   return box
 }
@@ -693,13 +729,13 @@ function decisionView(q, context) {
 }
 
 /** One item's real fields, as read on demand. A field Orca did not give is not shown. */
-function detailView(d, { item = {}, openExternal, onNote, onShow, onChat, onOpenInOrca, findItem, openItem, order, open: opened, onOrder }) {
+function detailView(d, { item = {}, openExternal, onNote, onShow, onFile, onChat, onOpenInOrca, findItem, openItem, order, open: opened, onOrder }) {
   const now = Date.now()
   const open = (url) =>
     Promise.resolve()
       .then(() => (openExternal ? openExternal(url) : Promise.reject(new Error('unavailable'))))
       .then((r) => onNote(r && r.opened === false ? 'The link was not opened.' : ''), () => onNote('The link could not be opened.'))
-  const ctx = { open, openItem, findItem: (n) => (n === d.number ? null : findItem(n)) }
+  const ctx = { open, openItem, openFile: onFile, findItem: (n) => (n === d.number ? null : findItem(n)) }
   const sec = el('article', 'detail')
   const action = (name, label, title, run) => {
     const b = el('button', 'btn')
@@ -732,11 +768,13 @@ function detailView(d, { item = {}, openExternal, onNote, onShow, onChat, onOpen
   words.append(h, meta)
   const actions = el('div', 'actions detail-actions')
   if (d.canChat && onChat) actions.append(action('chat', 'Open chat', 'Open the chat this item belongs to', onChat))
-  if (d.canOpenInOrca && onOpenInOrca) {
-    const b = action('ext', 'Open in Orca', 'Open this item in Orca, where you can change it', onOpenInOrca)
-    b.className = 'btn detail-open'
-    actions.append(b)
+  // Orca's link for an item can move the main view to the bot's Home Chat; the label says where.
+  const openInOrca = () => {
+    const b = action('ext', 'Open item', 'Open this item in Orca’s sidebar, where you can change it. From another workspace, Orca also moves the main view to the bot’s Home Chat.', onOpenInOrca)
+    b.className = 'btn btn-primary detail-open'
+    return b
   }
+  if (d.canOpenInOrca && onOpenInOrca) actions.append(openInOrca())
   head.append(words, actions)
   sec.append(head)
 
@@ -824,12 +862,9 @@ function detailView(d, { item = {}, openExternal, onNote, onShow, onChat, onOpen
           }
           for (const one of q.decisions) box.append(decisionView(one, title || (inline ? null : q.text)))
           const how = el('div', 'standing-how')
-          how.append(el('p', 'standing-hint', d.canChat ? 'Boatyard cannot answer for you. Answer in the chat that asked, or on the item in Orca.' : 'Boatyard cannot answer for you. Answer on the item in Orca.'))
-          if (d.canChat && onChat) {
-            const b = action('chat', 'Answer in chat', 'Open the chat that asked', onChat)
-            b.className = 'btn btn-primary'
-            how.append(b)
-          }
+          const here = d.canOpenInOrca && onOpenInOrca
+          how.append(el('p', 'standing-hint', `Boatyard cannot answer for you. Answer ${here ? 'on the item' : 'on the item in Orca'}${d.canChat ? ', or in the chat that asked' : ''}.`))
+          if (here) how.append(openInOrca())
           box.append(how)
           return box
         }
@@ -1128,7 +1163,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       note.hidden = !t
       detail.note = t
     }
-    detailBox.replaceChildren(note, detailView(detail.data, { item: detail.item, openExternal, onShow: (ref) => Promise.resolve().then(() => request('workspace.open', { uid: detail.item.id, ref })).then((a) => setNote(a && a.ok === true ? '' : (a && a.message) || 'The workspace could not be shown.'), () => setNote('The workspace could not be shown.')), onChat: () => Promise.resolve().then(() => request('item.chat', { uid: detail.item.id })).then((a) => setNote(a && a.ok === true ? '' : (a && a.message) || 'Orca could not open that chat.'), () => setNote('Orca could not open that chat.')), onOpenInOrca: () => Promise.resolve().then(() => request('item.open', { uid: detail.item.id })).then((a) => setNote(a && a.ok === true ? `Asked Orca to open #${detail.item.number}.` : (a && a.message) || 'Orca could not open that item.'), () => setNote('Orca could not open that item.')), onNote: setNote, findItem: (n) => [...state.data.items, ...state.data.finished].find((i) => i.number === n) || null, openItem: (it) => openItem(it, detail.trigger, detail), order, open: openFolds, onOrder: () => {
+    detailBox.replaceChildren(note, detailView(detail.data, { item: detail.item, openExternal, onShow: (ref) => Promise.resolve().then(() => request('workspace.open', { uid: detail.item.id, ref })).then((a) => setNote(a && a.ok === true ? '' : (a && a.message) || 'The workspace could not be shown.'), () => setNote('The workspace could not be shown.')), onChat: () => Promise.resolve().then(() => request('item.chat', { uid: detail.item.id })).then((a) => setNote(a && a.ok === true ? '' : (a && a.message) || 'Orca could not open that chat.'), () => setNote('Orca could not open that chat.')), onOpenInOrca: () => Promise.resolve().then(() => request('item.open', { uid: detail.item.id })).then((a) => setNote(a && a.ok === true ? `Asked Orca to open #${detail.item.number}.` : (a && a.message) || 'Orca could not open that item.'), () => setNote('Orca could not open that item.')), onNote: setNote, findItem: (n) => [...state.data.items, ...state.data.finished].find((i) => i.number === n) || null, openItem: (it) => openItem(it, detail.trigger, detail), order, open: openFolds, onFile: (key) => Promise.resolve().then(() => request('item.attachment', { uid: detail.item.id, key })).then((a) => setNote(a && a.ok === true ? '' : (a && a.message) || 'That file could not be opened.'), () => setNote('That file could not be opened.')), onOrder: () => {
       order.newest = !order.newest
       drawDetail()
       if (typeof root.querySelector === 'function') restoreFocus(root, { id: 'activity-order' })

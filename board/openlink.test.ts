@@ -36,7 +36,7 @@ async function setup({ bots = [{ id: 'b2', name: 'Beta' }], openUrl }: { bots?: 
   return mountWorker({ default: createActivate({ defaults: settingsStub, read: async () => board as any, readOne: async () => ({ ...detail }) as any, run, openUrl }) }, { host: mockHost({}) })
 }
 
-test('Open in Orca on the item page opens the link for that bot and item number', async () => {
+test('Open item on the item page opens the link for that bot and item number', async () => {
   const opened: string[] = []
   const worker = await setup({ openUrl: async (url) => void opened.push(url) })
   const root = new Node_('div')
@@ -45,7 +45,7 @@ test('Open in Orca on the item page opens the link for that bot and item number'
   root.find((n) => n.tag === 'button' && n.textContent === 'Synthetic title')!.click()
   await settle()
   assert.deepEqual(opened, []) // only on a click
-  root.find((n) => n.tag === 'button' && n.textContent === 'Open in Orca')!.click()
+  root.find((n) => n.tag === 'button' && n.textContent === 'Open item')!.click()
   await settle()
   assert.deepEqual(opened, ['orca://bot/b2?botItem=12'])
   assert.ok(root.textContent.includes('Asked Orca to open #12.'))
@@ -97,7 +97,7 @@ test('an item page opened from a filtered board hides the filter, and Back retur
   card('Synthetic title')!.click()
   await settle()
   assert.equal(bar().hidden, true)
-  root.find((n) => n.tag === 'button' && n.textContent === 'Open in Orca')!.click()
+  root.find((n) => n.tag === 'button' && n.textContent === 'Open item')!.click()
   await settle()
   assert.deepEqual(opened, ['orca://bot/b2?botItem=12'])
   root.find((n) => n.tag === 'button' && n.textContent.startsWith('← Back'))!.click()

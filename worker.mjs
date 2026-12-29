@@ -21,7 +21,8 @@ import { normalizeBots, normalizeUsage } from './board/normalize.mjs'
 import { createStore } from './board/skillstore.mjs'
 import { createOutside } from './board/outsidecheck.mjs'
 import { alertNotice } from './board/outside.mjs'
-import { itemLink, openLink } from './board/openlink.mjs'
+import { itemLink, openableFile, openLink } from './board/openlink.mjs'
+import { orcaDataDir } from './board/collectread.mjs'
 import { randomUUID } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -63,7 +64,7 @@ const FAIL = { cli_missing: MESSAGES.cli_missing, timeout: 'The Orca command lin
 const KEY_RE = /^[A-Za-z0-9._-]{1,80}$/
 const AGENT_RE = /^[a-z0-9][a-z0-9._-]{0,39}$/
 
-export function createActivate({ read = readBoard, lanes = read === readBoard ? readLanes : read, readOne = readItem, now = () => Date.now(), run = runCli, home, examples, agents = readAgents, timers, defaults, openUrl = openLink, outside, faces, follow = false } = {}) {
+export function createActivate({ read = readBoard, lanes = read === readBoard ? readLanes : read, readOne = readItem, now = () => Date.now(), run = runCli, home, examples, agents = readAgents, timers, defaults, openUrl = openLink, outside, faces, follow = false, attachmentRoot = join(orcaDataDir(), 'agent-session-attachments') } = {}) {
   return function activate(orca) {
     // Orca fails a panel request whose answer is not strict JSON, and one property set to `undefined`
     // is enough, so every answer leaves as its JSON copy.
@@ -76,6 +77,7 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
     let last = null // { at, result } of what board.read would answer, held in memory only
     const openable = new Map() // `${uid} ${ref}` -> workspace id, from the last item.read; memory only
     const askChats = new Map() // uid -> the chat a held question was asked from; memory only
+    const attachments = new Map() // uid -> (key -> path) of the files its comments attach; memory only
     const chatProjects = new Map() // chat id -> its item's project, from the last board read; memory only
     const workerLinks = [] // { botId, tag, refs } of each tagged item and its workers, likewise
     const shownItems = new Map() // uid -> { bot, number } of an item that was opened here; memory only
@@ -760,7 +762,9 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
       try {
         const paths = new Map()
         const asked = {}
-        const item = await readOne(uid, undefined, paths, asked)
+        const files = new Map()
+        const item = await readOne(uid, undefined, paths, asked, files, attachmentRoot)
+        attachments.set(uid, files)
         item.title = readTitle(item.title, nameLookup(projectNames(), last?.result.projects?.map((x) => x.name))).title
         await resolveWorkspaces(uid, item, paths)
         if (asked.chat) askChats.set(uid, asked)
@@ -773,6 +777,22 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
         const code = e && Object.hasOwn(MESSAGES, e.code) ? e.code : 'cli_failed'
         orca.log(`item.read failed: ${code}${e && typeof e.detail === 'string' ? ` (${e.detail})` : ''}`)
         return { ok: false, code, message: MESSAGES[code] }
+      }
+    })
+
+    // Opens one attached file with the computer's default app. The panel names only the item and the
+    // key; the path is checked again here, where it really leads.
+    handle('item.attachment', async (input) => {
+      const path = attachments.get(input?.uid)?.get(input?.key)
+      if (!path) return { ok: false, message: 'Reopen the item and try again.' }
+      const real = await openableFile(path, attachmentRoot)
+      if (!real) return { ok: false, message: 'That file is not there any more, or is not one Boatyard opens. Open the item in Orca.' }
+      try {
+        await openUrl(real)
+        return { ok: true }
+      } catch (e) {
+        orca.log(`item.attachment failed: ${e && e.code}`)
+        return { ok: false, message: 'This computer could not open that file.' }
       }
     })
 

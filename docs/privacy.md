@@ -25,7 +25,9 @@ Boatyard also reads each bot's name and picture from `~/.orca/bots`, to show the
 
 Boatyard does **not** request `terminal:send` and never sends keystrokes or text to any terminal.
 
-When you click **Open in Orca**, the worker also runs your system's link opener (`rundll32`, `open` or `xdg-open`, no shell) with one `orca://` item link.
+When you click **Open item**, the worker also runs your system's link opener (`rundll32`, `open` or `xdg-open`, no shell) with one `orca://` item link.
+
+When you click an attached file's name on an item, the worker runs the same opener with that file. It does so only for an image or plain text file that really sits in this computer's Orca attachment folder, after following any links in its path. The file named may have been typed into the comment rather than attached to it; Orca does not record which. The panel gets the file's name, never its path.
 
 <a id="changes-without-a-click-follow-the-picker"></a>
 
