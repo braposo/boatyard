@@ -72,16 +72,23 @@ export function confirmFlow({ request, input, host, note, done }) {
     }, () => say(note, 'That could not be planned.', true))
 }
 
-/** With no Shipwright yet: the one thing to do first, and the text to paste. */
+/** Until Shipwright is set up: the steps, in order, and the text to paste. */
 export function shipwrightStart(start) {
   const box = el('section', 'builder-card shipwright-start')
   box.setAttribute('aria-label', 'Get Shipwright')
-  box.append(el('h3', 'sub-head', 'First, get Shipwright, the bot that designs your bots'))
-  box.append(el('p', 'confirm-line', start.hasBot ? 'Paste this into any bot’s chat, then press Create bot on the card Orca shows.' : 'In Orca, make a new bot and call it Shipwright. Then paste this as its first message.'))
-  box.append(el('p', 'field-hint', 'Then say hello to Shipwright. It offers a software factory setup, or just Shipwright.'))
+  box.append(el('h3', 'sub-head', start.made ? 'Next, set up Shipwright' : 'First, get Shipwright, the bot that designs your bots'))
+  const out = start.signIn ?? []
+  box.append(el('p', out.length ? 'form-status error' : 'field-hint', out.length ? `${out.join(' and ')} ${out.length > 1 ? 'are' : 'is'} not signed in. Sign in to one in Orca first.` : 'You need an agent signed in to Orca, such as Claude Code or Codex.'))
+  const steps = start.made
+    ? ['Press Copy.', 'Open Shipwright’s chat and paste the text as a message. Its reply offers a software factory setup, or just Shipwright.']
+    : start.hasBot
+      ? ['Press Copy.', 'Paste the text into any bot’s chat, then press Create bot on the card Orca shows.', 'Shipwright offers a software factory setup, or just Shipwright, in its first reply. If you see none, send it any message.']
+      : ['Press Copy.', 'In Orca, press New bot in the left sidebar, name it Shipwright and press Create. The name is enough.', 'Paste the text as your message to Shipwright. Its reply offers a software factory setup, or just Shipwright.']
+  const list = el('ol', 'shipwright-steps')
+  for (const step of steps) list.append(el('li', '', step))
   const ta = el('textarea', 'offer-text')
   ta.readOnly = true
-  ta.rows = start.hasBot ? 7 : 3
+  ta.rows = start.hasBot && !start.made ? 7 : 5
   ta.value = start.text
   ta.setAttribute('aria-label', 'Text to get Shipwright')
   const note = status()
@@ -93,7 +100,8 @@ export function shipwrightStart(start) {
         say(note, 'Could not copy. The text is selected; copy it yourself.', true)
       })
   })
-  box.append(ta, copy, note)
+  box.append(list, ta, copy, note)
+  if (start.made) box.append(el('p', 'field-hint', 'This stays until Shipwright has saved the file’s path in its memory.'))
   return box
 }
 

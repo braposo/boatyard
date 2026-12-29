@@ -44,7 +44,7 @@ Where I want to take this is a true control center for building products in Orca
 
 ## Quick start
 
-You need Orca 1.4.291 or newer.
+You need Orca 1.4.291 or newer, and an agent signed in to Orca, such as Claude Code or Codex. Without a sign-in Orca can make a bot, but the bot cannot finish setting up or answer.
 
 1. Run this in a terminal:
 
@@ -53,8 +53,8 @@ You need Orca 1.4.291 or newer.
    ```
 
    Nothing is installed yet. Orca lists the access Boatyard asks for and prints the same command with `--approve <fingerprint>` added. [Read what each permission is for](docs/privacy.md), then run that command.
-2. Open **Boatyard** in Orca's right sidebar. Press **Full view** to see all four lanes side by side.
-3. No bots yet? Press **Get Shipwright** on the board. Shipwright is a bot that designs your other bots. If you already have bots, you can set it up from the **Bots** tab.
+2. Open **Boatyard** in Orca's right sidebar. Press **Full view** to see all four lanes side by side. The first time, this also adds **Boatyard** under Projects in Orca's left sidebar, a folder that holds the one file the wide view opens. The sailboat in the status bar opens the sidebar too, but not while a full page such as Orca's **Plugins** or **Settings** is showing: leave that page first, or press **Open panel** on Boatyard's plugin page.
+3. No bots yet? Press **Get Shipwright** on the board and follow the steps there: copy its text, press **New bot** in Orca's left sidebar, name the bot Shipwright and paste the text as your message to it. Shipwright is a bot that designs your other bots. If you already have bots, you can set it up from the **Bots** tab.
 
 ## Every bot's work on one board
 

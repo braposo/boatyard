@@ -561,6 +561,11 @@ textarea.field-input { min-height: 64px; }
 /* The parts wrap in the narrow sidebar rather than push it sideways. */
 .bots-bar .seg { display: flex; flex-wrap: wrap; }
 .bots-bar .seg-btn { flex: 1 1 auto; padding-inline: 6px; gap: 4px; }
+/* At Orca's default sidebar width the five parts fit one row without their counts. */
+@container by (max-width: 399.98px) {
+  .bots-bar .seg-btn { padding-inline: 3px; }
+  .bots-bar .seg .count { display: none; }
+}
 
 /* Bots, Defaults */
 .defaults { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -607,6 +612,9 @@ ol.model-list > .model::before { content: counter(model); flex: none; width: 14p
 .model-tools { display: flex; flex: none; gap: 4px; }
 .btn.icon { min-width: 28px; padding: 0; }
 .shipwright-start { margin-bottom: 12px; }
+.shipwright-steps { display: flex; flex-direction: column; gap: 4px; margin: 0; padding-left: 18px; font-size: 12px; }
+/* The whole text shows without a second scroll, up to a long command's first lines. */
+.shipwright-start .offer-text { field-sizing: content; max-height: 14em; }
 
 /* One bot's page: Work, Stats, Setup. */
 .bp { display: flex; flex-direction: column; gap: 14px; min-width: 0; max-width: 1120px; }

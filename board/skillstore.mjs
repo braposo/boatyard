@@ -108,6 +108,34 @@ export function createStore({ home = homedir(), examples = EXAMPLES, bundled = B
     return out.sort((a, b) => a.localeCompare(b))
   }
 
+  /** True when the bot with this id names `text` in its own SOUL.md or MEMORY.md. A card writes a
+   *  bot's duties into SOUL.md; a bot made by hand notes them in MEMORY.md. */
+  async function notes(id, text) {
+    for (const folder of await subdirs(botsRoot)) {
+      const read = async (file) => {
+        try {
+          const fh = await open(join(botsRoot, folder, file), 'r')
+          try {
+            const buf = Buffer.alloc(65536)
+            const { bytesRead } = await fh.read(buf, 0, 65536, 0)
+            return buf.toString('utf8', 0, bytesRead)
+          } finally {
+            await fh.close()
+          }
+        } catch {
+          return ''
+        }
+      }
+      let found = null
+      try {
+        found = JSON.parse(await read('bot.json')).id
+      } catch {}
+      if (found !== id) continue
+      return `${await read('SOUL.md')}\n${await read('MEMORY.md')}`.replaceAll('\\', '/').includes(text)
+    }
+    return false
+  }
+
   /** Every bot Orca lists whose home is found under <your home>/.orca/bots: the home is the folder whose
    *  bot.json carries that bot's id. No names or ids are assumed. */
   async function bots() {
@@ -493,6 +521,6 @@ export function createStore({ home = homedir(), examples = EXAMPLES, bundled = B
     return { handler: handler.name, text, files: v.files }
   }
 
-  return { bots, readAll, plan, handoff, resolveSource, measure, paths: { botsRoot, templatesRoot } }
+  return { bots, notes, readAll, plan, handoff, resolveSource, measure, paths: { botsRoot, templatesRoot } }
 }
 

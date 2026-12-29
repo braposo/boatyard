@@ -374,9 +374,25 @@ test('the plugin publishes when it starts, offers Shipwright, and makes it the h
   const built: any = await worker.request('create.build', { name: 'Fixer', purpose: 'Fixes invented bugs.', coding: true })
   assert.ok(built.command.includes(RULES_LINE) && built.command.includes(PROOF_LINE))
 
+  // A bot that only has the name still needs the text, and not a card that would make a second one.
   bots = [...bots, { id: 'id-s', name: 'Shipwright' }]
+  const botHome = join(home, '.orca', 'bots', 'shipwright')
+  mkdirSync(botHome, { recursive: true })
+  writeFileSync(join(botHome, 'bot.json'), JSON.stringify({ id: 'id-s', name: 'Shipwright' }))
+  writeFileSync(join(botHome, 'SOUL.md'), 'Describe Shipwright here.')
+  const named: any = await worker.request('skills.read')
+  assert.equal(named.handler.chosen, 'id-s')
+  assert.equal(named.shipwright.made, true)
+  assert.match(named.shipwright.text, /^Read ~\/\.orca\/boatyard\/live\/shipwright\.md/)
+  // Set up once it names the file: MEMORY.md for a bot made by hand, SOUL.md for one made from a card.
+  for (const file of ['MEMORY.md', 'SOUL.md']) {
+    writeFileSync(join(botHome, file), 'Read ~/.orca/boatyard/live/shipwright.md before every request.')
+    const done: any = await worker.request('skills.read')
+    assert.equal(done.shipwright, null, file)
+    writeFileSync(join(botHome, file), '')
+  }
+  writeFileSync(join(botHome, 'SOUL.md'), 'Reads ~/.orca/boatyard/live/shipwright.md and follows it.')
   const later: any = await worker.request('skills.read')
-  assert.equal(later.handler.chosen, 'id-s')
   assert.equal(later.shipwright, null)
   const hand: any = await worker.request('handoff.build', { form: { name: 'Fixer', purpose: 'Fixes invented bugs.' }, skillNames: [] })
   assert.equal(hand.handler, 'Shipwright')
@@ -418,3 +434,18 @@ test('every bot gets the handoff rules, and Boatyard\u2019s own handoffs go to a
   rmSync(home, { recursive: true, force: true })
 })
 
+
+test('Defaults asks you to sign in only when that is why nothing is available', async () => {
+  const home = temp()
+  const d = createDefaults({ home })
+  const at = Date.now()
+  const out = { signedOut: true, updatedAt: 0, windows: [] }
+  const none: any = await d.view({ models: {}, usage: { claude: out, codex: out }, signedOut: ['claude', 'codex'], now: at })
+  for (const r of none.routes) assert.ok(r.signIn?.length, r.type)
+  // Signed in but at the limit is not a sign-in problem.
+  const full = { signedOut: false, updatedAt: at, windows: [{ kind: 'weekly', group: null, percent: 100, resetsAt: at + 86_400_000 }] }
+  const limited: any = await d.view({ models: { claude: [{ id: 'claude-sonnet-5-6', isDefault: true, efforts: [] }] }, usage: { claude: full, codex: out }, signedOut: ['codex'], now: at })
+  for (const r of limited.routes) assert.ok(!r.signIn || !r.list.some((e: string) => e.startsWith('claude:')), r.type)
+  assert.ok(!(await d.view()).routes.some((r: any) => r.signIn))
+  rmSync(home, { recursive: true, force: true })
+})

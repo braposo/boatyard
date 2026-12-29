@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+No new permissions.
+
+### Fixed
+
+- The text to get Shipwright stays until Shipwright is set up, not only until a bot has that name. The steps are numbered, start with **Copy** and say how to make a bot in Orca.
+- The Get Shipwright card and the README say that you need a signed-in agent. **Bots** shows **not signed in** on a bot whose agent is signed out, where it showed **Idle**, and Defaults says to sign in when that is why nothing is available.
+- **Create bot** shows its form only once you have a bot.
+- The five parts of **Bots** fit one row in the sidebar, and the Shipwright text is no longer cut off.
+- The **HomeCleanup** house rule is named **Home Chat cleanup**, and Bots says **No bots yet** as the Board does.
+- The README says what **Full view** adds to Orca's sidebar and why the status bar sailboat does nothing on the Plugins page, and the guide names the **Status** tab.
+
 ## 0.27.1
 
 No new permissions.

@@ -40,6 +40,16 @@ Notes that every bot shares, one folder per project. Bots write these. Boatyard 
 const COPIED = ['defaults.json', 'pick.mjs', 'add-skills.mjs', 'shipwright.md', 'coordinator.md', 'verifier.md', 'checkup.md', 'handoffs.md']
 export const PACK_LABELS = { core: 'Core, every bot', coding: 'Coding', design: 'Design', review: 'Review', research: 'Research and writing' }
 const NAME_RE = /^[A-Za-z0-9._:/-]{1,100}$/
+const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', gemini: 'Gemini', opencode: 'OpenCode' }
+export const agentName = (id) => AGENT_NAMES[id] ?? id
+
+/** The agents that are signed out: Orca lists no models for them and says so, or its account list
+ *  does. An agent that still lists models, as with an API key, is not called signed out. */
+export function signedOutAgents(listed, models, usage) {
+  const said = (Array.isArray(listed) ? listed : []).filter((r) => typeof r?.error === 'string' && /signed out|not signed in/i.test(r.error)).map((r) => r.agent)
+  const account = Object.keys(usage ?? {}).filter((a) => usage[a].signedOut && (Array.isArray(listed) ? listed : []).some((r) => r?.agent === a))
+  return [...new Set([...said, ...account])].filter((a) => typeof a === 'string' && !models?.[a])
+}
 const refuse = (userMessage) => Object.assign(new Error('refused'), { code: 'refused', userMessage })
 const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i])
 const BROKEN = 'Your Boatyard settings.json could not be read, so the defaults are used. Fix or remove that file; Boatyard will not overwrite it.'
@@ -249,13 +259,16 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
   }
 
   /** For one order on this computer: which entries it has, and which one the picker would take now. */
-  function standingOf(type, eff, models, usage, now) {
+  function standingOf(type, eff, models, usage, now, signedOut) {
     if (!models) return { here: null, used: null }
     const found = eff.routes[type].map((e) => resolveRoute(e, models))
     const here = found.map((c) => Boolean(c) && !usage[c.agent]?.signedOut && !unbacked(c, usage, now) && !eff.avoid.some((a) => a === c.agent || a === c.model || a === `${c.agent}:${c.family}`))
     const best = pick({ type, models, usage, eff, now })
     const used = best.ok ? found.findIndex((c, i) => here[i] && c.agent === best.agent && c.model === best.model) : -1
-    return { here, used: used === -1 ? null : used }
+    // Signing in is the answer only when no agent of this order can run and at least one is signed out.
+    const agents = [...new Set(eff.routes[type].map((e) => e.split(':')[0]))]
+    const signIn = used === -1 && agents.every((a) => !models[a] || usage[a]?.signedOut) ? agents.filter((a) => signedOut.includes(a)).map(agentName) : []
+    return { here, used: used === -1 ? null : used, ...(signIn.length ? { signIn } : {}) }
   }
 
   /** What can be added to a list without typing: every shipped entry, and each model family listed here. */
@@ -271,7 +284,7 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
   }
 
   /** Everything the Defaults view shows: each default, its value now, and whether you changed it. */
-  async function view({ models = null, usage = {}, now = Date.now() } = {}) {
+  async function view({ models = null, usage = {}, signedOut = [], now = Date.now() } = {}) {
     const d = await shipped()
     const mine = settings()
     const eff = effective(d, mine.value)
@@ -282,7 +295,7 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
       setups: eff.setups.map((x) => ({ id: x.id, name: x.name, chart: x.chart, changed: x.changed })),
       rules: eff.rules.map((r) => ({ id: r.id, text: r.text, coding: r.coding === true, changed: r.changed, fallback: d.rules.find((x) => x.id === r.id).text })),
       ownRules: eff.ownRules,
-      routes: TYPES.map((t) => ({ type: t, list: eff.routes[t], changed: !sameList(eff.routes[t], d.routes[t]), ...standingOf(t, eff, models, usage, now) })),
+      routes: TYPES.map((t) => ({ type: t, list: eff.routes[t], changed: !sameList(eff.routes[t], d.routes[t]), ...standingOf(t, eff, models, usage, now, signedOut) })),
       choices: choicesOf(d, models),
       waitMinutes: { value: eff.waitMinutes, changed: eff.waitMinutes !== d.waitMinutes },
       avoid: { list: eff.avoid, changed: !sameList(eff.avoid, d.avoid) },

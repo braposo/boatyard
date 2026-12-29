@@ -4,7 +4,7 @@ Boatyard is a control center for building products in Orca. This guide covers ev
 
 To open the wide board without **Full view**, open any `*.boatyard.json` file in Orca, such as `samples/demo.boatyard.json`. To run Boatyard from a local checkout, use `orca plugin dev load .` in its folder. Orca asks for approval there too.
 
-The header switches between **Board**, **Bots**, **Workers**, and **Archive**.
+The header switches between **Board**, **Status**, **Bots**, and **Archive**.
 
 ## Board and Archive
 
@@ -18,7 +18,7 @@ The header switches between **Board**, **Bots**, **Workers**, and **Archive**.
 - **Usage** (on the Status page): one part of a strip for each provider Orca reports, showing how much of the session and week is used and how long until each resets. Hover a time for the date. A used-up limit reads 100% with a full red bar. It warns only when a limit is used up, or when your recent pace will run out before it resets (this needs at least 3 snapshots spanning 20 minutes for session or 3 hours for weekly). Click it, or Tab to it and press Enter, for its history charts and pace.
 - **Open in Orca:** an item page's **Open in Orca** button opens that item in Orca's own item view, which takes Boatyard's place in the sidebar. Make changes there. Boatyard hands Orca's `orca://bot/<bot>?botItem=<number>` link to your operating system and cannot tell whether Orca showed it. Checked against Orca 1.4.317's link handling.
 - **No direct item edits:** Boatyard itself does not comment on items, change status, or answer questions as you. On a Needs you item with a held question, **Open chat** jumps straight to the chat that asked.
-- **Full view and app rail:** pressing **Full view** writes `<home>/.orca/boatyard/Boatyard/Board.boatyard.json` once (never overwritten) and opens it in Boatyard's wide editor tab. Orca's app rail currently uses a fixed built-in list of entries, so plugins cannot add an icon there.
+- **Full view and app rail:** pressing **Full view** writes `<home>/.orca/boatyard/Boatyard/Board.boatyard.json` once (never overwritten) and opens it in Boatyard's wide editor tab. The first time, Orca adds that file's folder to its left sidebar, under Projects, as **Boatyard**. Orca's app rail currently uses a fixed built-in list of entries, so plugins cannot add an icon there.
 
 ## Bots, Shipwright, and Defaults
 

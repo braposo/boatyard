@@ -26,7 +26,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { buildOffer, buildCreate } from './board/offer.mjs'
-import { createDefaults } from './board/defaults.mjs'
+import { agentName, createDefaults, signedOutAgents } from './board/defaults.mjs'
 import { updateCheck } from './board/updatecheck.mjs'
 import { createFaces } from './board/avatar.mjs'
 import { TYPE_NAMES, pick, readModels, readUsage } from './bundled/pick.mjs'
@@ -877,7 +877,11 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
         }
       }
       // Usage is reduced to percentages, reset times and status before anything is kept.
-      const value = Promise.all([one(['agent', 'models', '--json']), one(['account', 'list', '--json'])]).then(([m, a]) => ({ models: readModels(m), usage: a ? readUsage(a) : {} }))
+      const value = Promise.all([one(['agent', 'models', '--json']), one(['account', 'list', '--json'])]).then(([m, a]) => {
+        const models = readModels(m)
+        const usage = a ? readUsage(a) : {}
+        return { models, usage, signedOut: signedOutAgents(m, models, usage) }
+      })
       listed = { at: now(), value }
       return value
     }
@@ -930,16 +934,37 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       try {
         const { bots, chosen } = await handlerState()
         const all = await store.readAll()
-        const shipwright = bots.some((b) => b.name === 'Shipwright') ? null : await shipwrightStart(bots.length > 0)
-        return { ok: true, ...all, handler: { chosen: chosen ? chosen.id : null, choices: bots.map((b) => ({ id: b.id, name: b.name })) }, shipwright }
+        const shipwright = await shipwrightStart(bots)
+        return { ok: true, ...all, handler: { chosen: chosen ? chosen.id : null, choices: bots.map((b) => ({ id: b.id, name: b.name })) }, shipwright, signedOut: await signedOutBots() }
       } catch (e) {
         return fail('skills.read', e)
       }
     })
-    // With no Shipwright yet: the one thing to paste. Orca makes a bot only when you accept its card,
-    // and the command for a card runs only in a bot's chat, so someone with no bot makes it in Orca.
-    async function shipwrightStart(hasBot) {
-      if (!hasBot) return { hasBot, text: 'Read ~/.orca/boatyard/live/shipwright.md and follow it. Read it again before every request for a bot.' }
+    // Bot name -> the agent it runs on, for bots whose agent is signed out. Orca's command line does not
+    // say that a bot failed to set up, so this is what the Bots tab can tell you instead of "Idle".
+    async function signedOutBots() {
+      try {
+        const { signedOut } = await lists()
+        if (!signedOut.length) return {}
+        const listed = JSON.parse(await run(['bot', 'list', '--json'])).result.bots
+        return Object.fromEntries(listed.filter((b) => signedOut.includes(b.agent)).map((b) => [b.name, agentName(b.agent)]))
+      } catch {
+        return {}
+      }
+    }
+    // Until Shipwright is set up: the one thing to paste. It counts as set up once a bot of that name
+    // names shipwright.md in its own SOUL.md (a card writes it) or MEMORY.md (the pasted text asks).
+    // Orca makes a bot only when you accept its card, and the command for a card runs only in a bot's
+    // chat, so someone with no bot makes it in Orca.
+    async function shipwrightStart(bots) {
+      const named = bots.filter((b) => b.name === 'Shipwright')
+      for (const b of named) if (await store.notes(b.id, 'boatyard/live/shipwright.md')) return null
+      const hasBot = bots.length > 0
+      const made = named.length > 0
+      const { models, signedOut } = await lists()
+      // Named only when no agent at all can run, so the card never blames a sign-in that is not needed.
+      const signIn = Object.keys(models).length ? [] : signedOut.map(agentName)
+      if (made || !hasBot) return { hasBot, made, signIn, text: 'Read ~/.orca/boatyard/live/shipwright.md and follow it. Read it again before every request for a bot. Save that, with the file’s path, in your MEMORY.md.' }
       const form = {
         name: 'Shipwright',
         purpose: 'Designs new bots and helps me decide whether I need one',
@@ -948,15 +973,15 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       const core = (await own.read()).packs?.core ?? []
       const r = buildCreate(form, null, { suggestion: await suggest('complex'), skills: core, packs: ['core'] })
       await own.keep(r.files)
-      return { hasBot, text: `Please propose a new bot to me. Run exactly this command in this chat, changing nothing, then tell me to press Create bot on the card Orca shows:\n\n${r.command}` }
+      return { hasBot, made, signIn, text: `Please propose a new bot to me. Run exactly this command in this chat, changing nothing, then tell me to press Create bot on the card Orca shows:\n\n${r.command}` }
     }
 
     // ---- Defaults: what Boatyard ships, and what you changed ----
     handle('defaults.read', async () => {
       try {
         await publish()
-        const { models, usage } = await lists()
-        return { ok: true, ...(await own.view({ models, usage, now: now() })), botNames: (await listBots()).map((b) => b.name) }
+        const { models, usage, signedOut } = await lists()
+        return { ok: true, ...(await own.view({ models, usage, signedOut, now: now() })), botNames: (await listBots()).map((b) => b.name) }
       } catch (e) {
         return fail('defaults.read', e)
       }

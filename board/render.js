@@ -857,6 +857,7 @@ function welcome(onStart) {
     el('p', '', 'Boatyard shows what your Orca bots are working on.'),
     el('p', '', 'Start with Shipwright, the bot that designs your other bots.'),
     go,
+    el('p', 'welcome-note', 'You need an agent signed in to Orca, such as Claude Code or Codex.'),
     el('p', 'welcome-note', 'Items appear here when a bot starts tracking work.')
   )
   return box
@@ -951,7 +952,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   if (fullView) {
     const full = el('button', 'btn full bar-icon')
     full.type = 'button'
-    full.title = 'Open Boatyard full size in the main editor'
+    full.title = 'Open Boatyard full size in the main editor. The first time, Orca adds Boatyard under Projects in your left sidebar.'
     full.append(icon('expand', 15), el('span', 'sr-only', 'Full view'))
     const say = (text) => {
       fullNote.textContent = text

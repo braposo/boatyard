@@ -11,7 +11,7 @@ const el = (tag, cls, text) => {
 }
 
 // ---- names people know ----
-const RULE_NAMES = { override: 'Rules come first', small: 'Small choices', restate: 'Restate the goal', done: 'Prove it works', unslop: 'Plain writing', ask: 'Ask first', needsYou: 'Ask in Needs you', nextStep: 'Next step before closing', pushPreview: 'Push preview and open a PR', proof: 'Prove coding work', workers: 'How many workers', review: 'Review before a release', media: 'Audio, video and PDF', chats: 'Short, quiet chats', newChat: 'New chat for a forwarded request', saySent: 'Say only sent', fiveMinutes: 'Check after 5 minutes', context: "Context isn't a task", memory: 'Memory and project notes', sync: 'Memory sync', role: 'Stick to your role', confirmedWording: 'Confirmed wording', removals: 'Report removals first' }
+const RULE_NAMES = { override: 'Rules come first', small: 'Small choices', restate: 'Restate the goal', done: 'Prove it works', unslop: 'Plain writing', ask: 'Ask first', needsYou: 'Ask in Needs you', nextStep: 'Next step before closing', pushPreview: 'Push preview and open a PR', proof: 'Prove coding work', workers: 'How many workers', review: 'Review before a release', media: 'Audio, video and PDF', chats: 'Short, quiet chats', newChat: 'New chat for a forwarded request', saySent: 'Say only sent', fiveMinutes: 'Check after 5 minutes', context: "Context isn't a task", memory: 'Memory and project notes', sync: 'Memory sync', role: 'Stick to your role', confirmedWording: 'Confirmed wording', removals: 'Report removals first', homeCleanup: 'Home Chat cleanup' }
 const TYPE_LABELS = { small: 'Small work', normal: 'Normal work', complex: 'Complex work', hard: 'Hard decisions', review: 'Review' }
 const AGENTS = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', cursor: 'Cursor', grok: 'Grok' }
 // family -> [maker's name for it, the agent that is that maker's own]
@@ -293,7 +293,7 @@ export function defaultsPanel({ request }) {
       details.addEventListener('toggle', () => (details.open ? open.add(r.type) : open.delete(r.type)))
       const summary = el('summary', 'work-summary')
       const words = el('span', 'work-words')
-      words.append(el('span', 'default-name', TYPE_LABELS[r.type] ?? r.type), el('span', 'work-now', r.used === null || r.used === undefined ? (r.here ? 'Nothing available now' : '') : modelName(r.list[r.used])))
+      words.append(el('span', 'default-name', TYPE_LABELS[r.type] ?? r.type), el('span', 'work-now', r.used === null || r.used === undefined ? (r.signIn?.length ? `Nothing available now. Sign in to ${r.signIn.join(' or ')}.` : r.here ? 'Nothing available now' : '') : modelName(r.list[r.used])))
       summary.append(words, ...tags(r.changed))
       details.append(summary, entry({
         id, label: `${TYPE_LABELS[r.type] ?? r.type} order`, changed: r.changed, key: 'route', settingId: r.type,

@@ -52,7 +52,7 @@ function statusOverview(r) {
 }
 
 /** One bot: health and five-state counts. Its name opens its page. */
-function botCard({ r, onBot, onChat, chatError }) {
+function botCard({ r, signedOut, onBot, onChat, chatError }) {
   const li = el('li', 'bot-card')
   const head = el('div', 'bot-card-head')
   const name = el('h3', 'checkup-name')
@@ -72,6 +72,7 @@ function botCard({ r, onBot, onChat, chatError }) {
   head.append(name, side)
   li.append(head, chatNote)
   const alerts = []
+  if (signedOut) alerts.push(pill(`${signedOut} not signed in`, 'warn'))
   if (r.staleCount > 0) alerts.push(pill(`${r.staleCount} Waiting >${CHECKUP_DAYS}d`, 'warn'))
   if (r.failed > 0) alerts.push(pill(`${r.failed} Failed worker (${CHECKUP_DAYS}d)`, 'danger'))
   if (!alerts.length && r.needsYou === 0) alerts.push(pill(r.open === 0 ? 'Idle' : 'Nothing overdue', 'quiet'))
@@ -207,7 +208,7 @@ export function botsView({ data, now, request, openExternal, onBot, draft = {} }
     const sec = panels.overview
     sec.replaceChildren()
     if (skills?.shipwright) sec.append(shipwrightStart(skills.shipwright))
-    if (rows.length === 0) return sec.append(el('p', 'lane-empty', 'No bots to check.'))
+    if (rows.length === 0) return sec.append(el('p', 'lane-empty', 'No bots yet.'))
     if (failure) sec.append(el('p', 'form-status error', failure))
     const cols = el('div', 'bot-cols')
     cols.setAttribute('aria-hidden', 'true')
@@ -217,7 +218,7 @@ export function botsView({ data, now, request, openExternal, onBot, draft = {} }
     sec.append(cols)
     const list = el('ul', 'bot-grid')
     for (const r of rows) {
-      list.append(botCard({ r, onBot, onChat: openChat, chatError: chatErrors.get(r.bot) ?? '' }))
+      list.append(botCard({ r, signedOut: skills?.signedOut?.[r.bot], onBot, onChat: openChat, chatError: chatErrors.get(r.bot) ?? '' }))
     }
     sec.append(list)
   }
@@ -227,6 +228,8 @@ export function botsView({ data, now, request, openExternal, onBot, draft = {} }
     sec.replaceChildren()
     if (!skills) return sec.append(el('div', 'builder-skel', 'Reading skills and templates…'))
     if (skills.shipwright) sec.append(shipwrightStart(skills.shipwright))
+    // With no bot, the form has nobody to send its request to.
+    if (!skills.handler.choices.length) return sec.append(el('p', 'lane-empty', 'The Create bot form appears once you have a bot.'))
     sec.append(createBuilder({ request, skills, draft, reload: () => reload() }))
   }
 
