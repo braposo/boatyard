@@ -19,4 +19,4 @@ The Usage strip at the top of the Board.
 
 ## Gotchas
 
-- History builds up only from board reads, so a fresh install shows no trend.
+- History builds up from full board reads, and from events at most every 5 minutes, so a fresh install shows no trend.

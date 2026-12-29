@@ -1186,6 +1186,11 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
         notice.textContent = 'Reading usage…'
         notice.hidden = false
       }
+      // The Status line is this page's own, so old usage is dated here.
+      else if (data.detailsAt && data.fetchedAt - data.detailsAt >= 60000) {
+        notice.textContent = `Usage as of ${clock(data.detailsAt)}.`
+        notice.hidden = false
+      }
       if (data.detailsFailed || (!data.usageKnown && !data.detailsPending)) {
         notice.textContent = data.detailsFailed ? 'Workers, projects, usage and Done could not be read.' : 'Usage could not be read.'
         notice.hidden = false

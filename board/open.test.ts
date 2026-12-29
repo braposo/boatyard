@@ -196,6 +196,8 @@ class Node_ {
   removeAttribute(k: string) { delete this.attrs[k] }
   addEventListener(t: string, f: Function) { (this.handlers[t] ??= []).push(f) }
   focus() {}
+  click() { for (const f of this.handlers.click ?? []) f() }
+  find(pred: (n: Node_) => boolean): Node_ | null { if (pred(this)) return this; for (const c of this.children) { const r = c.find(pred); if (r) return r } return null }
 }
 ;(globalThis as any).document = { createElement: (t: string) => new Node_(t) }
 
@@ -276,4 +278,14 @@ test('usage history is still sampled from events, one command at most every five
   assert.equal(p.calls.slice(before).filter((k) => k.startsWith('account')).length, 1)
   assert.equal(samples(), 2)
   await p.worker.deactivate()
+})
+
+test('the Status tab says how old the usage it shows is', async () => {
+  const root = new Node_('div')
+  const old = { ...partial, detailsPending: undefined, fetchedAt: 10 * 60000, detailsAt: 60000, finishedKnown: true, usageKnown: true, usage: [{ provider: 'claude', session: { usedPercent: 40, resetsAt: 9e9 }, weekly: null }] }
+  mount(root as any, async (n: string) => (n === 'board.read' ? old : { ok: false }))
+  await tick()
+  root.find((n) => n.tag === 'button' && n.textContent === 'Status')!.click()
+  await tick()
+  assert.match(root.textContent, /Usage as of /)
 })

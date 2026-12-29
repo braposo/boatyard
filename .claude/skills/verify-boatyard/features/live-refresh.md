@@ -4,7 +4,7 @@ The open board, archive and Workers list update when Orca reports an agent or wo
 
 ## Sub-features
 
-- `events` `agent.status.changed`, `workspace.created`, `workspace.removed`, at most one read every 5 seconds.
+- `events` `agent.status.changed`, `workspace.created`, `workspace.removed`, at most one read every 15 seconds. An event reads only the bot list and open items.
 - `quiet` it does not redraw over an open item or a form.
 
 ## How to get to it (user POV)
