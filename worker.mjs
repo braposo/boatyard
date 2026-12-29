@@ -13,7 +13,7 @@
 // After an update it also runs your "Boatyard update check" automation, if you made one.
 import { boardHidden, nameLookup, pathKey, readTitle } from './board/normalize.mjs'
 import { readBoard, readBotStats, readItem, readLedger, readStatus, readStatusTimes, readWorkerSessions, runCli } from './board/read.mjs'
-import { admit, buildChats, createOwnership, isBotPlace, projectNamer, quietSince } from './board/status.mjs'
+import { admit, buildChats, createOwnership, isBotPlace, linkedProjects, projectNamer, quietSince } from './board/status.mjs'
 import { MAX_FINISHED, liveWorkers, mergeFinished } from './board/ledger.mjs'
 import { closeSummary, controlsFor, keepResult, pickChat, releaseResult, stopResult, stopSummary } from './board/controls.mjs'
 import { normalizeBots } from './board/normalize.mjs'
@@ -72,7 +72,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
     const openable = new Map() // `${uid} ${ref}` -> workspace id, from the last item.read; memory only
     const askChats = new Map() // uid -> the chat a held question was asked from; memory only
     const chatProjects = new Map() // chat id -> its item's project, from the last board read; memory only
-    const workerProjects = new Map() // dispatch id -> { project, bot } of its item, likewise
+    const workerLinks = [] // { bot, tag, refs } of each tagged item and its workers, likewise
     const shownItems = new Map() // uid -> { bot, number } of an item that was opened here; memory only
     let known = new Set() // ids from the last board read, in memory only; item.read answers only for these
     const scope = { bot: 'All bots', where: 'This computer' }
@@ -136,7 +136,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
           // Private names come from this computer's settings. A list that cannot be read hides no one
           // as private: guessing could take a question off the board. Paused still comes from the bot list.
           const privateNames = await privateBots().catch(() => [])
-          const board = await read(undefined, projectNames(), privateNames, chatProjects, workerProjects)
+          const board = await read(undefined, projectNames(), privateNames, chatProjects, workerLinks)
           result = { ok: true, scope, fetchedAt: now(), ...board }
           // Only the real plugin is given `faces`, so only it reads the bots' pictures.
           if (faces) result.avatars = await faces().catch(() => ({}))
@@ -323,6 +323,7 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
       if ([...ledger.unread, ...status.unread].some((name) => hiddenBots.includes(name))) throw closed('A private or paused bot could not be checked, so this page is not shown.')
       const strict = hiddenBots.length > 0 || skipped > 0
       const names = projectNamer(projectNames(), status.projects)
+      const itemProjects = linkedProjects(workerLinks, new Set(bots.map((b) => b.name).filter((n) => !hiddenBots.includes(n))), names)
       const workOwner = new Map()
       const chatOwner = new Map()
       for (const x of ledger.records) if (x.bot && x.dispatchId) workOwner.set(x.dispatchId, x.bot)
@@ -382,11 +383,10 @@ export function createActivate({ read = readBoard, readOne = readItem, now = () 
         const { close, ...offers } = controlsFor(row, { finished })
         const session = at.sessionId ? byAgent.get(at.sessionId) : null
         const title = shown.name
-        const item = workerProjects.get(dispatchId)
         Object.assign(shown, {
           bot: at.bot,
           name: names.plainTitle(title) || title,
-          project: (item && !hiddenBots.includes(item.bot) ? item.project : null) ?? names.fromTitle(title) ?? names.fromWorktree(at.worktreeId),
+          project: itemProjects.get(dispatchId) ?? names.fromTitle(title) ?? names.fromWorktree(at.worktreeId),
           terminal: !dispatchId
         })
         if (!finished) {

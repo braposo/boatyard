@@ -278,3 +278,69 @@ test('a worker shows under the project of the item it is linked to', async () =>
     ctx_borrowed: null // a private bot's item names nothing
   })
 })
+
+// The worker on live ids, linked to made-up items. Open is public, Quill private; Harbor is an Orca
+// project. Every worker runs in a folder workspace, so only an item or its name can give a project.
+async function linkedWorkers(items: Record<string, [string, string[]][]>, titles: Record<string, string>) {
+  const listed = { bots: ['Quill', 'Open'] }
+  let clock = 1_000_000
+  const id = (name: string) => `b_${name}`
+  const run = async (args: string[]) => {
+    const k = args.join(' ')
+    if (k === 'bot list --json') return ok({ bots: listed.bots.map((name) => ({ id: id(name), name, agent: 'claude', paused: false, linked: [], chats: { count: 1, home: true } })) })
+    if (k.startsWith('bot item list --bot ')) {
+      const mine = args.includes('--status') ? [] : (items[args[4]] ?? [])
+      return ok({ botName: args[4], botId: id(args[4]), items: mine.map(([title, refs], n) => ({ uid: `${args[4]}${n}`, number: n + 1, title, status: 'in_progress', links: refs.map((ref) => ({ kind: 'dispatch', ref, state: 'working', agent: 'claude' })) })) })
+    }
+    if (k.startsWith('bot work list --bot ')) return ok({ botName: args[4], workspaces: [], items: args[4] === 'Open' ? Object.entries(titles).map(([dispatchId, title]) => ({ dispatchId, title, state: 'working', agent: 'claude' })) : [] })
+    if (k.startsWith('bot chats --bot ')) return ok({ bot: args[3], chats: [] })
+    if (k.startsWith('orchestration worker-list')) return ok({ workers: Object.keys(titles).map((dispatchId) => ({ dispatchId, taskId: `t_${dispatchId}`, workspace: 'folder:f', agent: 'claude', state: 'ready', liveness: 'live' })) })
+    if (k === 'project list --json') return ok({ projects: [{ id: 'p', displayName: 'Harbor', sourceRepoIds: ['r'] }] })
+    if (k === 'agent list --json') return ok({ agents: [] })
+    if (k.startsWith('worktree ps ')) return ok({ worktrees: [] })
+    throw Object.assign(new Error('unexpected'), { code: 'cli_failed' })
+  }
+  const host = mockHost({ results: { 'workspace.list': { workspaces: [], truncated: false }, 'agents.list': { agents: [] } } })
+  const defaults = { read: async () => ({ privateBots: ['Quill'] }), publish: async () => null, projects: () => ({}) }
+  const w = await mountWorker({ default: createActivate({ run, now: () => clock, read: ((_: unknown, ...rest: any[]) => readBoard(run, ...rest)) as any, defaults: defaults as any, agents: (h: any) => readAgents(h) }) }, { host })
+  const board: any = await w.request('board.read')
+  assert.equal(board.ok, true, board.message)
+  return {
+    async projects() {
+      clock += 60_000
+      const r: any = await w.request('workers.read')
+      assert.equal(r.ok, true, r.message)
+      return Object.fromEntries(r.running.map((x: any) => [x.name, x.project]))
+    },
+    drop: (name: string) => (listed.bots = listed.bots.filter((b) => b !== name)),
+    end: () => w.deactivate()
+  }
+}
+
+test('only an item\u2019s own [Project] tag sets a worker\u2019s project', async () => {
+  const t = await linkedWorkers({ Open: [['Harbor: tidy the quay', ['ctx_a']], ['[Orchard] Prune', ['ctx_b']]] }, { ctx_a: 'first', ctx_b: 'second' })
+  assert.deepEqual(await t.projects(), { first: null, second: 'Orchard' })
+  await t.end()
+})
+
+test('a private bot\u2019s item changes no other row, its spelling included', async () => {
+  const t = await linkedWorkers({ Quill: [['[SeCrEt] Hide', ['ctx_q']]], Open: [['secret: plan', ['ctx_a']], ['[secret] Plan', ['ctx_b']]] }, { ctx_a: 'secret: plan', ctx_b: 'other' })
+  assert.deepEqual(await t.projects(), { 'secret: plan': null, other: 'secret' })
+  await t.end()
+})
+
+test('a worker on two items takes the visible one, and a dropped private bot\u2019s name never shows', async () => {
+  const t = await linkedWorkers({ Quill: [['[Hush] Hide', ['ctx_both', 'ctx_only']]], Open: [['[Public] Show', ['ctx_both']]] }, { ctx_both: 'both', ctx_only: 'only' })
+  assert.deepEqual(await t.projects(), { both: 'Public', only: null })
+  t.drop('Quill')
+  assert.deepEqual(await t.projects(), { both: 'Public', only: null })
+  await t.end()
+})
+
+test('a private bot that leaves the bot list stays private until the next board read', async () => {
+  const t = await linkedWorkers({ Quill: [['[Hush] Hide', ['ctx_only']]] }, { ctx_only: 'only' })
+  assert.deepEqual(await t.projects(), { only: null })
+  t.drop('Quill')
+  assert.deepEqual(await t.projects(), { only: null })
+  await t.end()
+})

@@ -153,6 +153,21 @@ export function projectNamer(configured = {}, orcaProjects = null) {
   }
 }
 
+/** Dispatch id -> the project of the first item linking it whose bot is in `visible`. Items of other
+ *  bots are not looked at, so none of their names or spellings reaches a row. */
+export function linkedProjects(links, visible, names) {
+  const spelled = new Map()
+  const out = new Map()
+  for (const { bot, tag, refs } of links) {
+    if (!visible.has(bot)) continue
+    const project = names.fromTitle(`[${tag}]`)
+    const key = project.toLowerCase()
+    if (!spelled.has(key)) spelled.set(key, project)
+    for (const ref of refs) if (!out.has(ref)) out.set(ref, spelled.get(key))
+  }
+  return out
+}
+
 const personState = (s) => s === 'blocked' || s === 'waiting'
 /** Working, with no word for QUIET_MS. A main agent that is done and waits on its own background work
  *  is not quiet. */
