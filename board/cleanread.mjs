@@ -253,6 +253,23 @@ async function isBareRecord(ctx, repo, path) {
   return Boolean(dir) && (await isOnlyRecord(ctx, repo.path, dir)) && ok(ctx.exec('git', [...GIT_CONFIG, `--git-dir=${dir}`, 'diff-index', '--cached', '--quiet', 'HEAD']))
 }
 
+/** The card's cell for a workspace's uncommitted files. The attached list names every one. */
+function filesCell({ saved, name, nowhere, looksSafe }, base) {
+  if (!saved) return 'None to copy'
+  if (looksSafe) return `${saved}, all also on ${base || 'main'} or in a commit`
+  if (saved > 1) return `${saved}, such as \`${name}\``
+  return `1, \`${name}\`, ${nowhere ? 'found nowhere else' : 'not in a commit'}`
+}
+
+const shortDay = (ms) => `${new Date(ms).getDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][new Date(ms).getMonth()]}`
+
+/** The same for why a chat is listed. */
+function chatWhy(numbers, lastActivityAt) {
+  if (!numbers.length) return `Quiet since ${shortDay(lastActivityAt)}`
+  const links = numbers.slice(0, MAX_LINKS).map((n, i) => `[${i ? 'item' : 'Item'} ${n}](item:${n})`).join(', ')
+  return `${links}${numbers.length > MAX_LINKS ? ` and ${numbers.length - MAX_LINKS} more` : ''} ${numbers.length === 1 ? 'is' : 'are'} closed`
+}
+
 const MAX_LINKS = 3
 /** Why a finished chat is listed, with links to the items the owner can open to check it. */
 function itemsClosed(numbers) {
@@ -402,6 +419,7 @@ async function scanWorkspaces(ctx, row) {
       links: { what: repoLink(repo) },
       repoUrl: repo?.github && repoUrl(repo.github),
       lose: sum.lose,
+      cell: { files: filesCell(sum, repo?.base), safe: sum.looksSafe },
       safe: false,
       print: [oid, branch ?? '', w.lastActivityAt, ...finger(planned.files)],
       ...(hold ? { hold } : {}),
@@ -440,7 +458,7 @@ const finders = {
         }
         // A title that names a private bot is left off; the row stays.
         const title = typeof c.title === 'string' && c.title !== 'null' && !mentions(c.title, ctx.privateWords) ? tidy(c.title).slice(0, 60).trim() : ''
-        out.push({ kind: 'chat', key: `chat:${id}`, where: tidy(b.name), what: `Chat ${id.slice(0, 8)} of ${tidy(b.name)}${title ? ` "${title}"` : ''}`, why: closed.length ? itemsClosed(closed) : `quiet since ${day(c.lastActivityAt)}, no item`, safe: true, print: [c.lastActivityAt, ...closed], target: { id: String(c.id), bot: b.name } })
+        out.push({ kind: 'chat', key: `chat:${id}`, where: tidy(b.name), what: `Chat ${id.slice(0, 8)} of ${tidy(b.name)}${title ? ` "${title}"` : ''}`, why: closed.length ? itemsClosed(closed) : `quiet since ${day(c.lastActivityAt)}, no item`, safe: true, print: [c.lastActivityAt, ...closed], target: { id: String(c.id), bot: b.name }, cell: { name: title || `Chat ${id.slice(0, 8)}`, why: chatWhy(closed, c.lastActivityAt) } })
       }
     }
     return out
@@ -640,7 +658,7 @@ function prepare(ctx) {
 }
 
 /** Last net: a row that names a private bot anywhere is dropped. */
-const unnamed = (ctx, rows) => rows.filter((r) => !mentions(JSON.stringify([r.what, r.why, r.detail ?? '', r.lose ?? '', r.where, r.target, r.links ?? '', r.repoUrl ?? '']), ctx.privateWords))
+const unnamed = (ctx, rows) => rows.filter((r) => !mentions(JSON.stringify([r.what, r.why, r.detail ?? '', r.lose ?? '', r.cell ?? '', r.where, r.target, r.links ?? '', r.repoUrl ?? '']), ctx.privateWords))
 
 /** Every leftover now, with notes on what is left alone. A kind that cannot be read is noted, never guessed. */
 export async function findAll(ctx) {

@@ -12,6 +12,7 @@ class Node_ {
   get textContent(): string { return this._text + this.children.map((c) => c.textContent).join('') }
   append(...n: any[]) { this.children.push(...n) }
   setAttribute() {}
+  addEventListener() {}
 }
 const tags = (n: Node_): string[] => [n.tag, ...n.children.flatMap(tags)]
 const render = (source: string) => {
@@ -30,6 +31,18 @@ test('comment formatting builds only its own elements, and markup in the text st
   for (const t of ['strong', 'code', 'ul', 'li', 'pre']) assert.ok(made.includes(t), t)
   assert.ok(!made.includes('img') && !made.includes('b'))
   assert.ok(out.textContent.includes('<img src=x onerror=alert(1)>') && out.textContent.includes('<b>raw</b>'))
+})
+
+test('a comment in the short-then-details style shows tables, quotes and collapsed sections', () => {
+  const out = render('**Clean up?** Yes.\n\n> **The risk:** a detail.\n\n| # | Chat |\n| --- | --- |\n| 1 | a \\| b <img> |\n\n<details><summary>Mason (1)</summary>\n\n- `only 2`\n\n| A | B |\n| - | - |\n| c | d |\n\n</details>\nafter')
+  const made = tags(out)
+  for (const t of ['blockquote', 'table', 'th', 'td', 'details', 'summary', 'li']) assert.ok(made.includes(t), t)
+  assert.equal(made.filter((t) => t === 'table').length, 2)
+  assert.ok(!made.includes('img'))
+  assert.ok(out.textContent.includes('a | b <img>') && out.textContent.endsWith('after'))
+  assert.ok(!out.textContent.includes('details') && !out.textContent.includes('---'))
+  // Anything but the one form stays text, and so does a section that never closes.
+  for (const source of ['<details open><summary>x</summary>\ny\n</details>', '<details><summary>x</summary>\nno end']) assert.ok(!tags(render(source)).includes('details') && render(source).textContent.includes('<summary>'))
 })
 
 const chunk = (type: string, data: Buffer) => {

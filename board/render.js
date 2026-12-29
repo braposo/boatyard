@@ -494,7 +494,7 @@ function youFace(size = '') {
 }
 
 /** One comment, whole and formatted. An answer quotes its question. `body` is the text to show. */
-function commentEntry(e, ctx, bot, body = e.text) {
+function commentEntry(e, ctx, bot, body = e.text, folds) {
   const owner = e.actor === 'owner'
   const li = el('li', `event event-comment${owner ? ' event-owner' : ''}`)
   const head = el('div', 'entry-head')
@@ -507,7 +507,7 @@ function commentEntry(e, ctx, bot, body = e.text) {
     p.append(icon('reply', 13), el('span', '', q))
     li.append(p)
   }
-  li.append(markdown(body, (t) => linkify(t, ctx)))
+  li.append(markdown(body, (t) => linkify(t, ctx), folds, e.id))
   return li
 }
 
@@ -599,7 +599,7 @@ function timeline(events, ctx, bot, now, { newest, ask, open }) {
     }
     flush()
     const asking = ask && e.id === ask.eventId
-    const li = commentEntry(e, ctx, bot, e.context && (asking || answered.size) ? e.context : e.text)
+    const li = commentEntry(e, ctx, bot, e.context && (asking || answered.size) ? e.context : e.text, open)
     if (asking) li.append(ask.box(true))
     list_.append(li)
   }

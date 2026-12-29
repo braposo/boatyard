@@ -60,6 +60,8 @@ The Janitor can put leftovers on one card a day, apart from its report. Nothing 
 ELECTRON_RUN_AS_NODE=1 "<path to Orca.exe or the Orca app program>" board/cleanfind.mjs --self "<bot name>" --preview
 ```
 
+The card says what to decide first, then tables: what needs a look, what is safe (chats collapsed per bot), what each answer does, and what was left alone. The attached list has every row in full. A long card first names long groups as ranges, then drops why each chat is listed, and only then holds rows for a later card. The Janitor's other Needs you comments follow the same short-then-details shape, set out in its guide.
+
 `--preview` shows the card and saves nothing. The scripts need `git`, and `gh` for anything on GitHub.
 
 - **Proven safe:** a bot chat whose items are all closed, or a quiet one that never had an item (each with its title, and none that is working or still owed an answer by you, a bot or a worker); the record of a workspace folder that is gone; a local branch in the default branch or merged by a pull request at the same commit; a branch on GitHub merged the same way by your own pull request; the terminal of a finished worker; a quiet workspace that is clean, merged, and has no ignored files besides `node_modules` and Python caches, and no open terminal.

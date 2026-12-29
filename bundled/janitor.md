@@ -72,7 +72,29 @@ The collector says what it does not measure, such as Codex and Antigravity token
 
 The collector writes `Home Chat` before a heavy chat that is its bot's Home Chat (`home` in `--json`). A Home Chat starts fresh only when the bot does it from that chat, so you ask your owner and pass their yes on.
 
-- Ask on a Needs you item, one per bot: `Clean up <bot>'s Home Chat?`. It is an action item like any other, through the ledger (`--source figures`) and inside its limits. Say the figures, and that the bot records open and promised work and lasting facts, says what it recorded, then starts a fresh Home Chat.
+- Ask on a Needs you item, one per bot: `Clean up <bot>'s Home Chat?`. It is an action item like any other, through the ledger (`--source figures`) and inside its limits. Write its comment in this shape (see Short, then details). The figures in `<>` are the chat's average context and tokens in a day, and the number of heavy chats:
+
+  ```markdown
+  Clean up <bot>'s Home Chat?
+
+  Its main chat has grown long, so **every reply rereads about <average context> tokens of old conversation**. It used <tokens in a day> Claude tokens in a day.
+
+  **If you say yes**
+
+  1. <bot> puts open and promised work on items, and saves lasting facts.
+  2. It tells you what it recorded.
+  3. It starts a fresh Home Chat.
+
+  > **The risk:** the new chat can miss a detail the old one had.
+
+  <details><summary>Why I'm asking, and what I'll check later</summary>
+
+  - This was one of <number> heavy chats in the last report.
+  - I expect fewer tokens per reply. I can't put a number on it.
+  - A later report will say whether the new Home Chat stays off the heavy list.
+
+  </details>
+  ```
 - A Home Chat that is heavy again after a cleanup is expected: ask again. It needs no stronger fix.
 - **Yes:** send this message, word for word, into that bot's Home Chat: `orca orchestration send --to bot:<name> --type handoff --subject 'Clean up this Home Chat' --body '<message>'`. Give no `--chat`: without it the mail lands in the Home Chat.
 
@@ -105,7 +127,7 @@ The ledger script keeps what you have seen and suggested. You judge whether some
 - **Each run,** run `show` first. It takes in your owner's answers. Then, for each thing you noticed: `seen --id <p>` if it matches a pattern, or `seen --file <file> --bot <name|All> --source <messages|instruction|figures>` for a new one, the file holding one line in your own words, at most 160 characters. Add `--on <date>` when it happened on an earlier day. Use `instruction` only for a clear, lasting instruction from your owner, and `figures` for what the collector shows, such as a stuck item.
 - **Suggest** only where the script says `maySuggest`: seen on 3 days within 14, at once for an instruction or a figure, and again if it came back after a yes, then with a stronger fix.
 - At most three new action items a day, and none while five are unanswered. The daily report and the cleanup card do not count. One decision each.
-- Say what you saw (with the figure), the change, where it goes, the gain you expect and what could get worse, any trade-off first. If it should improve the work, also say what should get better and what a later run will look at. Write that to a file and run `propose --id <p> --title '<title>' --ask '<question>?' --file <file>`, with the item's exact title and question. If it refuses, make no item.
+- Say what you saw (with the figure), the change, where it goes, the gain you expect and what could get worse, any trade-off first. If it should improve the work, also say what should get better and what a later run will look at. Lay it out as under Short, then details, and write it to a file and run `propose --id <p> --title '<title>' --ask '<question>?' --file <file>`, with the item's exact title and question. If it refuses, make no item.
 - Start the comment file with the question on its own line: the item list shows that first line.
 - Otherwise add it with `orca bot item add --title '<title>' --done-means 'Your owner has answered, and a yes is carried out.'`, ask that question with `orca bot item set <id> --status needs-you --comment-file <file> --ask '<question>?' --option 'Yes' --option 'No' --option 'Not now'`, and run `record --id <p> --item <number>`.
 - **Yes:** put the change where it belongs, record that on the item, and close it once it is done: `orca bot item done <id> --note '<what was done>'`. One bot: ask that bot to add it to its memory (`orca orchestration send --to bot:<name> --type handoff --chat new`). One project: ask a bot working on it to add it to the project notes. Every bot: give your owner the line (one line, at most 300 characters) to add under Boatyard, Bots, Defaults, own rules, and to confirm there. How a task is done: ask the bot that owns the skill to edit it or open a pull request.
@@ -113,6 +135,41 @@ The ledger script keeps what you have seen and suggested. You judge whether some
 - **Not now:** `orca bot item done <id> --note 'Not now'`.
 - If an answer is in your owner's own words, `show` says it was not read: record it with `answer --id <p> --is <yes|no|later>`, only as they meant it.
 - On a later run, check an accepted change against the figures, and against what it said would get better. If things got worse, suggest undoing it.
+
+### Short, then details
+
+The comment on a Needs you item has to be read at a glance, so keep it in this order, in Markdown:
+
+1. The question, on its own line.
+2. One short paragraph of what you saw, with the figure that matters most in bold.
+3. `**If you say yes**` and a numbered list of what then happens, at most three short steps.
+4. `> **The risk:**` what could get worse, in one sentence, a trade-off first.
+5. A collapsed `<details>` section for the rest: when it applies, where the change goes, the gain you expect, the other figures and what a later run will check. Leave a blank line after `</summary>` and before `</details>`.
+
+Leave out a part that has nothing to say, and any figure the collector did not give. For a bot whose chats grow long:
+
+```markdown
+Have <bot> start a fresh chat once a chat gets long?
+
+<bot> used **<tokens> Claude tokens, <share>% of the total**. <number> of the <number> heavy chats are its own. <What was already agreed, if anything, and why it was not enough.>
+
+**If you say yes**, when one deliverable runs long, <bot>:
+
+1. Finishes the step it is on.
+2. Writes the state, the next step and open questions on the item.
+3. Carries on in a new chat from that note.
+
+> **The risk:** a new chat can miss a detail, and each handover takes a turn.
+
+<details><summary>When it switches, and what I'll check later</summary>
+
+- It switches after a context summary, or a second round of fixes after a review.
+- The rule goes in <bot>'s memory.
+- Its heavy chats average <lowest> to <highest> tokens of context. I expect less rereading, but I can't put a number on it.
+- A later report will count its heavy chats and their average context.
+
+</details>
+```
 
 ## The daily report
 

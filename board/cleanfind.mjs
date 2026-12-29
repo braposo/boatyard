@@ -41,7 +41,7 @@ export async function cleanFind(argv, { now = Date.now(), home = homedir(), data
     for (let max = MAX_ROWS; ; max = Math.floor(max * 0.7)) {
       picked = pickRows(found, s, now, max)
       const card = { code, date: day(now), notes, replaces: item?.closed === false ? item.number : null, ...picked }
-      for (const long of FOLDS) if ((text = cardText(card, false, long)).length <= MAX_CARD) break
+      for (const fold of FOLDS) if ((text = cardText(card, false, fold)).length <= MAX_CARD) break
       if (text.length <= MAX_CARD || max < 5) break
     }
     return { s, old, item, found, notes, leftOpen, code, text, ...picked }

@@ -9,7 +9,7 @@ import { cleanApply } from './cleanapply.mjs'
 import { cleanFind } from './cleanfind.mjs'
 import { exec as realExec, githubRepo, isSelfContained } from './cleanread.mjs'
 import { MAX_FILES, parseStatus, removeTree } from './cleansave.mjs'
-import { MAX_CARD, OPTIONS, QUESTION, branchUrl, cardText, linked, parseReply, pickRows, readReplies, tidy } from './cleanup.mjs'
+import { FOLDS, MAX_CARD, OPTIONS, QUESTION, branchUrl, cardText, linked, parseReply, pickRows, readReplies, tidy } from './cleanup.mjs'
 
 // Made-up bots, items and throwaway repositories. "Quill" is the made-up private bot. SECRET marks what
 // must never be shown. `orca` and `gh` are stand-ins; `git` is the real one.
@@ -57,7 +57,7 @@ test('a long card names ranges, stays short, waits with the rest, and leaves out
   const { rows, later } = pickRows([...found, { kind: 'item', key: 'i', where: 'Mason', what: 'Item 4', why: 'old', safe: false }], s, NOW) as any
   assert.deepEqual([rows.length, later, rows[0].key, rows[0].days, rows.at(-1).kind], [100, 49, 'b002', 3, 'item'])
   const card = { code: 'x', date: 'd', rows, later }
-  assert.ok(cardText(card).length < MAX_CARD && cardText(card).includes('- 1 to 99: 99 in demo'))
+  assert.ok(cardText(card).length < MAX_CARD && cardText(card).includes('| 1 to 99 | 99 in demo |'))
   assert.ok(cardText(card, true).includes('57. `b'))
   assert.equal(tidy('a`b\n# <x> |c'), 'a b # x c')
   assert.deepEqual(['https://github.com/o/r.git', 'git@github.com:o/r.git', 'https://example.com/o/r', 'https://github.com.evil.io/o/r'].map(githubRepo), ['o/r', 'o/r', null, null])
@@ -868,7 +868,12 @@ test('the card links what is on GitHub and nothing else, and the result drops li
 
     const card = await c.find()
     const url = 'https://github.com/o/demo'
-    for (const text of [c.list(card), readFileSync(card.text, 'utf8')]) {
+    const shown = readFileSync(card.text, 'utf8')
+    assert.ok(shown.includes(`| [\`team/pushed\`](${url}/tree/team/pushed) ([demo](${url})) | Merged in [pull request 5](${url}/pull/5) |`), shown)
+    assert.ok(shown.includes(`| \`local-only\` ([demo](${url})) | In [main](${url}/tree/main) |`), shown)
+    assert.ok(shown.includes(`[Pull request 7](${url}/pull/7) ([demo](${url}))`), shown)
+    assert.ok(shown.includes('| [Item 12](item:12) of Mason |'), shown)
+    for (const text of [c.list(card)]) {
       assert.ok(text.includes(`[\`team/pushed\`](${url}/tree/team/pushed) in [demo](${url}): merged in [pull request 5](${url}/pull/5).`), text)
       assert.ok(text.includes(`[\`team/pushed\`](${url}/tree/team/pushed) on GitHub in [demo](${url})`))
       assert.ok(text.includes(`\`local-only\` in [demo](${url}): in [main](${url}/tree/main).`))
@@ -902,7 +907,7 @@ test('a card made long by its links folds more groups before it leaves rows for 
     const text = readFileSync(card.text, 'utf8')
     assert.deepEqual([card.rows, card.later], [67, 0])
     assert.ok(text.length <= MAX_CARD)
-    assert.match(text, /- 1 to 60: 60 in \[demo\]\(https:\/\/github\.com\/o\/demo\)\./)
+    assert.match(text, /\| 1 to 60 \| 60 in \[demo\]\(https:\/\/github\.com\/o\/demo\) \|/)
   } finally {
     c.clean()
   }
@@ -1228,6 +1233,120 @@ test('files on a path too long for Git alone are named and copied, new or ignore
     assert.deepEqual([out.done, out.skipped, out.failed], [1, 0, 0])
     assert.ok(!existsSync(dir))
     for (const f of files) assert.equal(readFileSync(join(savedAt(c, 'long'), f), 'utf8'), f)
+  } finally {
+    c.clean()
+  }
+})
+
+// ---- the card as the owner reads it ----
+/** The row numbers the card's tables name, ranges spelt out. */
+const accounted = (text: string) => [...text.matchAll(/^\| (\d+)(?: to (\d+))? \|/gm)].flatMap(([, a, b]) => Array.from({ length: Number(b ?? a) - Number(a) + 1 }, (_, i) => Number(a) + i)).sort((x, y) => x - y)
+const upTo = (n: number) => Array.from({ length: n }, (_, i) => i + 1)
+const chatRow = (n: number, title = `Chat number ${n}`) => ({ n, kind: 'chat', safe: true, where: 'Mason', what: `Chat ${n} of Mason "${title}"`, why: 'quiet since 2027-01-18, no item', cell: { name: title, why: 'Quiet since 18 Jan' } })
+const unsavedRow = (n: number) => ({ n, kind: 'unsaved', safe: false, where: 'demo', what: `Workspace w${n} in demo`, why: 'quiet', lose: 'node_modules/ (rebuilt by the project)', cell: { files: '1, `a.txt`, found nowhere else', safe: false } })
+
+/** A card with `chats` finished chats, each with a long title, and as many workspaces with a new file. */
+function chatsAndTrees(chats: number, trees: number) {
+  const c = computer()
+  const demo = c.repo('demo')
+  for (let i = 1; i <= chats; i += 1) {
+    c.chat(`c${i}`, 'mason')
+    c.world.chats.Mason.push({ id: `c${i}`, title: `Chat number ${i} with a title long enough to fill its row`.padEnd(60, '.'), lastActivityAt: ago(3), home: false, self: false, closed: false })
+  }
+  for (let i = 1; i <= trees; i += 1) writeFileSync(join(c.tree(demo, `dirty${i}`), 'new.txt'), 'x')
+  return { ...c, demo }
+}
+
+test('a card says what to decide first, names each row in a table and is accepted as posted', async () => {
+  const c = chatsAndTrees(2, 1)
+  try {
+    const card = await c.find()
+    const text = readFileSync(card.text, 'utf8')
+    assert.ok(text.startsWith('**Clean up 3 leftovers?** 2 finished chats are safe to close. 1 workspace holds uncommitted files and needs a look.\n'), text)
+    assert.match(text, /## Needs a look: 1 workspace\n[\s\S]*\| 3 \| dirty1 \(\[demo\]\([^)]*\)\) \| 1, `new\.txt`, found nowhere else \| \*\*Save first\*\* \|[\s\S]*## Safe to close: 2 chats\n[\s\S]*<details><summary>Mason \(2\)<\/summary>\n\n\| # \| Chat \| Why \|/)
+    assert.match(text, /\| 1 \| Chat number 1 with a title long enough to fill its row\.* \| Quiet since 17 Jan \|/)
+    assert.match(text, /\| \*\*Yes, the proven safe ones\*\* \| Closed \| Left alone \|\n\| \*\*Yes, everything listed\*\* \| Closed \| Files copied, folder removed \|\n\| \*\*Save uncommitted work, then remove those workspaces\*\* \| Left alone \| Files copied, folder removed \|/)
+    assert.match(text, /Card [0-9a-f]{8}\.\n\n<\/details>$/)
+    assert.deepEqual(accounted(text), upTo(3))
+    c.post(50, card)
+    c.answer(50, 'Yes, everything listed')
+    const out = await c.apply(50)
+    assert.deepEqual([out.done, out.skipped, out.failed], [3, 0, 0])
+  } finally {
+    c.clean()
+  }
+})
+
+test('a card with no workspaces, or with no chats, leaves those parts out and is accepted', async () => {
+  for (const [chats, trees, answer] of [[2, 0, 'yes'], [0, 2, 'Save uncommitted work, then remove those workspaces']] as const) {
+    const c = chatsAndTrees(chats, trees)
+    try {
+      const card = await c.find()
+      const text = readFileSync(card.text, 'utf8')
+      assert.equal(/## Needs a look|uncommitted|workspaces?\b/i.test(text.split('<summary>What I left alone')[0]), trees > 0, text)
+      assert.equal(/## Safe to|\bchats?\b/i.test(text.split('<summary>What I left alone')[0]), chats > 0, text)
+      assert.deepEqual(accounted(text), upTo(2))
+      c.post(50, card)
+      c.answer(50, answer)
+      assert.equal((await c.apply(50)).done, 2)
+    } finally {
+      c.clean()
+    }
+  }
+})
+
+test('a large card folds further, still accounts for every row a yes acts on, and is accepted', async () => {
+  // Branches go into ranges first; a card of chats then drops why each is listed, and keeps every name.
+  const rows = [...upTo(75).map((n) => chatRow(n, `Chat number ${n} with a title long enough to fill its row`)), unsavedRow(76)]
+  const card = { code: 'abcd1234', rows, later: 3, notes: ['Not looked at: ports.'] }
+  const sizes = FOLDS.map((f) => cardText(card, false, f).length)
+  assert.ok(sizes.slice(0, -1).every((s) => s > MAX_CARD) && sizes.at(-1)! <= MAX_CARD, String(sizes))
+  const short = cardText(card, false, FOLDS.at(-1))
+  assert.deepEqual(accounted(short), upTo(76))
+  assert.ok(rows.slice(0, 75).every((r) => short.includes(`| ${r.n} | ${r.cell!.name} |\n`)))
+  assert.ok(short.includes('- 3 more leftovers, held for a later card'))
+
+  const c = chatsAndTrees(80, 0)
+  try {
+    const made = await c.find()
+    const text = readFileSync(made.text, 'utf8')
+    assert.ok(text.length <= MAX_CARD && !text.includes('| Why |'), String(text.length))
+    assert.deepEqual([made.rows, made.later, accounted(text).length], [80, 0, 80])
+    c.post(50, made)
+    c.answer(50, 'yes')
+    assert.equal((await c.apply(50)).done, 80)
+  } finally {
+    c.clean()
+  }
+})
+
+test('a card too long even folded leaves rows for a later card, and says how many', async () => {
+  const c = chatsAndTrees(120, 0)
+  try {
+    const made = await c.find()
+    const text = readFileSync(made.text, 'utf8')
+    assert.ok(text.length <= MAX_CARD && made.later > 0)
+    assert.equal(made.rows + made.later, 120)
+    assert.deepEqual(accounted(text), upTo(made.rows))
+    assert.ok(text.includes(`- ${made.later} more leftovers, held for a later card`))
+  } finally {
+    c.clean()
+  }
+})
+
+test('a card that was open in the old format is still answered', async () => {
+  const c = small()
+  try {
+    const card = await c.find()
+    const file = card.text.replace(/\.md$/, '.json')
+    const stored = JSON.parse(readFileSync(file, 'utf8'))
+    const old = cardText({ code: stored.code, date: '2027-01-20', rows: stored.rows }, true)
+    writeFileSync(file, JSON.stringify({ ...stored, text: old }))
+    writeFileSync(card.text, old)
+    assert.ok(old.startsWith(`Cleanup card ${stored.code},`) && !old.includes(`Card ${stored.code}.`))
+    c.post(50, card)
+    c.answer(50, 'yes')
+    assert.equal((await c.apply(50)).done, 4)
   } finally {
     c.clean()
   }

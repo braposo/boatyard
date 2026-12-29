@@ -4,7 +4,7 @@
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DAY_MS, stop } from './collect.mjs'
-import { DONE_MEANS, isCardPost } from './cleanup.mjs'
+import { DONE_MEANS, cardMark, isCardPost, oldCardMark } from './cleanup.mjs'
 import { withDbs } from './collectread.mjs'
 import { writeWhole } from './write.mjs'
 
@@ -85,9 +85,10 @@ export function readCardItem(dataDir, selfId, card) {
   return withDbs(dataDir, ['bot-items.sqlite'], (db) => {
     const items = db.all(
       `select distinct i.uid, i.number, i.status, i.title, i.description, i.done_means done from items i join item_events e on e.item_uid = i.uid
-       where i.owner_bot_id = ? and e.kind = 'commented' and json_type(e.data,'$.ask') is not null and instr(json_extract(e.data,'$.text'), ?) > 0 order by i.number`,
+       where i.owner_bot_id = ? and e.kind = 'commented' and json_type(e.data,'$.ask') is not null and (instr(json_extract(e.data,'$.text'), ?) > 0 or instr(json_extract(e.data,'$.text'), ?) > 0) order by i.number`,
       selfId,
-      `Cleanup card ${card.code},`
+      cardMark(card.code),
+      oldCardMark(card.code)
     )
     const item = items.at(-1)
     if (!item) return null

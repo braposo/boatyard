@@ -231,7 +231,10 @@ export function summary(files, { all = false } = {}) {
   const committed = (f) => f.known && !f.nowhere && !f.places[0]?.startsWith('workspace ') && !f.indexOnly
   const looksSafe = saved.every(committed)
   parts.push(looksSafe ? 'Looks safe to remove.' : 'Does not look safe to remove without saving.')
-  return { text: parts.join('. '), lose: lost.length ? joinSome(lost, (f) => `${shown(f.path)} (rebuilt by the project)`, 4, all) : '', looksSafe }
+  // For the card's table: how many are saved, and one that is worth naming.
+  const example = saved.find((f) => f.nowhere) ?? saved.find((f) => !committed(f)) ?? saved[0]
+  const name = example ? shown(example.path).split('/').filter(Boolean).at(-1) : ''
+  return { text: parts.join('. '), lose: lost.length ? joinSome(lost, (f) => `${shown(f.path)} (rebuilt by the project)`, 4, all) : '', looksSafe, saved: saved.length, name, nowhere: Boolean(example?.nowhere) }
 }
 
 /** The lines a later check compares. The first three fields of a row's print are the commit, the branch and the time. */

@@ -292,6 +292,15 @@ body {
 .event-owner .md code { background: var(--orca-background, #fff); }
 .md pre { overflow: auto; padding: 8px 10px; border-radius: 7px; background: var(--orca-muted, #f4f4f4); }
 .md pre code { padding: 0; background: none; }
+.md blockquote { margin: 0 0 9px; padding: 1px 0 1px 10px; border-left: 2px solid var(--by-line2); color: var(--by-dim); }
+.md details { margin: 0 0 9px; }
+.md summary { cursor: pointer; font-weight: 500; }
+.md summary + .md { margin-top: 7px; }
+.md .md-table { max-width: 100%; overflow-x: auto; margin: 0 0 9px; }
+.md table { border-collapse: collapse; font-size: 12px; }
+.md th, .md td { border: 1px solid var(--by-line); padding: 4px 8px; text-align: left; vertical-align: top; min-width: 3ch; }
+.md th { font-weight: 600; }
+.md td { overflow-wrap: break-word; }
 .event-line, .fold { padding: 1px 16px; color: var(--by-dim); }
 .line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; font-size: 12px; }
 .line-label { font-weight: 500; color: var(--orca-foreground, #1a1a1a); }
