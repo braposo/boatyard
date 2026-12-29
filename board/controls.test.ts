@@ -330,11 +330,9 @@ test('UI: Stop and Close confirm inside their row; Cancel runs nothing; Confirm 
   await v.load()
   const root = v.node as any as N
   assert.ok(!root.textContent.includes('no terminal'))
-  buttons(root, 'More')[0].click()
-  buttons(root, 'Workspace')[0].click()
+  root.find((n) => n.className.includes('st-go'))!.click()
   await settle()
   assert.deepEqual(calls.at(-1), ['workers.openWorkspace', { key: 'a' }])
-  buttons(root, 'Less')[0].click()
   root.find((n) => n.className === 'st-toggle')!.click()
   buttons(root, 'Close')[0].click()
   await settle()
@@ -381,7 +379,6 @@ test('UI: Keep open calls once and then shows the quiet Kept open pill', async (
   const v = createStatusView({ request: async (name: string) => (calls.push(name), name === 'workers.keepOpen' ? ((row = uiRow({ keptOpen: true })), { ok: true, message: 'Kept open.' }) : listing([row])) })
   await v.load()
   const root = v.node as any as N
-  buttons(root, 'More')[0].click()
   buttons(root, 'Keep open')[0].click()
   await settle()
   assert.deepEqual(calls, ['workers.read', 'workers.keepOpen', 'workers.read'])

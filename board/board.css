@@ -713,16 +713,29 @@ ol.model-list > .model::before { content: counter(model); flex: none; width: 14p
 .st-group-label { display: none; font-size: 12px; color: var(--by-dim); }
 .st-columns { display: flex; flex-direction: column; gap: 10px; }
 .st-column-name { min-width: 0; overflow-wrap: anywhere; }
-.st-column > .lane-empty, .st-idle { margin: 0; padding: 6px 12px; border-top: 1px solid var(--by-line); font-size: 12px; color: var(--by-dim); }
+.st-idle { margin: 0; padding: 6px 12px; border-top: 1px solid var(--by-line); font-size: 12px; color: var(--by-dim); }
 .st-quiet, .st-note { margin: 0; font-size: 12px; color: var(--by-dim); overflow-wrap: anywhere; }
 .st-note.st-error { color: var(--by-danger); font-weight: 500; }
-.st-card, .st-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; min-width: 0; padding: 8px 12px; border-top: 1px solid var(--by-line); }
-.st-card > :not(.st-text, .st-side), .st-row > :not(.st-text, .st-side) { grid-column: 1 / -1; min-width: 0; }
-.st-side { display: flex; flex-direction: column; gap: 6px; }
-.st-side-row { flex-direction: row; }
+.st-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; min-width: 0; padding: 8px 12px; border-top: 1px solid var(--by-line); }
+.st-row > :not(.st-text, .st-side) { grid-column: 1 / -1; min-width: 0; }
+/* A running row: its title's hit area covers .st-main, with the buttons above it. */
+.st-card { display: flex; flex-direction: column; min-width: 0; border-top: 1px solid var(--by-line); }
+.st-main { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 8px 12px; }
+.st-main:has(.st-go:hover) { background: var(--by-hover); }
+.st-card > :not(.st-main) { min-width: 0; margin: 0 12px 8px; }
+.st-go { all: unset; box-sizing: border-box; min-width: 0; overflow-wrap: anywhere; cursor: pointer; }
+.st-go::after { content: ''; position: absolute; inset: 0; }
+.by .st-go:focus-visible { outline: 0; }
+.by .st-go:focus-visible::after { outline: 2px solid var(--by-focus); outline-offset: -2px; }
+.st-pills { display: flex; flex-wrap: wrap; gap: 4px; }
+.st-pill { max-width: 100%; padding: 0 8px; border-radius: 7px; background: var(--orca-muted, #eee); color: var(--orca-foreground, #1a1a1a); line-height: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-side { display: flex; align-items: center; gap: 6px; }
+.st-side:empty { display: none; }
+.st-card > .st-more { padding-left: 22px; }
+.st-card .st-side { flex-wrap: wrap; padding-left: 22px; }
+.st-card .st-side .btn { position: relative; z-index: 1; }
 .by .st-card:focus, .by .st-row:focus { outline: 2px solid var(--by-focus); outline-offset: -2px; }
 .st-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.st-wide { display: none; }
 .st-confirm { gap: 10px; background: var(--orca-background, #fff); }
 .st-confirm .st-buttons { gap: 8px; }
 .st-out { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--by-line); border-radius: var(--by-radius); background: var(--orca-muted, #f4f4f4); overflow: hidden; }
@@ -740,11 +753,16 @@ ol.model-list > .model::before { content: counter(model); flex: none; width: 14p
   .st-finished { order: 0; }
   .st-group { flex-basis: auto; margin-left: auto; }
   .st-group-label { display: inline; }
-  .st-card .st-text { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 260px) 170px; align-items: center; gap: 12px; }
+  /* Title over its pills and state, with the buttons beside them. */
+  .st-main { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
+  .st-card .st-text { flex: 1; }
+  .st-card .st-side { flex: none; justify-content: flex-end; padding-left: 0; }
+}
+/* Room for one line: title, pills, state, buttons. */
+@container by (min-width: 1100px) {
+  .st-card .st-text { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 340px) 130px; align-items: center; gap: 12px; }
   .st-card .st-facts, .st-card .st-state { padding: 0; }
-  .st-side { flex-direction: row; justify-content: flex-end; }
-  /* One width for the buttons, so a chat's columns line up with a worker's. */
-  .st-card > .st-side { width: 128px; }
-  .st-wide { display: inline-flex; }
-  .st-narrow { display: none; }
+  /* One width for the buttons, so the columns line up from row to row. */
+  .st-card .st-side { width: 280px; }
+  .st-card .st-side:empty { display: flex; }
 }

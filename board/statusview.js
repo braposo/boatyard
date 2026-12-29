@@ -1,7 +1,7 @@
 // The Status page: what needs you, provider usage, the chats and workers running now (grouped by bot,
 // project or provider), and the finished workers. A terminal's output is read only when you press
-// Output. Open chat, Go to terminal, Workspace and Keep open act on a click; Stop and Close ask you
-// to confirm inside the row first. Nothing is sent to a terminal, and nothing is kept: the output
+// Output. A running row, Open chat, Go to terminal, Workspace and Keep open act on a click; Stop and
+// Close ask you to confirm inside the row first. Nothing is sent to a terminal, and nothing is kept: the output
 // lives in this view's memory.
 import { isGithubPrUrl } from './normalize.mjs'
 import { friendlyModel, providerName } from './names.js'
@@ -53,27 +53,20 @@ export function usageProblems(usage, trend, now, until) {
 
 const keyOfRow = (row, mode) => (mode === 'bot' ? row.bot ?? NO_BOT : mode === 'project' ? row.project ?? NO_PROJECT : providerName(row.agent ?? row.provider) || NO_PROVIDER)
 
-/**
- * The columns for one grouping: each running chat and worker once. A group with nothing running is
- * listed on one line below, except by provider, where each provider keeps its column.
- */
-export function groupRows({ chats, running, idle, bots, mode, providers = [] }) {
+/** The columns for one grouping: each running chat and worker once. Only a group with something
+ *  running gets a column; its idle chats are counted under it. */
+export function groupRows({ chats, running, idle, mode }) {
   const groups = new Map()
   const at = (label) => {
     let g = groups.get(label)
     if (!g) groups.set(label, (g = { label, rows: [], idle: 0 }))
     return g
   }
-  if (mode === 'provider') for (const p of providers) at(providerName(p))
-  if (mode === 'bot') for (const b of bots ?? []) at(b)
   for (const c of chats) at(keyOfRow(c, mode)).rows.push({ ...c, kind: 'chat' })
   for (const w of running) at(keyOfRow(w, mode)).rows.push({ ...w, kind: 'worker' })
   for (const t of idle ?? []) at(keyOfRow({ bot: t.bot, project: t.project, agent: t.provider }, mode)).idle += t.count
-  const all = [...groups.values()]
   const last = (g) => (g.label === NO_BOT || g.label === NO_PROJECT || g.label === NO_PROVIDER ? 1 : 0)
-  all.sort((a, b) => last(a) - last(b) || b.rows.length - a.rows.length || a.label.localeCompare(b.label))
-  if (mode === 'provider') return { columns: all.filter((g) => g.label !== NO_PROVIDER || g.rows.length || g.idle), quiet: [] }
-  return { columns: all.filter((g) => g.rows.length), quiet: all.filter((g) => !g.rows.length) }
+  return [...groups.values()].filter((g) => g.rows.length).sort((a, b) => last(a) - last(b) || b.rows.length - a.rows.length || a.label.localeCompare(b.label))
 }
 
 /**
@@ -84,7 +77,7 @@ export function groupRows({ chats, running, idle, bots, mode, providers = [] }) 
 export function createStatusView({ request, openExternal, onChange, timeoutMs = 30000, now = Date.now }) {
   const root = el('div', 'status')
   let state = { phase: 'idle' } // idle | loading | ok | error
-  let extras = { node: null, providers: [], problems: [] } // the usage panel node and the providers' problems
+  let extras = { node: null, problems: [] } // the usage panel node and the providers' problems
   let group = 'bot'
   let finishedOpen = false
   const more = new Set() // row keys whose More panel is open
@@ -285,9 +278,9 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     return wrap
   }
 
-  function prChip(w) {
+  function prChip(w, cls = 'chip') {
     const key = w.key || `pr:${w.pr.url}`
-    return button(`PR #${w.pr.number} ↗`, 'chip', `pr:${key}`, () => {
+    return button(`PR #${w.pr.number} ↗`, cls, `pr:${key}`, () => {
       if (!isGithubPrUrl(w.pr.url)) return
       Promise.resolve()
         .then(() => (openExternal ? openExternal(w.pr.url) : Promise.reject(new Error('unavailable'))))
@@ -296,29 +289,37 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
   }
 
   /** Stop or Close, held while its confirm box is up. */
-  function danger(w, action, cls, act) {
+  function danger(w, action) {
     const label = action === 'stop' ? 'Stop' : 'Close'
-    const b = button(label, cls, act ?? `${action}:${w.key}`, () => plan(w, action), `${label} ${action === 'close' ? 'the terminal of ' : ''}${w.name}`)
+    const b = button(label, 'btn', `${action}:${w.key}`, () => plan(w, action), `${label} ${action === 'close' ? 'the terminal of ' : ''}${w.name}`)
     b.disabled = Boolean(confirms.get(w.key))
     return b
   }
 
-  /** Everything a row can do besides its own button. */
-  function extraButtons(w) {
+  const keepButton = (w) => {
+    const b = button('Keep open', 'btn', `keep:${w.key}`, () => keepOpen(w), `Keep ${w.name} open`)
+    b.disabled = busy.has(w.key)
+    return b
+  }
+
+  /** Output and Go to terminal, which every row keeps under More. */
+  function paneButtons(w) {
     const out = []
-    if (!w.key) return out
-    const o = open.get(w.key)
     if (w.canRead) {
-      if (o) out.push(button('Hide output', 'btn', `hide:${w.key}`, () => (open.delete(w.key), draw(`out:${w.key}`)), `Hide output of ${w.name}`))
+      if (open.has(w.key)) out.push(button('Hide output', 'btn', `hide:${w.key}`, () => (open.delete(w.key), draw(`out:${w.key}`)), `Hide output of ${w.name}`))
       else out.push(button('Output', 'btn', `out:${w.key}`, () => showOutput(w), `Show output of ${w.name}`))
     }
-    if (w.canOpenWorkspace) out.push(button('Workspace', 'btn', `ws:${w.key}`, () => openWorkspace(w), `Open the workspace of ${w.name}`))
     if (w.canFocus) out.push(button('Go to terminal', 'btn', `focus:${w.key}`, () => focus(w), `Go to the terminal of ${w.name}`))
-    if (w.canKeepOpen) {
-      const keep = button('Keep open', 'btn', `keep:${w.key}`, () => keepOpen(w), `Keep ${w.name} open`)
-      keep.disabled = busy.has(w.key)
-      out.push(keep)
-    }
+    return out
+  }
+
+  /** Everything a finished row can do besides its own button. */
+  function extraButtons(w) {
+    if (!w.key) return []
+    const out = paneButtons(w)
+    // Workspace sits between Output and Go to terminal.
+    if (w.canOpenWorkspace) out.splice(w.canRead ? 1 : 0, 0, button('Workspace', 'btn', `ws:${w.key}`, () => openWorkspace(w), `Open the workspace of ${w.name}`))
+    if (w.canKeepOpen) out.push(keepButton(w))
     if (w.pr) out.push(prChip(w))
     return out
   }
@@ -356,7 +357,7 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
   const TONE_ICON = { run: 'working', warn: 'waiting', bad: 'failed', ok: 'done', off: 'stopped' }
   const dot = (tone, hollow) => statusIcon(hollow ? 'needs_you' : TONE_ICON[tone], 14)
 
-  /** "Worker, Ferry, Claude Sonnet 5.6": what the column does not already say. */
+  /** What the column does not already say, one pill each: "Worker", "Ferry", "Claude Sonnet 5.6". */
   function facts(row) {
     const out = [row.kind === 'chat' ? 'Chat' : row.terminal ? 'Terminal' : 'Worker']
     if (group !== 'bot') out.push(row.bot ?? NO_BOT)
@@ -367,7 +368,7 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
       const own = `${providerName(row.agent)} `
       out.push(group === 'provider' && name.startsWith(own) ? name.slice(own.length) : name)
     } else if (group !== 'provider' && row.agent) out.push(providerName(row.agent))
-    return out.join(', ')
+    return out
   }
 
   function stateLine(row, t) {
@@ -377,6 +378,8 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     return { text: row.sinceKind === 'started' ? `Started ${age(row.since, t)} ago` : `Working ${age(row.since, t)}` }
   }
 
+  /** A running chat or worker. Its title is a button stretched over the row, which goes to the
+   *  workspace (a bot's chat opens instead); the other buttons sit above it. */
   function card(row, t) {
     const w = row.kind === 'chat' ? { ...row, name: row.title } : row
     const c = el('article', `st-card${w.state === 'waiting' ? ' st-urgent' : ''}`)
@@ -384,24 +387,32 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     c.setAttribute('aria-label', `${w.name}, ${line.text}`)
     c.tabIndex = -1
     c.dataset.act = rowAct(w)
+    const main = el('div', 'st-main')
     const text = el('div', 'st-text')
     const name = el('p', 'st-name')
-    name.append(dot(w.state === 'waiting' || w.quietSince ? 'warn' : 'run', Boolean(w.quietSince && w.state !== 'waiting')), el('span', 'st-title', w.name))
-    text.append(name, el('p', 'st-facts', facts(w)), el('p', `st-state${line.warn ? ' st-warn' : ''}`, line.text))
+    const chat = w.kind === 'chat' && w.canOpenChat
+    let title
+    if (chat) title = button(w.name, 'st-title st-go', `go:${w.key}`, () => openChat(w), `Open the chat ${w.name}`)
+    else if (w.key && w.canOpenWorkspace) title = button(w.name, 'st-title st-go', `ws:${w.key}`, () => openWorkspace(w), `Open the workspace of ${w.name}`)
+    else title = el('span', 'st-title', w.name)
+    name.append(dot(w.state === 'waiting' || w.quietSince ? 'warn' : 'run', Boolean(w.quietSince && w.state !== 'waiting')), title)
+    const pills = el('p', 'st-facts st-pills')
+    pills.append(...facts(w).map((f) => el('span', 'st-pill', f)))
+    text.append(name, pills, el('p', `st-state${line.warn ? ' st-warn' : ''}`, line.text))
     const side = el('div', 'st-side')
-    if (w.kind === 'chat') {
-      if (w.canOpenChat) side.append(button('Open chat', 'btn', `chat:${w.key}`, () => openChat(w), `Open the chat ${w.name}`))
-      else if (w.canOpenWorkspace) side.append(button('Workspace', 'btn', `ws:${w.key}`, () => openWorkspace(w), `Open the workspace of ${w.name}`))
-    } else if (w.key) {
-      // Wide: Stop sits beside the card. Narrow: it moves under More.
-      if (w.canStop) side.append(danger(w, 'stop', 'btn st-wide'))
-      if (w.canStop || extraButtons(w).length) side.append(moreButton(w))
+    const hidden = w.kind !== 'chat' && w.key ? paneButtons(w) : []
+    if (chat) side.append(button('Open chat', 'btn', `chat:${w.key}`, () => openChat(w), `Open the chat ${w.name}`))
+    else if (w.kind !== 'chat' && w.key) {
+      if (w.canStop) side.append(danger(w, 'stop'))
+      if (w.canKeepOpen) side.append(keepButton(w))
+      if (w.pr) side.append(prChip(w, 'btn'))
+      if (hidden.length) side.append(moreButton(w))
     }
-    c.append(text, side)
-    if (w.kind !== 'chat' && w.key && more.has(w.key)) {
+    main.append(text, side)
+    c.append(main)
+    if (hidden.length && more.has(w.key)) {
       const panel = el('div', 'st-buttons st-more')
-      panel.append(...extraButtons(w))
-      if (w.canStop) panel.append(danger(w, 'stop', 'btn st-narrow', `stop-narrow:${w.key}`))
+      panel.append(...hidden)
       c.append(panel)
     }
     under(c, w)
@@ -420,7 +431,7 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     const name = el('p', 'st-name')
     name.append(dot(w.outcome === 'failed' ? 'bad' : w.outcome === 'stopped' ? 'off' : 'ok'), el('span', 'st-title', w.name))
     text.append(name, el('p', 'st-facts', bits.filter(Boolean).join(', ')))
-    const side = el('div', 'st-side st-side-row')
+    const side = el('div', 'st-side')
     const extras = extraButtons(w)
     if (w.key && w.canClose) side.append(danger(w, 'close', 'btn'))
     else if (w.canOpenWorkspace) side.append(extras.splice(extras.findIndex((b) => b.dataset.act === `ws:${w.key}`), 1)[0])
@@ -469,7 +480,7 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     }
   }
 
-  function runningSection(d, t, providers) {
+  function runningSection(d, t) {
     const sec = el('section', 'st-running')
     sec.setAttribute('aria-labelledby', 'st-running-head')
     const head = el('div', 'st-bar')
@@ -503,7 +514,7 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     if (warn.length) sec.append(note(warn.join(' ')))
     if (flash) sec.append(note(flash.text, flash.ok ? '' : ' st-error'))
 
-    const { columns, quiet } = groupRows({ chats: d.chats, running: d.running, idle: d.idle, bots: d.bots, mode: group, providers })
+    const columns = groupRows({ chats: d.chats, running: d.running, idle: d.idle, mode: group })
     const grid = el('div', 'st-columns')
     for (const g of columns) {
       const col = el('section', 'st-column')
@@ -514,14 +525,12 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
       }
       ch.append(el('span', 'st-column-name', g.label), el('span', 'count', String(g.rows.length)))
       col.append(ch)
-      if (!g.rows.length) col.append(el('p', 'lane-empty', 'Nothing running.'))
       for (const r of g.rows) col.append(card(r, t))
       if (g.idle) col.append(el('p', 'st-idle', plural(g.idle, 'idle chat', 'idle chats')))
       grid.append(col)
     }
     if (columns.length) sec.append(grid)
     else sec.append(el('p', 'lane-empty', 'Nothing is running.'))
-    if (quiet.length) sec.append(el('p', 'st-quiet', `Nothing running: ${quiet.map((g) => (g.idle ? `${g.label} (${plural(g.idle, 'idle chat', 'idle chats')})` : g.label)).join(', ')}`))
     if (d.omittedRunning > 0) sec.append(el('p', 'st-quiet', d.omittedRunning === 1 ? '1 running worker with no known bot is not shown.' : `${d.omittedRunning} running workers with no known bot are not shown.`))
     if (d.omittedChats > 0) {
       const n = d.omittedChats
@@ -576,7 +585,7 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     }
     const d = state.data
     const t = now()
-    root.append(runningSection(d, t, extras.providers ?? []), finishedSection(d, t))
+    root.append(runningSection(d, t), finishedSection(d, t))
     if (had) {
       const target = [...root.querySelectorAll('[data-act]')].find((b) => b.dataset.act === had && !b.disabled)
       if (target && typeof target.focus === 'function') target.focus()
@@ -590,7 +599,7 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     headline,
     /** How many things need a person, or null before the first read. */
     attention: () => (state.phase === 'ok' ? problems().length : null),
-    /** The usage panel to place, the providers it lists, and their problems. */
+    /** The usage panel to place, and the providers' problems. */
     setUsage(next) {
       extras = next
     }

@@ -53,35 +53,63 @@ test('each running chat and worker is one card; grouping switches; no output unt
   const columns = () => cls(root, 'st-column').map((c) => c.attrs['aria-label'])
   assert.deepEqual(columns(), ['Alpha', 'Beta'])
   assert.ok(root.textContent.includes('1 chat, 1 worker'))
-  assert.ok(root.textContent.includes('Nothing running: Gamma (2 idle chats)'))
+  assert.ok(!root.textContent.includes('Nothing running'), 'a group with nothing running is not listed')
+  assert.ok(!root.textContent.includes('Gamma'))
   assert.equal(cls(root, 'st-card').length, 2)
   assert.deepEqual(calls.map((c) => c[0]), ['workers.read'])
   press(root, 'Project')
   assert.deepEqual(columns(), ['Ferry', 'No project'])
   press(root, 'AI provider')
   assert.deepEqual(columns(), ['Claude', 'Codex'])
+  assert.equal(cls(root, 'st-idle')[0].textContent, '2 idle chats', 'still counted under a group that is shown')
   assert.equal(button(root, 'AI provider')[0].attrs['aria-pressed'], 'true')
   assert.ok(v.headline()!.includes('2 running'))
 })
 
-test('a chat card opens its chat; a worker card stops after a confirm and holds the rest under More', async () => {
+const go = (root: N) => cls(root, 'st-go')
+
+test('a running row goes to its workspace; Stop, Keep open and the PR sit on it, and More holds the rest', async () => {
+  const pr = { number: 7, url: 'https://github.com/example/repo/pull/7' }
+  const links: string[] = []
   const { root, calls } = await view(
-    () => list({ chats: [chat()], running: [worker({ canOpenWorkspace: true, canKeepOpen: true })] }),
-    (name) => (name === 'workers.plan' ? { ok: true, token: 't', summary: 'Sum' } : { ok: true })
+    () => list({ running: [worker({ canOpenWorkspace: true, canKeepOpen: true, pr })] }),
+    (name) => (name === 'workers.plan' ? { ok: true, token: 't', summary: 'Sum' } : { ok: true }),
+    { openExternal: async (u: string) => (links.push(u), { opened: true }) }
   )
-  press(root, 'Open chat')
+  assert.equal(go(root)[0].tag, 'button', 'a real button, so the keyboard reaches it')
+  assert.equal(go(root)[0].attrs['aria-label'], 'Open the workspace of Parser fix')
+  go(root)[0].click()
   await settle()
-  assert.deepEqual(calls.at(-1), ['workers.openChat', { key: 'c1' }])
-  assert.equal(button(root, 'Output').length, 0)
+  assert.deepEqual(calls.at(-1), ['workers.openWorkspace', { key: 'k1' }])
+  const asked = () => calls.filter((c) => c[0] !== 'workers.read').map((c) => c[0])
+  press(root, 'PR #7 ↗')
+  press(root, 'Keep open')
   press(root, 'More')
-  for (const label of ['Output', 'Workspace', 'Go to terminal', 'Keep open']) assert.equal(button(root, label).length, 1, label)
-  assert.equal(cls(root, 'st-narrow').length, 1, 'the sidebar has Stop under More')
+  await settle()
+  assert.deepEqual(links, [pr.url])
   press(root, 'Stop')
   await settle()
-  assert.ok(root.textContent.includes('Sum'))
   press(root, 'Keep running')
-  assert.ok(!root.textContent.includes('Sum'))
-  assert.ok(!calls.some((c) => c[0] === 'action.apply'))
+  assert.deepEqual(asked(), ['workers.openWorkspace', 'workers.keepOpen', 'workers.plan'], 'no button also opens the workspace')
+  assert.equal(button(root, 'Workspace').length, 0)
+  for (const label of ['Output', 'Go to terminal', 'Keep open', 'Stop', 'PR #7 ↗']) assert.equal(button(root, label).length, 1, label)
+  assert.deepEqual(cls(root, 'st-pill').map((n) => n.textContent), ['Worker', 'Ferry', 'Claude model-a'])
+})
+
+test('a row offers only what applies, and More goes when it would be empty', async () => {
+  const { root } = await view(() => list({ running: [worker({ canRead: false, canFocus: false, canStop: false })] }))
+  assert.deepEqual(root.all((n) => n.tag === 'button' && n.attrs['aria-label']?.includes('Parser fix')), [])
+  assert.equal(go(root).length, 0, 'no workspace, so the title is plain text')
+  assert.equal(button(root, 'More').length, 0)
+})
+
+test('a chat row opens its chat, or its workspace when it has no chat to open', async () => {
+  const { root, calls } = await view(() => list({ chats: [chat(), chat({ key: 'c2', title: 'Other', canOpenChat: false, canOpenWorkspace: true })] }))
+  for (const g of go(root)) g.click()
+  press(root, 'Open chat')
+  await settle()
+  assert.deepEqual(calls.slice(1).map((c) => [c[0], c[1].key]).sort(), [['workers.openChat', 'c1'], ['workers.openChat', 'c1'], ['workers.openWorkspace', 'c2']])
+  assert.equal(button(root, 'Workspace').length, 0)
 })
 
 test('Output reads once on click; it survives a refresh and goes with its row', async () => {
@@ -162,7 +190,7 @@ test('every chat and worker under Needs attention has Open; a provider has none'
 test('grouped by provider, a card does not repeat the provider name', async () => {
   const { root } = await view(() => list({ running: [worker({ agent: 'codex', model: 'gpt-6.2' })] }))
   press(root, 'AI provider')
-  assert.equal(cls(root, 'st-facts')[0].textContent, 'Worker, Alpha, Ferry, gpt-6.2')
+  assert.deepEqual(cls(root, 'st-pill').map((n) => n.textContent), ['Worker', 'Alpha', 'Ferry', 'gpt-6.2'])
 })
 
 test('chats of no known bot are one counted line, outside Needs attention', async () => {
@@ -207,10 +235,10 @@ test('a failed read says so and can be tried again', async () => {
 })
 
 test('groups and usage problems', () => {
-  const g = groupRows({ chats: [], running: [worker({ bot: null })], idle: [], bots: ['Alpha'], mode: 'bot' })
-  assert.deepEqual([g.columns.map((c) => c.label), g.quiet.map((c) => c.label)], [['No known bot'], ['Alpha']])
-  const p = groupRows({ chats: [], running: [], idle: [], bots: [], mode: 'provider', providers: ['claude', 'codex'] })
-  assert.deepEqual(p.columns.map((c) => c.label), ['Claude', 'Codex'])
+  const idle = [{ bot: 'Alpha', project: null, provider: 'codex', count: 1 }]
+  for (const [mode, label] of [['bot', 'No known bot'], ['project', 'Ferry'], ['provider', 'Claude']]) {
+    assert.deepEqual(groupRows({ chats: [], running: [worker({ bot: null })], idle, mode }).map((c) => c.label), [label], mode)
+  }
   const until = () => 'in 1h'
   const usage = [{ provider: 'codex', session: { usedPercent: 40 }, weekly: { usedPercent: 100, resetsAt: NOW + M } }]
   const trend = [{ provider: 'codex', session: { verdict: 'runs-out', runsOutAt: NOW + M } }]

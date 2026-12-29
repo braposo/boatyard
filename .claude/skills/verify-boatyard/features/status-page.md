@@ -7,6 +7,7 @@ Needs attention, provider usage, the chats and workers running now, and finished
 - `attention` waiting, failed in the last day, no activity for 15 minutes, usage used up or running out.
 - `running` one card per chat and worker, grouped by Bot, Project or AI provider.
 - `finished` closed until pressed, with Close or Workspace.
+- `row` pressing a running row (or Enter on its title) opens its workspace, a bot's chat its chat. Stop, Keep open and the PR sit on the row.
 - `output` last 20 lines, only on Output (under More).
 
 ## How to get to it (user POV)

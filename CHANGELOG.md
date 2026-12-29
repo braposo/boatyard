@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+No new permissions.
+
+### Removed
+
+- The **Nothing running** line on Status, with the idle chat counts of the groups it named. Under **AI provider**, a provider with nothing running no longer keeps a column.
+- **Workspace** under More on a running worker, and the Workspace button on a running chat. Press the row instead.
+
+### Changed
+
+- A running row on Status goes to its workspace when you press it. A bot's chat opens the chat.
+- **Stop**, **Keep open** and the pull request are on the row, in the sidebar too.
+- The type, bot, project and model on a running row are pills.
+
 ## 0.25.0
 
 No new permissions.

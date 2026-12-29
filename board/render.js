@@ -1164,7 +1164,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     showNeeds()
     const section = data.usage.length ? usageSection(data.usage, data.usageTrend, usageOpen, now) : null
     usageTick = section?.tick ?? null
-    statusView.setUsage({ node: view === 'status' ? section?.node ?? null : null, providers: data.usage.map((u) => u.provider), problems: usageProblems(data.usage, data.usageTrend, now(), until) })
+    statusView.setUsage({ node: view === 'status' ? section?.node ?? null : null, problems: usageProblems(data.usage, data.usageTrend, now(), until) })
     // Drawn even while hidden, so the usage panel is only ever on the page you are looking at.
     statusView.draw()
     showStatus()
