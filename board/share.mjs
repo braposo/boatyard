@@ -31,16 +31,20 @@ const lines = (text) => text.replace(/^\uFEFF/, '').split(/\r\n|[\r\n\u0085\u202
 export function commandIn(text) {
   const all = lines(text)
   if (/^---\s*$/.test(all[0])) {
-    const end = all.findIndex((l, i) => i > 0 && /^(---|\.\.\.)\s*$/.test(l))
+    // Only `---` closes it here, so a `...` line is refused below like any other line without a key.
+    const end = all.findIndex((l, i) => i > 0 && /^---\s*$/.test(l))
     if (end === -1) return 'front matter that is never closed'
     for (const line of all.slice(1, end)) {
-      if (!line.trim() || /^\s*#/.test(line) || /^\s/.test(line) || /^-(\s|$)/.test(line)) continue
-      const key = /^([A-Za-z0-9_-]+):(\s|$)/.exec(line)?.[1]
+      if (!line.trim() || /^\s*#/.test(line)) continue
+      // Indented and list lines can nest any key, so only a plain `key: value` line passes.
+      const [, key, value = ''] = /^([A-Za-z0-9_-]+):(?:\s+(.*))?$/.exec(line) ?? []
       if (!key) return 'a front matter line Boatyard cannot check'
       if (!FRONT_KEYS.has(key.toLowerCase())) return `the front matter key ${key}`
+      // A flow mapping, or an anchor, alias or tag that could bring one in.
+      if (/^[{&*!]/.test(value) || (value.startsWith('[') && value.includes('{'))) return `a front matter value Boatyard cannot check (${key})`
     }
   }
-  if (/!`[^`\r\n]+`/.test(text) || /^\s*(```|~~~)\s*!/m.test(text)) return 'a command that runs when the skill loads'
+  if (/!`[^`]+`/.test(text) || /^\s*(`{3,}|~{3,})\s*!/m.test(text)) return 'a command that runs when the skill loads'
   return null
 }
 
@@ -113,21 +117,53 @@ export function cleanSettings(raw) {
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
-/** What restoring `saved` over `current` does. Entries only `current` has are kept and listed. */
-export function mergeSettings(current, saved) {
+/** A setting's value as the restore preview names it. */
+const said = (v) => (v === undefined ? '(none)' : v === '' ? '(turned off)' : Array.isArray(v) ? (v.length ? `“${v.join(', ')}”` : '(empty)') : `“${v}”`)
+const becomes = (from, to) => `${said(from)} becomes ${said(to)}`
+
+/**
+ * What restoring `saved` over `current` does. Settings hold only changes, so a shipped one that `raw`, the
+ * settings as the zip has them, leaves out was at its default and goes back to it. What the person added
+ * is kept and listed. `shipped` is the shipped defaults.json.
+ */
+export function mergeSettings(current, saved, shipped, raw = saved) {
   const next = structuredClone(current)
   const changes = []
   const kept = []
   const own = (o, k) => Object.hasOwn(o ?? {}, k)
+  const defaults = {
+    rules: Object.fromEntries(shipped.rules.map((r) => [r.id, r.text])),
+    routes: shipped.routes,
+    packs: shipped.packs,
+    charts: Object.fromEntries((shipped.setups ?? []).map((s) => [s.id, s.chart])),
+    projects: {}
+  }
   for (const key of ['rules', 'routes', 'packs', 'charts', 'projects']) {
     for (const [k, v] of Object.entries(saved[key] ?? {})) {
       if (own(next[key], k) && same(next[key][k], v)) continue
-      changes.push(`${own(next[key], k) ? 'Put back' : 'Add'} setting ${key}.${k}`)
+      const now = own(next[key], k) ? next[key][k] : own(defaults[key], k) ? defaults[key][k] : undefined
+      changes.push(`${now === undefined ? 'Add' : 'Put back'} setting ${key}.${k}: ${becomes(now, v)}`)
       next[key] = { ...next[key], [k]: v }
     }
-    for (const k of Object.keys(current[key] ?? {})) if (!own(saved[key], k)) kept.push(`Setting ${key}.${k}, changed since`)
+    for (const k of Object.keys(current[key] ?? {})) {
+      if (own(raw[key], k)) continue
+      if (!own(defaults[key], k)) {
+        kept.push(`Setting ${key}.${k}, added since`)
+        continue
+      }
+      changes.push(`Put setting ${key}.${k} back to the shipped default: ${becomes(current[key][k], defaults[key][k])}`)
+      delete next[key][k]
+    }
+    if (next[key] && !Object.keys(next[key]).length) delete next[key]
   }
   for (const [key, label, max] of [['ownRules', 'your rule', 30], ['avoid', 'never-use model', 40], ['privateBots', 'private bot', 200]]) {
+    if (key === 'avoid' && raw.avoid === undefined) {
+      if (current.avoid !== undefined) {
+        changes.push(`Put the never-use model list back to the shipped default: ${becomes(current.avoid, shipped.avoid)}`)
+        delete next.avoid
+      }
+      continue
+    }
     const now = current[key] ?? []
     const was = saved[key] ?? []
     const add = was.filter((v) => !now.includes(v))
@@ -138,10 +174,13 @@ export function mergeSettings(current, saved) {
     if (fits.length) next[key] = [...now, ...fits]
   }
   for (const key of Object.keys(NUMBERS)) {
-    if (saved[key] === undefined) {
-      if (current[key] !== undefined) kept.push(`Setting ${key}, changed since`)
-    } else if (current[key] !== saved[key]) {
-      changes.push(`Set ${key} to ${saved[key]}`)
+    if (raw[key] === undefined) {
+      if (current[key] !== undefined) {
+        changes.push(`Put setting ${key} back to the shipped default: ${becomes(current[key], shipped[key])}`)
+        delete next[key]
+      }
+    } else if (saved[key] !== undefined && current[key] !== saved[key]) {
+      changes.push(`Set ${key}: ${becomes(current[key] ?? shipped[key], saved[key])}`)
       next[key] = saved[key]
     }
   }

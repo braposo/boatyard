@@ -393,9 +393,10 @@ export function setupsPanel({ request, saveAs }) {
       say(note, 'Reading…')
       try {
         const bytes = new Uint8Array(await chosen.arrayBuffer())
-        let id
+        let id = null
         for (let offset = 0; ; offset += PIECE) {
-          const r = await ask('setups.upload', { id, data: toBase64(bytes.subarray(offset, offset + PIECE)), total: bytes.length })
+          // Orca refuses a request holding an undefined value, so the first piece has no id key.
+          const r = await ask('setups.upload', { ...(id && { id }), data: toBase64(bytes.subarray(offset, offset + PIECE)), total: bytes.length })
           if (mine !== turn) return
           if (!r?.ok) return say(note, r?.message || 'That zip could not be read.', true)
           if (r.done) {

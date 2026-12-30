@@ -306,6 +306,9 @@ export function createSetups({ home = homedir(), bundled = BUNDLED, store, own, 
     return { ok: true, done: true, ...(await describe()) }
   }
 
+  /** Turned-off skills too: the copy skips those as well, so the panel must offer a new name for them. */
+  const skillNamesOf = (row) => [...(row?.on ?? []), ...(row?.off ?? [])].map((s) => s.name)
+
   async function describe() {
     const { bundle: b, files, id } = upload
     const shipped = await shippedNames()
@@ -322,7 +325,7 @@ export function createSetups({ home = homedir(), bundled = BUNDLED, store, own, 
       files: files.map((f) => ({ name: f.name, size: Buffer.byteLength(f.text) })),
       bots: b.bots.map((x) => ({ slug: x.slug, name: x.name, type: x.type, exists: listed.find((n) => n.toLowerCase() === x.name.toLowerCase()) ?? null })),
       skills: b.skills.map((s) => ({ key: skillDir(s), name: s.name, bot: s.bot, shipped: s.shipped, available: !s.shipped || shipped.has(s.name), taken: !s.shipped && shipped.has(s.name), source: s.source, licence: s.licence })),
-      targets: rows.filter((r) => r.writable).map((r) => ({ folder: r.folder, name: r.name, skills: (all.bots.find((x) => x.folder === r.folder)?.on ?? []).map((s) => s.name) })),
+      targets: rows.filter((r) => r.writable).map((r) => ({ folder: r.folder, name: r.name, skills: skillNamesOf(all.bots.find((x) => x.folder === r.folder)) })),
       rules: b.houseRules?.length ?? 0,
       ownRules: b.ownRules?.length ?? 0,
       chart: Boolean(b.chart),
@@ -566,10 +569,12 @@ export function createSetups({ home = homedir(), bundled = BUNDLED, store, own, 
     const writes = []
     const copies = new Map() // bot name -> sources
     let saved = null
+    let defaults = null
     if (b.settings) {
       const clean = cleanSettings(b.settings)
       saved = clean.value
-      const merged = mergeSettings(settingsNow(), saved)
+      defaults = JSON.parse(await readFile(join(bundled, 'defaults.json'), 'utf8'))
+      const merged = mergeSettings(settingsNow(), saved, defaults, b.settings)
       changes.push(...merged.changes)
       kept.push(...merged.kept, ...clean.dropped.map((d) => `Not restored, because Boatyard would not have saved it: ${d}`))
     }
@@ -631,7 +636,7 @@ export function createSetups({ home = homedir(), bundled = BUNDLED, store, own, 
       exec: async () => {
         await takeSnapshot()
         for (const [rel, body, keep] of writes) await put(rel, body, { keep })
-        if (saved) await own.change((current) => mergeSettings(current, saved).next)
+        if (saved) await own.change((current) => mergeSettings(current, saved, defaults, b.settings).next)
         const copy = [...copies].map(([bot, sources]) => ({ bot, sources }))
         return { message: copy.length ? 'Restored. Confirm each skill copy below.' : 'Restored.', later: copy }
       }

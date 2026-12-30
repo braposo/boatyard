@@ -8,6 +8,7 @@ import { createStore } from './skillstore.mjs'
 import { boatyardWriter, createSetups, SNAPSHOTS_KEPT, CHUNK } from './setupsstore.mjs'
 import { ZIP_LIMITS, readZip, writeZip } from './zip.mjs'
 import { commandIn, openBundle } from './share.mjs'
+import { setupsPanel } from './shareui.js'
 
 // Everything here is synthetic: temporary "homes" with invented bots and skills.
 const skill = (dir: string, name: string, extra: Record<string, string> = {}, front = '') => {
@@ -269,6 +270,7 @@ test('a restore puts settings and missing skills back and removes nothing', asyn
   writeFileSync(join(m.root, 'settings.json'), JSON.stringify({ rules: { small: 'Changed rule.' } }))
   const p: any = await m.setups.plan({ kind: 'setups.restore', snapshot: name })
   const summary = p.summary.join('\n')
+  assert.ok(summary.includes(`“Changed rule.” becomes “${RULE.text}”`), summary)
   assert.ok(/Bot Later/.test(summary) && /added-later/.test(summary) && /Copy invented-skill back/.test(summary), summary)
   assert.equal(m.snapshots().length, 1)
   const done: any = await p.exec()
@@ -303,4 +305,82 @@ test('only the newest snapshots are kept, a failed one stops the change, and wri
   await rejects(() => put('../x.md', 'x'), /only inside/)
   assert.deepEqual(readdirSync(join(m.home, 'elsewhere')), [])
   for (const x of [m, from, to]) x.done()
+})
+
+test('front matter that cannot be proven safe, and longer or wrapped commands, are refused', () => {
+  const front = (lines: string) => `---\nname: a\ndescription: b\n${lines}\n---\nBody.`
+  for (const lines of [' hooks:\n   PreToolUse: x', 'metadata:\n  allowed-tools: Bash', '  allowed-tools: Bash', 'tags:\n- hooks', '{hooks: x}', 'metadata: {hooks: x}', 'tags: [{hooks: x}]', 'metadata: &a', '...\nhooks: x']) assert.ok(commandIn(front(lines)), lines)
+  for (const body of ['````!\nrm x\n````', '~~~~~ !\nrm x\n~~~~~', '```!\nrm x\n```', 'Run !`rm\n-rf x` now.']) assert.ok(commandIn(`---\nname: a\n---\n${body}`), body)
+  assert.equal(commandIn(front('\n# a comment\ntags: [one, two]')), null)
+  assert.equal(commandIn('---\nname: a\ndescription: An ordinary skill.\n---\n\nBody with `code`.\n\n````sh\nls\n````\n'), null)
+})
+
+test('a restore puts shipped settings left at their default back, and keeps what was added since', async () => {
+  const m = machine()
+  await (await m.setups.plan({ kind: 'setups.snapshot' }) as any).exec()
+  const eff: any = await m.own.read()
+  const pack = Object.keys(eff.packs)[0]
+  const file = join(m.root, 'settings.json')
+  writeFileSync(file, JSON.stringify({ rules: { small: '', mine: 'Added.' }, routes: { normal: ['claude:opus'] }, packs: { [pack]: [] }, waitMinutes: 5, avoid: ['grok'], ownRules: [OWN.text], privateBots: ['Later'], projects: { Invented: [] } }))
+  const p: any = await m.setups.plan({ kind: 'setups.restore', snapshot: m.snapshots()[0] })
+  const summary = p.summary.join('\n')
+  for (const what of ['rules.small', 'routes.normal', `packs.${pack}`, 'waitMinutes', 'never-use model list']) assert.ok(summary.includes(what), summary)
+  assert.ok(!summary.includes('Nothing will change'), summary)
+  const shippedSmall = eff.rules.find((r: any) => r.id === 'small').text
+  assert.ok(summary.includes(`(turned off) becomes “${shippedSmall}”`), summary)
+  assert.ok(summary.includes(`“5” becomes “${eff.waitMinutes}”`), summary)
+  await p.exec()
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { rules: { mine: 'Added.' }, projects: { Invented: [] }, ownRules: [OWN.text], privateBots: ['Later'] })
+  m.done()
+})
+
+test('the panel is told of a turned-off skill, so it can offer a new name', async () => {
+  const from = machine(['Alpha'])
+  skill(join(from.botDir('Alpha'), 'skills'), 'invented-skill')
+  const { zip } = await exported(from, { mode: 'shared', bots: ['alpha'], skills: ['bot:alpha:invented-skill'] })
+  const to = machine(['Alpha'])
+  skill(join(to.botDir('Alpha'), 'skills-disabled'), 'invented-skill')
+  const z: any = await open(to, zip)
+  assert.deepEqual(z.targets[0].skills, ['invented-skill'])
+  from.done()
+  to.done()
+})
+
+test('the panel’s first upload piece has no id key; later pieces carry the worker’s', async () => {
+  class Node_ {
+    kids: any[] = []
+    on: any = {}
+    type = ''
+    files: any
+    textContent = ''
+    classList = { add() {}, remove() {} }
+    constructor(public tag: string) {}
+    append(...k: any[]) { this.kids.push(...k) }
+    replaceChildren(...k: any[]) { this.kids = k }
+    setAttribute() {}
+    addEventListener(name: string, fn: any) { this.on[name] = fn }
+  }
+  const all = (n: any): any[] => [n, ...n.kids.flatMap(all)]
+  const before = (globalThis as any).document
+  ;(globalThis as any).document = { createElement: (tag: string) => new Node_(tag) }
+  try {
+    const sent: any[] = []
+    const panel = setupsPanel({
+      request: async (name: string, input: any) => {
+        if (name === 'setups.options') return { ok: true, bots: [], library: [], types: [], snapshots: [], rules: 0, ownRules: 0, kept: 20 }
+        sent.push(input)
+        return sent.length === 1 ? { ok: true, id: 'from-worker', done: false } : { ok: false, message: 'stop' }
+      }
+    })
+    await new Promise((r) => setTimeout(r, 20))
+    const file = all(panel).find((n) => n.type === 'file')
+    const bytes = new Uint8Array(100 * 1024)
+    file.files = [{ size: bytes.length, arrayBuffer: async () => bytes.buffer }]
+    await file.on.change()
+    assert.equal(sent.length, 2)
+    assert.ok(!('id' in sent[0]), 'no id key on the first piece')
+    assert.equal(sent[1].id, 'from-worker')
+  } finally {
+    ;(globalThis as any).document = before
+  }
 })
