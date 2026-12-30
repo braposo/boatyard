@@ -547,6 +547,7 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
         holds: held,
         pausedRows: onThem,
         idleChats: closable,
+        agentsKnown: status.agents !== null,
         result: {
           ok: true,
           fetchedAt: now(),
@@ -745,7 +746,10 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
     async function stillIdle(chats, group) {
       let again
       try {
-        again = (await readStatusRows()).idleChats
+        const read = await readStatusRows()
+        // Without the agent list, no chat is known to be idle, so an empty list would not mean they all left.
+        if (!read.agentsKnown) throw new Error('agents not read')
+        again = read.idleChats
       } catch {
         throw Object.assign(new Error('refused'), { code: 'refused', userMessage: 'The chats could not be read again, so none were closed.' })
       }

@@ -455,6 +455,24 @@ async function closeAll(count: number, answer: (ids: string[], call: number) => 
 const timedOut = (): never => { throw Object.assign(new Error('timeout'), { code: 'timeout' }) }
 const closedAll = (ids: string[]) => ok({ bot: 'Alpha Bot', chats: ids.map((chatId) => ({ chatId, status: 'closed' })) })
 
+test('Close all says none were closed when the agent list cannot be read again at Confirm', async () => {
+  let listable = true
+  const s = await setup({
+    run: (k) => {
+      if (k === 'agent list --json') return listable ? ok({ agents: [] }) : undefined
+      if (k === 'bot chats --bot Alpha Bot --all --json') return ok({ bot: 'Alpha Bot', chats: [idleId(1), idleId(2)].map((id) => ({ id, title: 'Invented chat', home: false, closed: false })) })
+      return undefined
+    }
+  })
+  await s.read()
+  const plan = await req(s, 'workers.plan', ALPHA)
+  listable = false
+  const done = await req(s, 'action.apply', { token: plan.token })
+  assert.deepEqual(done, { ok: false, message: 'The chats could not be read again, so none were closed.' })
+  assert.equal(s.ran.filter((a) => a[1] === 'chats' && a[2] === 'close').length, 0)
+  await s.worker.deactivate()
+})
+
 test('Close all does not call a timed-out batch left open', async () => {
   assert.equal(await closeAll(3, timedOut), 'Orca did not confirm 3. Refresh the list to check.')
 })
