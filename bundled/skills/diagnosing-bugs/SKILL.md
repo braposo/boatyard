@@ -115,10 +115,6 @@ Tool preference:
 
 ## Phase 5: Fix + regression test
 
-### Screen text
-
-- When you write text for an app's screens, write clear, concise interface copy that tells people what happens next, preserves every fact they need to decide or recover, and adds nothing unsupported. Don't repeat what the screen already shows.
-
 Write the regression test **before the fix**, but only if there is a **correct seam** for it.
 
 A correct seam is one where the test exercises the **real bug pattern** as it occurs at the call site. If the only available seam is too shallow (single-caller test when the bug needs multiple callers, unit test that can't replicate the chain that triggered the bug), a regression test there gives false confidence.
@@ -132,6 +128,10 @@ If a correct seam exists:
 3. Apply the fix.
 4. Watch it pass.
 5. Re-run the Phase 1 feedback loop against the original (un-minimised) scenario.
+
+### Screen text
+
+- When you write text for an app's screens, write clear, concise interface copy that tells people what happens next, preserves every fact they need to decide or recover, and adds nothing unsupported. Don't repeat what the screen already shows.
 
 ## Phase 6: Cleanup
 
