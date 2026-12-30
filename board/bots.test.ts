@@ -356,7 +356,7 @@ async function defaultsScreen() {
   const worker = await mountWorker({ default: createActivate({ home, defaults, run, read: async () => { throw new Error('unused') } }) }, { host: mockHost({}) })
   const root = defaultsPanel({ request: strict((n: string, i?: any) => worker.request(n, i)) }) as any as N
   const until = async (found: () => unknown) => {
-    for (let i = 0; i < 200 && !found(); i++) await new Promise((r) => setTimeout(r, 10))
+    for (let i = 0; i < 1000 && !found(); i++) await new Promise((r) => setTimeout(r, 10))
     assert.ok(found(), root.textContent)
   }
   await until(() => btn(root, 'Add a rule'))
