@@ -78,7 +78,7 @@ test('a listed poteto-mode is shown, and nothing tells Codex to hide it', async 
 })
 
 test('each shipped folder that came from pstack keeps its licence', () => {
-  assert.deepEqual([...shippedNames].sort(), ['blast-radius', 'create-verification-skill', 'deep-research', 'diagnosing-bugs', 'frontend-design', 'grill-me', 'growth-test', 'home-chat-cleanup', 'last30days', 'launch-plan', 'maintain-verification-skill', 'marketing-brief', 'page-copy', 'poteto-mode', 'security-check', 'social-posts', 'sync-memory', 'unslop', 'writing-for-agents'])
+  assert.deepEqual([...shippedNames].sort(), ['blast-radius', 'create-verification-skill', 'deep-research', 'diagnosing-bugs', 'frontend-design', 'grill-me', 'growth-test', 'home-chat-cleanup', 'last30days', 'launch-plan', 'maintain-verification-skill', 'marketing-brief', 'page-copy', 'poteto-mode', 'review-screen', 'security-check', 'social-posts', 'sync-memory', 'unslop', 'writing-for-agents'])
   assert.match(read(join(SKILLS, 'security-check', 'LICENSE.txt')), /Cloudflare, Inc\./)
   for (const n of DEFAULTS.packs.marketing) assert.match(read(join(SKILLS, n, 'LICENSE.txt')), /Copyright \(c\) 2025 Corey Haines/, n)
   for (const n of ['poteto-mode', 'blast-radius', 'unslop', 'create-verification-skill', 'maintain-verification-skill']) {
