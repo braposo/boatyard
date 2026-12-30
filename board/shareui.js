@@ -328,7 +328,7 @@ export function setupsPanel({ request, saveAs }) {
       })
 
       body.replaceChildren(
-        el('p', 'field-hint', backup ? 'For this computer. It holds your private rules and settings. No chats, memory, items, project notes or sign-ins.' : 'For someone else. No chats, memory, items, project notes, sign-ins or settings.'),
+        el('p', 'field-hint', backup ? 'For this computer. It holds your private rules and settings. No chats, memory, items, project notes or sign-ins. The Clean chat names switch is not included.' : 'For someone else. No chats, memory, items, project notes, sign-ins or settings.'),
         ...bots.map((b) => b.group),
         ...(library.length ? [libraryBox] : []),
         list(chart.li, rules.li, own.li, ...(backup ? [settings.li] : [])),
@@ -491,7 +491,7 @@ export function setupsPanel({ request, saveAs }) {
     const take = action('Take a snapshot now', () => ({ kind: 'setups.snapshot' }), refresh)
     const node = card(
       'Snapshots',
-      el('p', 'field-hint', `Boatyard takes one before every import and restore. It keeps the newest ${o.kept} and removes older ones. Private bots are left out.`),
+      el('p', 'field-hint', `Boatyard takes one before every import and restore. It keeps the newest ${o.kept} and removes older ones. Private bots and the Clean chat names switch are left out.`),
       take.box,
       row(button('Refresh list', refresh)),
       rows

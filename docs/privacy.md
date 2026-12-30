@@ -72,7 +72,7 @@ Orca applies a new default to open chats on their next turn. In a trial with Orc
 
 ## Clean chat names
 
-Off until you turn it on under **Defaults**, with **Confirm**. While it is on, Boatyard runs `orca orchestration inbox` to see who asked for which new chat (the answer includes the text of the newest 200 messages; only the chat id, the sender's name and the subject are used, in memory), `orca bot list` and `orca bot chats` for bots that are not private (only each chat's id and title are used), and `orca chat rename` on its own. The plugin's storage keeps when it was turned on and the ids of the chats already looked at.
+Off until you turn it on under **Defaults**, with **Confirm**. While it is on, Boatyard runs `orca orchestration inbox` to see who asked for which new chat (the answer includes the text of the newest 200 messages from every bot on this computer, private bots included; they are read in memory only, and only the chat id, the sender's name and the subject are used), `orca bot list` and `orca bot chats` for bots that are not private (only each chat's id and title are used), and `orca chat rename` on its own. The plugin's storage keeps only when it was turned on and the ids of visible bots' chats already looked at.
 
 ## The update check
 

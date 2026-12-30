@@ -6,7 +6,7 @@ No new permissions.
 
 ### Added
 
-- **Bots**, **Defaults**, **Chat names** (off until you turn it on): when one bot asks another for something in a new chat, Orca names that chat `Asker: subject`. Boatyard takes `Asker: ` off the front, so a `[Project]` tag in the subject comes first. It changes only new chats that still carry exactly that name, never a name you typed, an older chat or a private bot's chat. It works with the Board closed.
+- **Bots**, **Defaults**, **Chat names** (off until you turn it on): when one bot asks another for something in a new chat, Orca names that chat `Asker: subject`. Boatyard takes `Asker: ` off the front, so a `[Project]` tag in the subject comes first. It changes only new chats that still carry exactly that name, never a name you typed or a private bot's chat. An older chat still carrying Orca's name can be renamed when a bot sends it another request with the same subject. It works with the Board closed.
 
 ### Changed
 
@@ -16,7 +16,7 @@ No new permissions.
 
 ### Fixed
 
-- Restoring a backup or snapshot that holds no **Never use** list keeps yours, and the preview says so. One that holds an empty list empties it.
+- Restoring a backup or snapshot that holds no **Never use** list keeps yours, and the preview says so.
 - **Close all** no longer counts Home Chats or asks Orca to close them.
 - The Board's search box stays in view when you type after scrolling past it.
 
