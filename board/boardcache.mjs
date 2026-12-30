@@ -49,8 +49,10 @@ function redone(done, read, bots, board) {
   const old = new Map(done.finished.map((i) => [i.id, i]))
   const fresh = read.finished.map((it) => {
     const was = old.get(it.id) ?? open.get(it.id)
-    if (was && (was.name === it.name || named(it, board) === was.name)) return { ...it, name: was.name, ...titled(was) }
-    return board.projectsKnown ? { ...it, projects: (it.pills ?? []).map((p) => p.toLowerCase()) } : it
+    // A chat Orca no longer lists does not take away the provider already shown.
+    const read = !it.providers && was?.providers ? { ...it, providers: was.providers } : it
+    if (was && (was.name === it.name || named(it, board) === was.name)) return { ...read, name: was.name, ...titled(was) }
+    return board.projectsKnown ? { ...read, projects: (it.pills ?? []).map((p) => p.toLowerCase()) } : read
   })
   const finished = [...done.finished.filter((i) => !bots.has(i.bot)), ...fresh].sort((a, b) => b.closedAt - a.closedAt || a.bot.localeCompare(b.bot) || b.number - a.number)
   return { ...done, finished, finishedTruncated: done.finishedTruncated || read.finishedTruncated, finishedMatch: read.finishedMatch === false ? false : done.finishedMatch }

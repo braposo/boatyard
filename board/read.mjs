@@ -238,7 +238,11 @@ export async function readDone(run = runCli, only = [], names = {}) {
   const { bots } = normalizeBots(await getJson(run, botListArgs()))
   const read = await readFinished(run, bots.filter((b) => only.includes(b.name)))
   applyProjects(read.finished, null, undefined, names)
-  for (const it of read.finished) delete it.retries
+  await chatProviders(run, read.finished)
+  for (const it of read.finished) {
+    delete it.retries
+    delete it.chatId
+  }
   return read
 }
 
@@ -266,7 +270,8 @@ export async function readBoard(run = runCli, names = {}, privateNames = [], cha
   workerLinks.length = 0
   workerLinks.push(...linked.filter((l) => l.tag))
   for (const it of every) delete it.retries
-  await chatProviders(run, items)
+  await chatProviders(run, every)
+  for (const it of fin.finished) delete it.chatId
   chatProjects.clear()
   for (const it of items) {
     if (it.chatId && it.pills.length) chatProjects.set(it.chatId, it.pills[0])
@@ -278,7 +283,7 @@ export async function readBoard(run = runCli, names = {}, privateNames = [], cha
 /** An item with no worker shows its chat's provider, unless it is still only planned. One call, and
  *  only when some item needs it. A chat Orca does not list gets no pill: a bot's default could be wrong. */
 async function chatProviders(run, items) {
-  const lacking = items.filter((i) => !i.workers.length && i.chatId && i.status !== 'planned')
+  const lacking = items.filter((i) => !i.workers?.length && i.chatId && i.status !== 'planned')
   if (!lacking.length) return
   const agents = await getJson(run, agentListArgs()).then(normalizeAgents, () => null)
   if (!agents) return
