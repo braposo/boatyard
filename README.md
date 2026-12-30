@@ -142,7 +142,7 @@ For models, each type of work has its own order to try, and the model picker tak
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/status-phone-dark.png">
   <source media="(max-width: 600px)" srcset="docs/images/status-phone-light.png">
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/status-dark.png">
-  <img src="docs/images/status-light.png" alt="The Status page: usage cards for Claude and Codex, and running chats and workers in a column for each bot.">
+  <img src="docs/images/status-light.png" alt="The Status page: usage cards for Claude and Codex, and running chats and workers grouped by bot.">
 </picture>
 
 ## Will my limits last?
