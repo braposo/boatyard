@@ -191,8 +191,12 @@ export function setupsPanel({ request, saveAs }) {
   }
 
   // ---- share or back up ----
-  function shareCard(o) {
+  function shareCard(first) {
+    let o = first
     let mode = 'shared'
+    let turn = 0 // moves when the preview is thrown away, so a late answer is not shown
+    let previewed = false
+    let held = null // reads what is ticked and typed now
     const body = el('div', 'setup-body')
     const preview = el('div', 'setup-preview')
     const note = status()
@@ -200,47 +204,71 @@ export function setupsPanel({ request, saveAs }) {
     modes.setAttribute('role', 'group')
     modes.setAttribute('aria-label', 'What to save')
     const modeButtons = [['shared', 'Share'], ['backup', 'Back up']].map(([id, label]) => {
-      const b = button(label, () => draw(id), 'seg-btn')
+      const b = button(label, () => {
+        stale()
+        draw(id)
+      }, 'seg-btn')
       b.setAttribute('aria-pressed', String(id === mode))
       b.id = `setup-${id}`
       return [id, b]
     })
     modes.append(...modeButtons.map(([, b]) => b))
 
-    function draw(next) {
+    function stale() {
+      turn++
+      previewed = false
+      preview.replaceChildren()
+      say(note, '')
+    }
+
+    /** `was` is what the person had ticked and typed, kept when the lists are read again. */
+    function draw(next, was) {
       mode = next
       const backup = mode === 'backup'
       for (const [id, b] of modeButtons) b.setAttribute('aria-pressed', String(id === mode))
-      let turn = 0
-      const stale = () => {
-        turn++
-        preview.replaceChildren()
-        say(note, '')
-      }
       const bots = o.bots.map((b) => {
-        const t = tick(b.private ? `${b.name} (private)` : b.name, !b.private, () => {
+        const before = was?.bots.get(b.folder)
+        // A bot that turned private, or stopped being private, starts from its new default.
+        const same = before && before.private === b.private
+        const t = tick(b.private ? `${b.name} (private)` : b.name, same ? before.checked : !b.private, () => {
           for (const s of skills) s.box.checked = t.box.checked
           stale()
         })
-        const type = pick(`Type of work for ${b.name}`, o.types.map((x) => [x, `${x} work`]), b.type, stale)
-        const skills = b.skills.map((s) => ({ id: s.id, ...tick(s.shipped ? `${s.name} (by name)` : s.name, !b.private, stale) }))
+        const changed = before && before.type !== before.saved
+        const type = pick(`Type of work for ${b.name}`, o.types.map((x) => [x, `${x} work`]), changed ? before.type : b.type, stale)
+        // A skill that is new to the list follows its bot's tick.
+        const skills = b.skills.map((s) => ({ id: s.id, ...tick(s.shipped ? `${s.name} (by name)` : s.name, (same && was.skills.get(s.id)) ?? t.box.checked, stale) }))
         const group = el('div', 'setup-bot')
         group.append(list(t.li), type)
         if (skills.length) group.append(list(...skills.map((s) => s.li)))
-        return { folder: b.folder, box: t.box, type, skills, group }
+        return { folder: b.folder, name: b.name, private: b.private, saved: b.type, box: t.box, type, skills, group }
       })
-      const library = o.library.map((s) => ({ id: s.id, ...tick(`${s.name} (${s.label})`, false, stale) }))
+      const library = o.library.map((s) => ({ id: s.id, ...tick(`${s.name} (${s.label})`, was?.skills.get(s.id) ?? false, stale) }))
       const libraryBox = el('details')
+      libraryBox.open = was?.libraryOpen ?? false
       libraryBox.append(el('summary', '', `Other skills (${library.length})`), list(...library.map((s) => s.li)))
-      const chart = tick('Team chart', o.chart, stale)
-      const rules = tick(`Rules for every bot (${o.rules})`, o.rules > 0, stale)
-      const own = tick(`Your own rules (${o.ownRules})`, backup && o.ownRules > 0, stale)
-      const settings = tick('Boatyard settings', true, stale)
-      const author = input('Author (optional)')
-      const version = input('Version (optional)')
-      const licence = input('Licence (optional)')
+      const chart = tick('Team chart', was?.chart ?? o.chart, stale)
+      const rules = tick(`Rules for every bot (${o.rules})`, was?.rules ?? o.rules > 0, stale)
+      const own = tick(`Your own rules (${o.ownRules})`, was?.own ?? (backup && o.ownRules > 0), stale)
+      const settings = tick('Boatyard settings', was?.settings ?? true, stale)
+      const author = input('Author (optional)', was?.author)
+      const version = input('Version (optional)', was?.version)
+      const licence = input('Licence (optional)', was?.licence)
       for (const f of [author, version, licence]) f.field.addEventListener('input', stale)
 
+      held = () => ({
+        bots: new Map(bots.map((b) => [b.folder, { name: b.name, private: b.private, saved: b.saved, type: b.type.value, checked: b.box.checked }])),
+        skills: new Map([...bots.flatMap((b) => b.skills), ...library].map((s) => [s.id, s.box.checked])),
+        libraryOpen: libraryBox.open,
+        // A box for something there was none of takes its default once there is.
+        chart: o.chart ? chart.box.checked : undefined,
+        rules: o.rules ? rules.box.checked : undefined,
+        own: o.ownRules ? own.box.checked : undefined,
+        settings: backup ? settings.box.checked : undefined,
+        author: author.field.value,
+        version: version.field.value,
+        licence: licence.field.value
+      })
       const choices = () => ({
         mode,
         bots: bots.filter((b) => b.box.checked).map((b) => b.folder),
@@ -284,6 +312,7 @@ export function setupsPanel({ request, saveAs }) {
             },
             'btn btn-primary'
           )
+          previewed = true
           preview.replaceChildren(...r.notes.map((n) => el('p', 'field-hint', n)), fileList(r.id, r.files), row(save))
         } catch {
           say(note, 'That could not be saved.', true)
@@ -300,10 +329,20 @@ export function setupsPanel({ request, saveAs }) {
         licence.wrap,
         row(look)
       )
-      stale()
+    }
+
+    const shape = (x) => JSON.stringify([x.bots, x.library, x.chart, x.rules, x.ownRules, x.types])
+    function update(next) {
+      if (shape(next) === shape(o)) return
+      const was = held()
+      o = next
+      draw(mode, was)
+      const gone = [...was.bots].filter(([folder, b]) => b.checked && !o.bots.some((x) => x.folder === folder)).map(([, b]) => b.name)
+      const news = [...(gone.length ? [`No longer in your bot list: ${gone.join(', ')}.`] : []), ...(previewed ? ['The list changed after this preview. Press Preview again to include the changes.'] : [])]
+      if (news.length) say(note, news.join(' '))
     }
     draw('shared')
-    return card('Share or back up', modes, body, note, preview)
+    return { node: card('Share or back up', modes, body, note, preview), update, problem: (message) => say(note, message, true) }
   }
 
   // ---- import ----
@@ -415,39 +454,64 @@ export function setupsPanel({ request, saveAs }) {
   // ---- snapshots ----
   function snapshotCard(o) {
     const rows = el('div', 'setup-body')
-    const fill = (snapshots) =>
-      rows.replaceChildren(
-        ...(snapshots.length
-          ? snapshots.map((s) => {
-              const box = el('div', 'setup-step')
-              box.append(el('p', 'field-label', new Date(s.at).toLocaleString()), action('Restore', () => ({ kind: 'setups.restore', snapshot: s.name })).box)
-              return box
-            })
-          : [el('p', 'field-hint', 'No snapshots yet.')])
-      )
-    fill(o.snapshots)
-    const reload = () => ask('setups.options').then((r) => r?.ok && fill(r.snapshots), () => {})
-    const take = action('Take a snapshot now', () => ({ kind: 'setups.snapshot' }), reload)
-    return card(
+    // One node per snapshot, reused, so an open confirm or a waiting skill copy outlives a new read.
+    const made = new Map()
+    let shown = null
+    const entry = (s) => {
+      if (!made.has(s.name)) {
+        const box = el('div', 'setup-step')
+        box.append(el('p', 'field-label', new Date(s.at).toLocaleString()), action('Restore', () => ({ kind: 'setups.restore', snapshot: s.name })).box)
+        made.set(s.name, box)
+      }
+      return made.get(s.name)
+    }
+    const update = ({ snapshots }) => {
+      const names = snapshots.map((s) => s.name).join()
+      if (names === shown) return
+      shown = names
+      rows.replaceChildren(...(snapshots.length ? snapshots.map(entry) : [el('p', 'field-hint', 'No snapshots yet.')]))
+    }
+    update(o)
+    const take = action('Take a snapshot now', () => ({ kind: 'setups.snapshot' }), refresh)
+    const node = card(
       'Snapshots',
       el('p', 'field-hint', `Boatyard takes one before every import and restore. It keeps the newest ${o.kept} and removes older ones. Private bots are left out.`),
       take.box,
-      row(button('Refresh list', reload)),
+      row(button('Refresh list', refresh)),
       rows
     )
+    return { node, update }
   }
 
-  function load() {
-    wrap.replaceChildren(el('p', 'field-hint', 'Loading…'))
-    ask('setups.options').then(
+  let lists = null // the share and snapshot cards, once read
+  let reads = 0
+  /** Reads bots, skills and snapshots again. The import card and a preview stay as they are. */
+  function refresh() {
+    const mine = ++reads
+    return ask('setups.options').then(
       (o) => {
-        if (o?.ok) wrap.replaceChildren(shareCard(o), importCard(), snapshotCard(o))
-        else failed(o?.message)
+        if (mine !== reads) return
+        if (!o?.ok) return failed(o?.message)
+        if (lists) return lists.forEach((c) => c.update(o))
+        const share = shareCard(o)
+        const snapshots = snapshotCard(o)
+        lists = [share, snapshots]
+        wrap.replaceChildren(share.node, importCard(), snapshots.node)
       },
-      () => failed()
+      () => {
+        if (mine === reads) failed()
+      }
     )
   }
-  const failed = (message) => wrap.replaceChildren(el('p', 'form-status error', message || 'Setups could not be read.'), row(button('Try again', load)))
+  function load() {
+    wrap.replaceChildren(el('p', 'field-hint', 'Loading…'))
+    refresh()
+  }
+  const failed = (message) => {
+    if (lists) return lists[0].problem(message || 'The lists could not be read again, so they may be out of date.')
+    wrap.replaceChildren(el('p', 'form-status error', message || 'Setups could not be read.'), row(button('Try again', load)))
+  }
+  wrap.refresh = refresh
   load()
   return wrap
 }

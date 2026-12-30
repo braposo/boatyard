@@ -183,8 +183,12 @@ export function botsView({ data, now, request, openExternal, onBot, saveAs, draf
     for (const [k, p] of Object.entries(panels)) p.hidden = k !== id
     // Read only when you open it.
     if (id === 'defaults') panels.defaults.replaceChildren(defaultsPanel({ request }))
-    // Kept between redraws, so a preview or an opened zip is not lost.
-    if (id === 'setups') panels.setups.replaceChildren((draft.setupsNode ??= setupsPanel({ request, saveAs })))
+    // Kept between redraws, so a preview or an opened zip is not lost. Its lists are read again each time.
+    if (id === 'setups') {
+      if (draft.setupsNode) draft.setupsNode.refresh()
+      else draft.setupsNode = setupsPanel({ request, saveAs })
+      panels.setups.replaceChildren(draft.setupsNode)
+    }
     if (id === 'outside') panels.outside.replaceChildren(outsidePanel({ request }))
   }
 

@@ -424,3 +424,49 @@ test('the Defaults screen shows both new house rules for every bot', async () =>
   await worker.deactivate()
   rmSync(home, { recursive: true, force: true })
 })
+
+test('Setups reads its lists again when shown again and on a redraw, and keeps the preview and ticks', async () => {
+  const bot = (name: string, skills: string[]) => ({ folder: name.toLowerCase(), name, private: false, type: 'normal', skills: skills.map((s) => ({ id: `bot:${name.toLowerCase()}:${s}`, name: s, shipped: false })) })
+  let bots = [bot('Alpha', [])]
+  let snapshots: any[] = []
+  const exports: any[] = []
+  const request = async (name: string, input: any) => {
+    if (name === 'setups.options') return { ok: true, bots, library: [], chart: false, rules: 0, ownRules: 0, types: ['normal'], snapshots, kept: 20 }
+    if (name === 'setups.export') return exports.push(input), { ok: true, id: 'z', name: 'z.zip', size: 1, notes: ['A preview note.'], files: [] }
+    if (name === 'setups.zip') return { ok: true, data: 'AA==', done: true }
+    return {}
+  }
+  const draft: any = {}
+  const view = () => botsView({ data, now: NOW, request, openExternal: async () => ({}), onOpen() {}, draft }) as any as N
+  const show = async (root: N, label: string) => {
+    root.find((n) => n.tag === 'button' && n.textContent.startsWith(label))!.fire('click')
+    await settle()
+  }
+  const row = (root: N, label: string) => root.find((n) => n.tag === 'label' && n.textContent === label)
+  const box = (root: N, label: string) => row(root, label)!.find((n) => n.tag === 'input') as any
+  let root = view()
+  await show(root, 'Setups')
+  assert.ok(row(root, 'Alpha') && root.textContent.includes('No snapshots yet.'))
+  btn(root, 'Preview').fire('click')
+  await settle()
+  box(root, 'Alpha').checked = false
+
+  bots = [bot('Alpha', []), bot('Growth', ['growth-test'])]
+  snapshots = [{ name: 's1', at: NOW }]
+  await show(root, 'Overview')
+  await show(root, 'Setups')
+  assert.ok(row(root, 'Growth') && box(root, 'growth-test').checked, 'the new bot and its skill can be ticked')
+  assert.ok(!root.textContent.includes('No snapshots yet.') && btn(root, 'Restore'))
+  assert.equal(box(root, 'Alpha').checked, false)
+  assert.ok(root.textContent.includes('A preview note.'), 'the preview stays')
+  assert.ok(root.textContent.includes('Press Preview again'))
+
+  // A board refresh builds the view again around the same page.
+  bots = [bot('Growth', ['growth-test', 'later'])]
+  root = view()
+  await settle()
+  assert.ok(row(root, 'later') && !row(root, 'Alpha'))
+  btn(root, 'Preview').fire('click')
+  await settle()
+  assert.deepEqual(exports.at(-1).skills, ['bot:growth:growth-test', 'bot:growth:later'])
+})
