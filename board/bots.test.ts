@@ -382,7 +382,7 @@ test('the Defaults screen shows both new house rules for every bot', async () =>
   assert.ok(heads.includes('Confirmed wording'), `got heads: ${heads.join(', ')}`)
   assert.ok(heads.includes('Report removals first'), `got heads: ${heads.join(', ')}`)
   const vals = root.all((n) => n.className === 'default-value').map((n) => n.textContent)
-  const needsYouRule = 'Put important questions, blockers and approvals (merge, deploy, release, update, spend, send outside, add access) on a Needs you item, not only in chat. Reuse an open item where one fits; if closed, reopen (--status in-progress) first or add a new item. Never close an item while a question about that work is open.'
+  const needsYouRule = 'Anything needed from the owner, however small, goes on a Needs you item with clear action and answer to pick (e.g. Done): question, blocker, approval (merge, deploy, release, update, spend, send outside, add access) or hand task. Comments/chat don’t alert. Set Needs you anew each step. Reuse open items; reopen closed (--status in-progress) first, or add one. Never close one with its question open.'
   const nextStepRule = 'Before closing an item whose result is not in use yet, such as recorded, drafted or built but not live, put the next step on a Needs you item, or write on the item that nothing more is planned.'
   const pushPreviewRule = "When you update a preview, push the branch and open or update a pull request. Never merge without the owner's yes. Keep private material out."
   assert.ok(vals.includes(needsYouRule))
