@@ -807,3 +807,27 @@ test('filter menus close on Escape and outside clicks, a tag removes its choice,
     delete doc.addEventListener
   }
 })
+
+test('typing in the Board search narrows lanes and Done, and both show bot, project and provider tags', async () => {
+  const root = new Node_('div')
+  const base = { status: 'planned', links: [], workers: [], projects: ['p1'], pills: ['Site'], providers: ['claude'] }
+  const data = {
+    ok: true, finishedKnown: true, usage: [], usageKnown: true, bots: 1, botNames: ['Alpha'], fetchedAt: Date.now(),
+    items: [{ ...base, id: 'a', number: 1, bot: 'Alpha', title: 'Paint the hull' }],
+    finished: [{ ...base, id: 'b', number: 2, bot: 'Alpha', title: 'Order rope', status: 'done', outcome: 'Done', closedAt: Date.now() }]
+  }
+  mount(root as any, async (name: string) => (name === 'board.read' ? data : { ok: false }))
+  await settle()
+  const pills = (cls: string) => root.find((n) => n.className.startsWith(cls))!.find((n) => n.className === 'tags st-pills')!.children.map((c) => c.textContent)
+  assert.deepEqual(pills('card'), ['Alpha', 'Site', 'Claude'])
+  assert.deepEqual(pills('done-row'), ['Alpha', 'Site', 'Claude'])
+  const search = root.find((n) => n.id === 'board-search')! as any
+  const type = (value: string) => { search.value = value; for (const f of search.handlers.input) f() }
+  type('rope')
+  assert.equal(search.hidden, false)
+  assert.equal(root.find((n) => n.className.startsWith('card')), null)
+  assert.ok(root.find((n) => n.className === 'done-row'))
+  type('hull')
+  assert.ok(root.find((n) => n.className.startsWith('card')))
+  assert.equal(root.find((n) => n.className === 'done-row'), null)
+})

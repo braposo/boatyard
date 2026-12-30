@@ -202,3 +202,21 @@ test('the house rules list the owner\u2019s project names, and only from their s
   assert.ok(rules({ projects: { Web: ['site'], Api: [] } }).includes('project names, spelled exactly so: Web (not site), Api.'))
   assert.equal(isSettings({ projects: ['Web'] }), false)
 })
+
+test('search matches title, number, bot, project and provider, together with the filters', () => {
+  const site = { number: 12, title: '[Site] Fix the header', name: 'Fix the header', bot: 'Alpha', pills: ['Site'], providers: ['claude'], projects: ['p1'] }
+  const api = { number: 34, title: 'Rotate keys', bot: 'Beta', pills: ['Api'], providers: ['codex'], projects: ['p2'] }
+  const sel = createSelection()
+  const found = (query) => ((sel.query = query), [site, api].filter((i) => matches(i, sel)).map((i) => i.number))
+  assert.deepEqual(found('HEAD'), [12])
+  assert.deepEqual(found('#34'), [34])
+  assert.deepEqual(found('beta'), [34])
+  assert.deepEqual(found('site'), [12])
+  assert.deepEqual(found('codex'), [34])
+  assert.deepEqual(found('claude header'), [12])
+  assert.deepEqual(found('claude keys'), [])
+  assert.deepEqual(found('  '), [12, 34])
+  sel.bots.add('Beta')
+  assert.deepEqual(found('header'), [])
+  assert.deepEqual(found('keys'), [34])
+})

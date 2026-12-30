@@ -120,9 +120,7 @@ body {
 .by .title-btn:focus-visible::after { outline: 2px solid var(--by-focus); outline-offset: -2px; }
 .card > .meta-line { flex-wrap: nowrap; align-items: flex-start; gap: 6px; line-height: 16px; }
 .meta-words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.meta-words > *, .meta-words .tags, .meta-words .bot, .meta-words .bot-name, .meta-words .project-pill { display: inline; white-space: normal; }
-.meta-words > * + *::before { content: ", "; }
-.meta-words .tags > .bot + .project-pill::before, .meta-words .tags > .project-pill + .project-pill::before { content: ", "; margin: 0; }
+.meta-words { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .card > .meta-line > .id { padding-left: 4px; }
 .card > .meta-line > .bot-dot { margin: 4px; }
 .meta-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin: 0; min-width: 0; font-size: 12px; color: var(--by-dim); }
@@ -723,8 +721,10 @@ ol.model-list > .model::before { content: counter(model); flex: none; width: 14p
 .st-running, .st-finished { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .st-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .st-count { margin: 0; font-size: 12px; color: var(--by-dim); }
-.st-group { display: flex; align-items: center; gap: 8px; flex-basis: 100%; }
+.st-group { display: flex; align-items: center; gap: 8px; flex: 1 1 calc(100% - 96px); min-width: 0; }
 .st-group .seg { flex: 1; }
+/* In the sidebar the group control and Close all share the bar's second line. */
+.st-close-all { margin-left: auto; }
 .st-group-label { display: none; font-size: 12px; color: var(--by-dim); }
 .st-columns { display: flex; flex-direction: column; gap: 10px; }
 .st-column-name { min-width: 0; overflow-wrap: anywhere; }
@@ -766,7 +766,8 @@ ol.model-list > .model::before { content: counter(model); flex: none; width: 14p
 @container by (min-width: 760px) {
   .st-usage, .st-running { order: 0; }
   .st-finished { order: 0; }
-  .st-group { flex-basis: auto; margin-left: auto; }
+  .st-group { flex: 0 0 auto; margin-left: auto; }
+  .st-group ~ .st-close-all { margin-left: 0; }
   .st-group-label { display: inline; }
   /* Title over its pills and state, with the buttons beside them. */
   .st-main { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
@@ -781,3 +782,8 @@ ol.model-list > .model::before { content: counter(model); flex: none; width: 14p
   .st-card .st-side { width: 280px; }
   .st-card .st-side:empty { display: flex; }
 }
+
+/* The Board's search, and the Status-style tags on cards and Done. */
+.search { box-sizing: border-box; width: 100%; min-height: 30px; padding: 0 10px; border: 1px solid var(--by-line); border-radius: var(--by-radius); background: var(--by-raise); color: inherit; font: inherit; font-size: 13px; }
+.search[hidden] { display: none; }
+.by .st-pills { column-gap: 4px; }

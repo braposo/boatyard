@@ -1,6 +1,6 @@
 // Boatyard worker: read-only handlers, a pure form check (offer.build), and click-only actions: show a workspace,
 // an item or a bot's chat, keep a supervised worker open, and (each only after an explicit confirm) stop a worker, close a
-// finished terminal, copy or move a skill inside a bot's skills folders, save a template, or change a bot's
+// finished terminal, close the idle chats, copy or move a skill inside a bot's skills folders, save a template, or change a bot's
 // default agent, model or effort, or switch off something from your own setup (and undo it). For a bot you turned
 // "Switch model by usage" on for, and no other, it also changes that default by itself, and moves that bot's work
 // when it stops at a usage limit (stops or closes it, then creates a one-time bot run). The only things stored are
@@ -16,7 +16,7 @@ import { boardHidden, nameLookup, pathKey, readTitle } from './board/normalize.m
 import { readBoard, readDone, readLanes, readBotStats, readItem, readLedger, readStatus, readStatusTimes, readWorkerSessions, runCli } from './board/read.mjs'
 import { admit, buildChats, createOwnership, isBotPlace, linkedProjects, projectNamer, quietSince } from './board/status.mjs'
 import { MAX_FINISHED, liveWorkers, mergeFinished } from './board/ledger.mjs'
-import { closeSummary, controlsFor, keepResult, pickChat, releaseResult, stopResult, stopSummary } from './board/controls.mjs'
+import { closeIdleResult, closeIdleSummary, closeSummary, controlsFor, keepResult, pickChat, releaseResult, stopResult, stopSummary } from './board/controls.mjs'
 import { normalizeBots, normalizeUsage } from './board/normalize.mjs'
 import { createStore } from './board/skillstore.mjs'
 import { createOutside } from './board/outsidecheck.mjs'
@@ -318,6 +318,7 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
     let workersLast = null
     let workersInflight = null
     let workersEpoch = 0 // bumped by an action, so a read that started before it is not reused
+    let idleChats = [] // { id, bot } of the idle chats in the last workers.read
     handle('workers.read', () => {
       if (workersInflight) return workersInflight
       if (workersLast && now() - workersLast.at < MIN_GAP_MS) return workersLast.result
@@ -328,6 +329,7 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
           const built = await readStatusRows()
           if (epoch === workersEpoch) {
             keys = built.keys
+            idleChats = built.idleChats
             for (const id of [...keyOf.keys()]) if (!built.ids.has(id)) keyOf.delete(id)
           }
           result = built.result
@@ -476,15 +478,22 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
         return { ...c, key, canOpenChat, canOpenWorkspace: !canOpenChat && Boolean(workspaceId) }
       })
 
+      // Without the agent list a working chat would count as idle, so nothing is offered then.
+      const idle = status.agents === null ? [] : live.idleChats
+      const closable = idle.filter((c) => c.bot && !c.bot.startsWith('-'))
+
       return {
         keys: fresh,
         ids,
+        idleChats: closable,
         result: {
           ok: true,
           fetchedAt: now(),
           bots: bots.map((b) => b.name).filter((n) => !hiddenBots.includes(n)),
           chats,
           idle: live.idle,
+          idleClosable: closable.length,
+          idleUnclosable: idle.length - closable.length,
           running,
           finished,
           finishedHidden: older,
@@ -626,6 +635,7 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
 
     // Stop and Close: planned here (nothing runs), run by action.apply with the one-use token.
     handle('workers.plan', (input) => {
+      if (input?.action === 'closeIdle') return planCloseIdle()
       const row = rowFor(input)
       if (!row) return GONE
       const { dispatchId, terminalId, agentWorkspaceId, name } = row
@@ -662,6 +672,45 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
       }
       return { ok: false, message: 'That is not available for this worker any more. Refresh the list.' }
     })
+    // Close all: the idle chats of the last read, asked bot by bot. Orca decides which stay open.
+    function planCloseIdle() {
+      const chats = [...idleChats]
+      if (!chats.length) return { ok: false, message: 'No idle chat to close. Refresh the list.' }
+      return { ok: true, count: chats.length, summary: closeIdleSummary(chats.length), token: addPending(() => closeIdle(chats)) }
+    }
+    async function closeIdle(chats) {
+      const byBot = new Map()
+      for (const c of chats) byBot.set(c.bot, [...(byBot.get(c.bot) ?? []), c.id])
+      let closed = 0
+      let already = 0
+      const reasons = []
+      try {
+        for (const [bot, ids] of byBot) {
+          for (let at = 0; at < ids.length; at += 100) {
+            const batch = ids.slice(at, at + 100)
+            const unsure = 'Orca did not answer'
+            let rows = []
+            let failed = unsure
+            try {
+              const r = await command(['bot', 'chats', 'close', ...batch, '--bot', bot, '--json'], unsure)
+              if (Array.isArray(r.chats)) rows = r.chats
+            } catch (e) {
+              orca.log(`workers.closeIdle failed: ${e && typeof e.code === 'string' ? e.code : 'error'}`)
+              failed = e.userMessage ?? unsure
+            }
+            for (const id of batch) {
+              const row = rows.find((x) => x && x.chatId === id)
+              if (row?.status === 'closed') closed += 1
+              else if (row?.status === 'already-closed') already += 1
+              else reasons.push(row && typeof row.reason === 'string' ? row.reason : failed)
+            }
+          }
+        }
+      } finally {
+        forgetWorkers()
+      }
+      return closeIdleResult({ closed, already, reasons }).message
+    }
     // A plain terminal is closed only if its agent is still there and still done at Confirm time.
     async function stillFinished(workspaceId, terminalId) {
       const refuse = (userMessage) => Object.assign(new Error('refused'), { code: 'refused', userMessage })

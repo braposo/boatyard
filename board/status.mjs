@@ -183,7 +183,10 @@ export function buildChats({ agents, chatsByBot, tree, ownerOf, strict, skippedB
   for (const [bot, list] of chatsByBot) for (const chat of list) chats.set(chat.id, { bot, chat })
   const running = []
   const tallies = new Map()
-  const tally = (bot, project, provider) => {
+  // Which chats those counts are, for Close all. A chat with no bot has a null one.
+  const idleChats = []
+  const tally = (id, bot, project, provider) => {
+    idleChats.push({ id, bot })
     const k = JSON.stringify([bot, project, provider])
     const t = tallies.get(k)
     if (t) t.count += 1
@@ -237,7 +240,7 @@ export function buildChats({ agents, chatsByBot, tree, ownerOf, strict, skippedB
     const title = mine?.chat.title ?? a.title ?? 'Chat'
     const project = names.fromTitle(title) ?? itemProjects.get(a.id) ?? names.fromWorktree(a.worktreeId) ?? names.fromRepoName(a.repo)
     if (a.state !== 'working' && !personState(a.state)) {
-      tally(bot, project, a.agent)
+      tally(a.id, bot, project, a.agent)
       continue
     }
     const quiet = quietSince(a, now)
@@ -256,7 +259,7 @@ export function buildChats({ agents, chatsByBot, tree, ownerOf, strict, skippedB
     })
   }
   // An open chat Orca lists no agent for is idle too.
-  for (const [id, { bot, chat }] of chats) if (!listed.has(id) && !chat.closed && !hidden.has(bot)) tally(bot, names.fromTitle(chat.title) ?? itemProjects.get(id) ?? null, null)
+  for (const [id, { bot, chat }] of chats) if (!listed.has(id) && !chat.closed && !hidden.has(bot)) tally(id, bot, names.fromTitle(chat.title) ?? itemProjects.get(id) ?? null, null)
   running.sort((x, y) => (x.state === 'waiting' ? 0 : 1) - (y.state === 'waiting' ? 0 : 1) || (x.since ?? now) - (y.since ?? now))
-  return { running, idle: [...tallies.values()], omitted }
+  return { running, idle: [...tallies.values()], idleChats, omitted }
 }

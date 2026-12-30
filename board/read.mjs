@@ -29,6 +29,9 @@ export function runCli(args) {
       { shell: false, cwd: tmpdir(), windowsHide: true, timeout: 20000, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8', env: cleanEnv() },
       (error, stdout) => {
         if (!error) return resolve(stdout)
+        // `bot chats close` exits 1 when it leaves a chat open, with its answer still on stdout.
+        const answer = typeof error.code === 'number' && args[0] === 'bot' && args[1] === 'chats' && args[2] === 'close' ? stdout : ''
+        if (answer) return resolve(answer)
         const code = error.code === 'ENOENT' ? 'cli_missing' : error.killed ? 'timeout' : 'cli_failed'
         // `detail` is only a system error code or exit status, never CLI output.
         const detail = typeof error.code === 'string' && /^[A-Z0-9_]{1,40}$/.test(error.code) ? error.code : typeof error.code === 'number' ? `exit ${error.code}` : error.signal ? `signal ${error.signal}` : 'none'

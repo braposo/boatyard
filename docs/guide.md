@@ -48,10 +48,15 @@ On startup, Boatyard publishes its house rules, setups, Coordinator guide (`live
 
 Hooks and organisation policy have no button. A rule file you switch off is no longer read at all by that bot, so copy what it still needs, such as your commit rules, into the house rules first.
 
+## Search on the Board
+
+The box above the filter narrows the lanes and Done as you type, by title, item number, bot, project or provider, together with the Bot and Project filters. Every word must match.
+
 ## Status page and Needs you alerts
 
 - **Warnings:** a chat or worker waiting for your answer or permission, and a working one with no activity for 15 minutes (Orca has no "stalled" state, so a long command can show here), show in amber on its row. A worker that failed is listed under **Finished workers**, which stays closed until you open it. Usage that is used up or will run out before it resets is warned in the usage strip.
 - **Running now:** one row for each running chat and worker, grouped by **Bot**, **Project** or **AI provider**. Press a row, or Tab to its title and press Enter, to go to its workspace. A bot's chat opens the chat instead, and also has **Open chat**. A worker shows **Stop** (after Confirm), **Keep open** and its pull request on the row, each only when it applies, and has **Output** (last 20 lines, on click, kept in memory only) and **Go to terminal** under **More**. A worker’s project is the `[Project]` tag of the item it is linked to, never a private or paused bot’s; without one, it comes from the worker’s name, then its repository. Only a bot, project or AI provider with something running is listed. Idle chats are only counted, under a listed group.
+- **Close all:** on the Running now bar. After one **Confirm**, which gives the number, it asks Orca to close the idle chats, including those under groups with nothing running, and says how many closed and why Orca left the rest open. Orca leaves some open, such as a Home Chat or one with open items. A closed chat keeps its history. A chat with no known bot is not asked, and worker terminals keep their own **Close**.
 - **Finished workers:** closed until you press it. **Close** (after Confirm) closes a terminal that is still open. The 40 newest are listed.
 - **Private and paused bots** are left out, including their workers and the chats those started. A running chat that nothing ties to a bot is also only counted, with how many are waiting for you in Orca. Orca names no bot on some old workers. While any bot is private or paused, those are only counted, and their terminals cannot be closed from Boatyard. The page shows nothing if your private bot list or the bot list cannot be read.
 - **Status bar and notifications:** a status bar count and desktop alerts tell you when an item newly enters Needs you or an agent moves to blocked or waiting. Updates are driven by Orca's workspace and agent-status events (throttled to at most once every 15 seconds). The one timer is the five-minute usage check for Switch model by usage.

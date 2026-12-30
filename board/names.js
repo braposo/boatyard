@@ -21,6 +21,16 @@ export function friendlyModel(agent, model) {
 /** The pills shown beside the bot's, one per project of the item. None for an item with no project. */
 export const projectPills = (item) => (item.pills ?? []).map(projectPill)
 
+/** One pill per AI provider of the item. */
+export const providerPills = (item) =>
+  (item.providers ?? []).map((agent) => {
+    const pill = document.createElement('span')
+    pill.className = 'st-pill provider-pill'
+    pill.textContent = providerName(agent)
+    pill.title = `AI provider: ${providerName(agent)}`
+    return pill
+  })
+
 function projectPill(name) {
   const pill = document.createElement('span')
   pill.className = 'project-pill'

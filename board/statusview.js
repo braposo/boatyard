@@ -86,6 +86,7 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
   const confirms = new Map() // row key -> { action: stop | close, phase: planning | ready | applying | error, token?, summary?, message? }
   const busy = new Set() // row keys with a Keep open on its way
   let flash = null // { ok, text }: the answer to the last Stop or Close
+  let all = null // the Close all confirm: { phase: planning | ready | applying | error, token?, summary?, message? }
   let seq = 0
 
   const call = (name, input) =>
@@ -242,6 +243,57 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     confirms.delete(w.key)
     flash = { ok: Boolean(a && a.ok === true), text: (a && a.message) || 'Orca did not answer. Check the list again.' }
     await load()
+  }
+
+  async function planAll() {
+    const box = { phase: 'planning' }
+    all = box
+    flash = null
+    draw()
+    let a = null
+    try {
+      a = await call('workers.plan', { action: 'closeIdle' })
+    } catch {}
+    if (all !== box) return
+    if (a && a.ok === true && typeof a.token === 'string') Object.assign(box, { phase: 'ready', token: a.token, summary: a.summary })
+    else Object.assign(box, { phase: 'error', message: (a && a.message) || 'That could not be prepared.' })
+    draw('cancel-all')
+  }
+
+  async function confirmAll() {
+    const box = all
+    if (!box || box.phase !== 'ready') return
+    box.phase = 'applying'
+    draw()
+    let a = null
+    try {
+      // Closing many chats takes longer than one read, so there is no time limit here.
+      a = await request('action.apply', { token: box.token })
+    } catch {}
+    all = null
+    flash = { ok: Boolean(a && a.ok === true), text: (a && a.message) || 'Orca did not answer. Check the list again.' }
+    await load()
+  }
+
+  function confirmAllBox() {
+    const wrap = el('div', 'confirm st-confirm')
+    wrap.setAttribute('role', 'group')
+    wrap.setAttribute('aria-label', 'Close all idle chats')
+    const p = el('p', `confirm-line${all.phase === 'error' ? ' st-error' : ''}`, all.phase === 'planning' ? 'Preparing…' : all.phase === 'error' ? all.message : all.summary)
+    p.setAttribute('role', 'status')
+    const actions = el('div', 'st-buttons')
+    if (all.phase === 'ready' || all.phase === 'applying') {
+      const yes = button(all.phase === 'applying' ? 'Working…' : 'Close chats', 'btn btn-danger', 'confirm-all', confirmAll, 'Confirm closing the idle chats')
+      yes.disabled = all.phase === 'applying'
+      actions.append(yes)
+    }
+    const cancelAll = () => {
+      all = null
+      draw('close-all')
+    }
+    if (all.phase !== 'applying') actions.append(button('Cancel', 'btn', 'cancel-all', cancelAll, 'Cancel, keep the idle chats'))
+    wrap.append(p, actions)
+    return wrap
   }
 
   function button(label, cls, act, onClick, aria) {
@@ -469,7 +521,13 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     }
     by.append(label, seg)
     head.append(h, count, by)
+    if (d.idleClosable > 0) {
+      const b = button('Close all', 'btn st-close-all', 'close-all', planAll, `Close all ${plural(d.idleClosable, 'idle chat', 'idle chats')}`)
+      b.disabled = Boolean(all)
+      head.append(b)
+    }
     sec.append(head)
+    if (all) sec.append(confirmAllBox())
 
     const warn = []
     if (d.chatsKnown === false) warn.push('Some chats could not be read.')

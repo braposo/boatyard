@@ -10,6 +10,8 @@ Reading the board, it also runs `worker-show --full` for the workers of an item 
 
 While the panel is open, the Status page reads when you open it, on Orca events (on another tab at most once a minute, only to keep the tab’s count) and every minute while you are on it: your bots, their work and chats (`orca bot list`, `bot work list`, `bot chats --all`), running agents (`orca agent list`, `orca worktree ps`), projects and workers (`orca project list`, `orchestration worker-list`, and `worker-show --full` for the rows on the page). It shows chat and task titles. It reads no message text into the page and stores none of it.
 
+**Close all**, after **Confirm**, runs `orca bot chats close` with the ids of the idle chats, bot by bot. Orca keeps their history. The ids stay in the worker and nothing is stored.
+
 Boatyard also reads each bot's name and picture from `~/.orca/bots`, to show the picture beside the bot's name. The picture is made smaller in memory and sent to the panel. Nothing is written.
 
 ## Capabilities requested

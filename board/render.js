@@ -3,7 +3,7 @@ import { botPageView, leftNote } from './botpage.js'
 import { createStatusView, usageProblems } from './statusview.js'
 import { applicable, clearSelection, createSelection, forArchive, forBoard, matches } from './filter.mjs'
 import { filterBar, showMenu } from './filterbar.js'
-import { friendlyModel, projectPills, providerName } from './names.js'
+import { friendlyModel, projectPills, providerName, providerPills } from './names.js'
 import { icon, statusIcon } from './icons.js'
 import { face, setFaces } from './face.js'
 import { markdown } from './markdown.js'
@@ -101,6 +101,17 @@ function itemTags(item) {
   return tags
 }
 
+/** The card's and the Done row's tags, drawn as the Status page draws them: bot, project, provider. */
+function itemPills(item) {
+  const bot = el('span', 'st-pill bot-pill', item.bot)
+  bot.title = `Bot: ${item.bot}`
+  const projects = projectPills(item)
+  for (const p of projects) p.className = 'st-pill project-pill'
+  const tags = el('span', 'tags st-pills')
+  tags.append(bot, ...projects, ...providerPills(item))
+  return tags
+}
+
 /** The title is the card's one control: a real button whose hit area covers the whole card. */
 function openTitle(item, onOpen) {
   const h = el('h3', 'title')
@@ -114,28 +125,19 @@ function openTitle(item, onOpen) {
   return h
 }
 
-/** Open work: title first, then the bot's picture, one line of muted text (bot, project, provider) and
- *  the number. Status is the lane's job; the chat and the workers are on the item's own page. */
+/** Open work: title first, then the bot's picture, its tags (bot, project, provider) and the number.
+ *  Status is the lane's job; the chat and the workers are on the item's own page. */
 function card(item, onOpen) {
   const asks = item.kind === 'action'
   const c = el('article', `card${asks ? ' card-action' : ''}`)
   c.setAttribute('aria-label', `Item ${item.number}, ${item.statusLabel}`)
   const badge = asks ? text('badge badge-action', 'Question for you') : null
   if (badge) badge.title = 'Orca holds a question for you on this item'
-  const names = (item.providers ?? []).map(providerName)
-  const provider = names.length ? text('provider-pill', names.join(' + ')) : null
-  if (provider) provider.title = `AI provider: ${names.join(', ')}`
   const head = el('div', 'card-head')
   head.append(openTitle(item, onOpen))
-  const tags = itemTags(item)
-  // The picture leads the line, so the words wrap beside it.
-  const [bot, ...pills] = tags.children
-  const [pic, name] = bot.children
-  bot.replaceChildren(name)
-  tags.replaceChildren(bot, ...pills)
   const words = el('span', 'meta-words')
-  words.append(...[tags, provider, badge].filter(Boolean))
-  c.append(head, metaLine([pic, words, el('span', 'id', `#${item.number}`)]))
+  words.append(...[itemPills(item), badge].filter(Boolean))
+  c.append(head, metaLine([face(item.bot), words, el('span', 'id', `#${item.number}`)]))
   return c
 }
 
@@ -287,7 +289,7 @@ function doneRow(it, onOpen) {
   const outcome = el('span', 'done-outcome')
   const mark = cancelled ? el('span', 'badge badge-quiet', it.outcome) : noProofMark(it)
   if (mark) outcome.append(mark)
-  row.append(statusIcon(cancelled ? 'cancelled' : 'done'), el('span', 'id', `#${it.number}`), title, itemTags(it), outcome, el('span', 'done-time', clock(it.closedAt)))
+  row.append(statusIcon(cancelled ? 'cancelled' : 'done'), el('span', 'id', `#${it.number}`), title, itemPills(it), outcome, el('span', 'done-time', clock(it.closedAt)))
   li.append(row)
   return li
 }
@@ -912,7 +914,8 @@ function welcome(onStart) {
 /** True while a text field in the page has focus: an event refresh must not redraw under someone typing. */
 function typing(root) {
   const a = typeof document !== 'undefined' ? document.activeElement : null
-  return Boolean(a && root.contains(a) && /^(input|textarea|select)$/i.test(a.tagName))
+  // The search box is never redrawn, so it holds nothing back.
+  return Boolean(a && root.contains(a) && a.id !== 'board-search' && /^(input|textarea|select)$/i.test(a.tagName))
 }
 /** What had focus before an event refresh redraws the board: a card title or a control, found again by id. */
 function focusMark(root) {
@@ -1018,6 +1021,17 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   }
   actions.append(refresh)
   head.append(brand, views, info, actions, notice)
+  // Outside what a redraw replaces, so typing keeps its focus and caret.
+  const search = el('input', 'search')
+  search.type = 'search'
+  search.id = 'board-search'
+  search.hidden = true
+  search.placeholder = 'Search title, number, bot, project or provider'
+  search.setAttribute('aria-label', 'Search items')
+  search.addEventListener('input', () => {
+    selection.query = search.value
+    draw()
+  })
   const filterBox = el('div', 'filter-wrap')
   const board = el('div', 'board')
   const message = el('div', 'message')
@@ -1031,7 +1045,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   detailBox.hidden = true
   const statusView = createStatusView({ request, openExternal, timeoutMs, now, onChange: () => showStatus() })
   statusView.node.hidden = true
-  root.append(head, fullNote, back, message, filterBox, board, done, archive, botsBox, statusView.node, detailBox)
+  root.append(head, fullNote, back, message, search, filterBox, board, done, archive, botsBox, statusView.node, detailBox)
 
   /** The Board tab's count: the Needs you items the board shows, whatever the filter. */
   function showNeeds() {
@@ -1135,7 +1149,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('blur', closeMenu)
 
   function drawDetail() {
-    board.hidden = done.hidden = archive.hidden = botsBox.hidden = filterBox.hidden = statusView.node.hidden = true
+    board.hidden = done.hidden = archive.hidden = botsBox.hidden = search.hidden = filterBox.hidden = statusView.node.hidden = true
     views.hidden = false
     for (const id of Object.keys(viewButtons)) viewButtons[id].setAttribute('aria-pressed', String(view === id))
     notice.hidden = true
@@ -1185,7 +1199,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     archive.replaceChildren()
     botsBox.replaceChildren()
     filterBox.replaceChildren()
-    board.hidden = done.hidden = archive.hidden = botsBox.hidden = filterBox.hidden = statusView.node.hidden = true
+    board.hidden = done.hidden = archive.hidden = botsBox.hidden = search.hidden = filterBox.hidden = statusView.node.hidden = true
     views.hidden = state.phase !== 'ok'
     for (const id of Object.keys(viewButtons)) viewButtons[id].setAttribute('aria-pressed', String(view === id))
     notice.hidden = true
@@ -1266,10 +1280,13 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     // Items stay the Board's, so a filter still counts hidden Needs you items. The saved choice is
     // judged against the Board too: opening Archive must not forget a bot or project with nothing archived.
     const archiveData = { ...viewData, botNames: listed.botNames, projects: listed.projects }
-    const sel = applicable(selection, viewData)
+    // The Archive has no search box, so the words typed on the Board do not narrow it.
+    const picked = applicable(selection, viewData)
+    const sel = view === 'archive' ? { ...picked, query: '' } : picked
     const shown = (list) => list.filter((i) => matches(i, sel))
     const clear = () => {
       clearSelection(selection)
+      search.value = ''
       redraw('filter-toggle')
     }
     const showFilter = (items, noun, source, jump) => {
@@ -1311,6 +1328,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     }
     showFilter([...slice.items, ...recent], 'items', viewData, needs ? { count: needs, go: jump } : null)
     board.hidden = false
+    search.hidden = false
     for (const lane of LANES) {
       const all = slice.items.filter((i) => i.status === lane.id)
       const items = shown(all)

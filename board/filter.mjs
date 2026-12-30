@@ -1,32 +1,44 @@
-// The board's bot and project filter, pure. A selection is two sets; an empty set filters nothing.
-// Within one set any match counts, and an item must match both sets.
+// The board's bot and project filter and its search, pure. A selection is two sets and the search
+// words; an empty set filters nothing. Within one set any match counts, and an item must match both
+// sets and every word.
+import { providerName } from './names.js'
 
 /** The choice that stands for items Orca ties to no project. */
 export const NO_PROJECT = ''
 
-export const createSelection = () => ({ bots: new Set(), projects: new Set() })
-export const isActive = (sel) => sel.bots.size > 0 || sel.projects.size > 0
+export const createSelection = () => ({ bots: new Set(), projects: new Set(), query: '' })
+const words = (sel) => (sel.query ?? '').toLowerCase().split(/\s+/).filter(Boolean)
+export const isActive = (sel) => sel.bots.size > 0 || sel.projects.size > 0 || words(sel).length > 0
 export const clearSelection = (sel) => {
   sel.bots.clear()
   sel.projects.clear()
+  sel.query = ''
 }
 
 const projectKeys = (item) => (item.projects?.length ? item.projects : [NO_PROJECT])
 const byBot = (item, sel) => sel.bots.size === 0 || sel.bots.has(item.bot)
 const byProject = (item, sel) => sel.projects.size === 0 || projectKeys(item).some((id) => sel.projects.has(id))
 
+/** Title, number, bot, project and provider, as the card words them. */
+function bySearch(item, sel) {
+  const wanted = words(sel)
+  if (!wanted.length) return true
+  const said = [item.title, item.name, `#${item.number}`, item.bot, ...(item.pills ?? []), ...(item.providers ?? []).flatMap((p) => [p, providerName(p)])].join('\n').toLowerCase()
+  return wanted.every((w) => said.includes(w))
+}
+
 /** The selection that applies to this board read. A bot or project that is gone is forgotten, so it
  *  cannot hide everything with no toggle to turn it off. While projects cannot be read the project
  *  choice is kept but not applied: it could only hide items by guessing. */
 export function applicable(sel, data) {
   for (const b of [...sel.bots]) if (!(data.botNames ?? []).includes(b)) sel.bots.delete(b)
-  if (data.projectsKnown !== true) return { bots: sel.bots, projects: new Set() }
+  if (data.projectsKnown !== true) return { bots: sel.bots, projects: new Set(), query: sel.query }
   const listed = new Set((data.projects ?? []).map((p) => p.id))
   for (const id of [...sel.projects]) if (id !== NO_PROJECT && !listed.has(id)) sel.projects.delete(id)
   return sel
 }
 
-export const matches = (item, sel) => byBot(item, sel) && byProject(item, sel)
+export const matches = (item, sel) => byBot(item, sel) && byProject(item, sel) && bySearch(item, sel)
 
 /** What the Board draws, and which finished rows the Archive may list. A hidden bot's items stay off,
  *  except a Needs you item: that is a question waiting on the owner, and the board still shows it.
@@ -57,7 +69,8 @@ export function forArchive(board, data) {
 }
 
 /** The toggles for the items of one view. Each count is what that toggle holds under the other set. */
-export function choices(items, data, sel) {
+export function choices(all_, data, sel) {
+  const items = all_.filter((i) => bySearch(i, sel))
   const bots = (data.botNames ?? []).map((name) => ({ key: name, label: name, count: items.filter((i) => i.bot === name && byProject(i, sel)).length }))
   if (data.projectsKnown !== true) return { bots, projects: [] }
   const count = (id) => items.filter((i) => byBot(i, sel) && projectKeys(i).includes(id)).length

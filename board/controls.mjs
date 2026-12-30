@@ -52,6 +52,21 @@ export function stopResult(r, name) {
   return { ok: true, message: text }
 }
 
+export const closeIdleSummary = (n) => `Close ${n} idle ${n === 1 ? 'chat' : 'chats'}? History stays, and a closed chat can be opened again. Orca leaves some open, such as a Home Chat or one with open items.`
+
+/** One line: how many closed, how many stayed open, and Orca's own reason for each group. */
+export function closeIdleResult({ closed, already, reasons }) {
+  const why = new Map()
+  for (const r of reasons) {
+    const said = r.replace(/\s+/g, ' ').trim().replace(/\.+$/, '')
+    why.set(said, (why.get(said) ?? 0) + 1)
+  }
+  let text = `Closed ${closed} ${closed === 1 ? 'chat' : 'chats'}.`
+  if (already) text += ` ${already} already closed.`
+  text += reasons.length ? ` Left ${reasons.length} open: ${[...why].map(([r, n]) => `${r} (${n})`).join('; ')}.` : ' None left open.'
+  return { ok: true, message: text }
+}
+
 export function releaseResult(r) {
   if (r.state === 'released' || r.state === 'already_released') return { ok: true, message: 'Terminal closed.' }
   if (r.state === 'release_pending') return { ok: true, message: 'Orca is still closing that terminal.' }
