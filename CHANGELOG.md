@@ -7,6 +7,10 @@
 - Security joins the Software factory setup, and Marketing and growth is a second setup with Marketing Lead, Writer and Growth. Shipwright offers what you have not heard about. No new permissions.
 - The Design pack includes review-screen. It reviews a mock-up or a finished screen after the look is chosen, and it stays quiet while options are being drawn. No new permissions.
 
+### Fixed
+
+- The Board keeps its scroll position when items refresh, including while you read Done.
+
 ## 0.30.0
 
 No new permissions.

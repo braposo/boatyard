@@ -1350,6 +1350,16 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     if (typeof root.querySelector === 'function') restoreFocus(root, { id })
   }
 
+  function drawRefresh(focus) {
+    // Rebuilding the Board can briefly shorten the page, and restoring focus can scroll it again.
+    // Read the position for this redraw only: the user may scroll or leave while the read is pending.
+    const page = state.phase === 'ok' && view === 'board' && !detail && !board.hidden ? document.scrollingElement : null
+    const top = page?.scrollTop
+    draw()
+    if (focus) restoreFocus(root, focus)
+    if (page && !board.hidden) page.scrollTop = top
+  }
+
   // `silent` is an event-driven refresh: no loading state, no flicker, and it never redraws over
   // something you are using (an open item, the Bots forms, a text field). A failure keeps what is shown.
   let again = null // what was asked for while a read was on its way: 'change' or, from a person, 'asked'
@@ -1365,7 +1375,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     if (!silent) {
       if (state.phase !== 'ok') state = { phase: 'loading' }
       if (botPage) botPage.cache = {} // Refresh reads the page's numbers again too
-      draw()
+      drawRefresh()
     }
     try {
       const answer = await withTimeout(Promise.resolve().then(() => (silent ? request('board.read', { silent: true }) : request('board.read'))), timeoutMs)
@@ -1396,9 +1406,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       return
     }
     try {
-      const keep = silent ? focusMark(root) : null
-      draw()
-      if (keep) restoreFocus(root, keep)
+      drawRefresh(silent ? focusMark(root) : null)
     } catch {
       // A render failure must never leave the screen on Reading with Refresh disabled.
       state = { phase: 'error', at: Date.now(), message: 'The board could not be shown. Try again.' }

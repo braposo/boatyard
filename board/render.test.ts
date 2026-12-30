@@ -64,6 +64,49 @@ const cli = async (args: string[]) => {
 }
 // The panel also reads the Status page when it opens. No test here may reach the real Orca.
 const offline = async (): Promise<string> => { throw Object.assign(new Error('offline'), { code: 'cli_missing' }) }
+test('Board refresh keeps the scroll position at each redraw while applying new data', async () => {
+  const root = new Node_('div')
+  const item = { id: 'fixture', number: 1, bot: 'Alpha', title: 'Before', status: 'planned', links: [], workers: [], projects: [] }
+  const data = { ok: true, items: [item], finished: [], finishedKnown: true, usage: [], usageKnown: true, bots: 1, botNames: ['Alpha'], fetchedAt: 1 }
+  let next = Promise.resolve(data)
+  let changed = () => {}
+  mount(root as any, async (name: string) => name === 'board.read' ? next : { ok: false }, { subscribe: (_event, handler) => { changed = handler } })
+  await settle()
+  const board = root.find(n => n.className === 'board')!
+  const page = { scrollTop: 900 }
+  const doc = document as any
+  doc.scrollingElement = page
+  const replace = board.replaceChildren.bind(board)
+  // Model the browser clamping the page when laying out the Board without the lists.
+  board.replaceChildren = (...children) => {
+    replace(...children)
+    if (!children.length) page.scrollTop = 0
+  }
+  try {
+    changed()
+    await settle()
+    assert.equal(page.scrollTop, 900)
+
+    let reply!: (answer: typeof data) => void
+    next = new Promise(resolve => { reply = resolve })
+    refreshOf(root).click()
+    assert.equal(page.scrollTop, 900)
+    page.scrollTop = 440
+    reply({ ...data, items: [{ ...item, title: 'After' }] })
+    await settle()
+    assert.equal(page.scrollTop, 440)
+    assert.ok(board.textContent.includes('After'))
+
+    switchOf(root, 'Archive').click()
+    assert.equal(page.scrollTop, 0)
+    refreshOf(root).click()
+    await settle()
+    assert.equal(page.scrollTop, 0)
+  } finally {
+    delete doc.scrollingElement
+  }
+})
+
 test('off the Status tab, board changes read Status at most once a minute, and the timer catches up', async () => {
   let now = 1_000_000
   let reads = 0
