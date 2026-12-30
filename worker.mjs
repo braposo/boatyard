@@ -21,6 +21,7 @@ import { readBoard, readDone, readLanes, readBotStats, readItem, readLedger, rea
 import { admit, buildChats, createOwnership, isBotPlace, linkedProjects, projectNamer, quietSince } from './board/status.mjs'
 import { MAX_FINISHED, liveWorkers, mergeFinished } from './board/ledger.mjs'
 import { closeIdleResult, closeIdleSummary, closeSummary, controlsFor, keepResult, pickChat, releaseResult, stopResult, stopSummary } from './board/controls.mjs'
+import { GROUPS, keyOfRow } from './board/statusgroups.mjs'
 import { normalizeBots, normalizeUsage } from './board/normalize.mjs'
 import { createStore } from './board/skillstore.mjs'
 import { createSetups } from './board/setupsstore.mjs'
@@ -337,7 +338,7 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
     let workersLast = null
     let workersInflight = null
     let workersEpoch = 0 // bumped by an action, so a read that started before it is not reused
-    let idleChats = [] // { id, bot } of the idle chats in the last workers.read
+    let idleChats = [] // { id, bot, project, provider } of the idle chats Close all may ask about, from the last workers.read
     handle('workers.read', () => {
       if (workersInflight) return workersInflight
       if (workersLast && now() - workersLast.at < MIN_GAP_MS) return workersLast.result
@@ -551,7 +552,8 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
           fetchedAt: now(),
           bots: bots.map((b) => b.name).filter((n) => !hiddenBots.includes(n)),
           chats,
-          idle: live.idle,
+          // With nothing to offer, no column offers it either.
+          idle: status.agents === null ? live.idle.map((t) => ({ ...t, closable: 0 })) : live.idle,
           idleClosable: closable.length,
           idleUnclosable: idle.length - closable.length,
           running,
@@ -696,7 +698,7 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
 
     // Stop and Close: planned here (nothing runs), run by action.apply with the one-use token.
     handle('workers.plan', (input) => {
-      if (input?.action === 'closeIdle') return planCloseIdle()
+      if (input?.action === 'closeIdle') return planCloseIdle(input.group)
       const row = rowFor(input)
       if (!row) return GONE
       const { dispatchId, terminalId, agentWorkspaceId, name } = row
@@ -733,13 +735,27 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
       }
       return { ok: false, message: 'That is not available for this worker any more. Refresh the list.' }
     })
-    // Close all: the idle chats of the last read, asked bot by bot. Orca decides which stay open.
-    function planCloseIdle() {
-      const chats = [...idleChats]
+    // Close all: the idle chats of the last read, in every Status column or one, asked bot by bot.
+    // Orca decides which stay open.
+    function planCloseIdle(group) {
+      if (group !== undefined && !(GROUPS.some(([mode]) => mode === group?.mode) && typeof group.label === 'string')) return { ok: false, message: 'That group could not be read. Refresh the list.' }
+      const chats = idleChats.filter((c) => !group || keyOfRow(c, group.mode) === group.label)
       if (!chats.length) return { ok: false, message: 'No idle chat to close. Refresh the list.' }
-      return { ok: true, count: chats.length, summary: closeIdleSummary(chats.length), token: addPending(() => closeIdle(chats)) }
+      return { ok: true, count: chats.length, summary: closeIdleSummary(chats.length, group?.label), token: addPending(() => closeIdle(chats, group)) }
     }
-    async function closeIdle(chats) {
+    // Read again at Confirm time: only a chat that is still idle, and still in that column, is asked.
+    async function stillIdle(chats, group) {
+      let again
+      try {
+        again = (await readStatusRows()).idleChats
+      } catch {
+        throw Object.assign(new Error('refused'), { code: 'refused', userMessage: 'The chats could not be read again, so none were closed.' })
+      }
+      const idle = new Set(again.filter((c) => !group || keyOfRow(c, group.mode) === group.label).map((c) => c.id))
+      return chats.filter((c) => idle.has(c.id))
+    }
+    async function closeIdle(planned, group) {
+      const chats = await stillIdle(planned, group)
       const byBot = new Map()
       for (const c of chats) byBot.set(c.bot, [...(byBot.get(c.bot) ?? []), c.id])
       let closed = 0
@@ -770,7 +786,7 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
       } finally {
         forgetWorkers()
       }
-      return closeIdleResult({ closed, already, reasons, unconfirmed }).message
+      return closeIdleResult({ closed, already, reasons, unconfirmed, skipped: planned.length - chats.length }).message
     }
     // A plain terminal is closed only if its agent is still there and still done at Confirm time.
     async function stillFinished(workspaceId, terminalId) {

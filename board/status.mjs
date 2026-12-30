@@ -186,12 +186,15 @@ export function buildChats({ agents, chatsByBot, tree, ownerOf, strict, skippedB
   // Which chats those counts are, for Close all. A chat with no bot has a null one.
   const idleChats = []
   const tally = (id, bot, project, provider) => {
-    // Orca never closes a Home Chat: it stays in the idle counts, out of Close all.
-    if (!chats.get(id)?.chat.home) idleChats.push({ id, bot })
     const k = JSON.stringify([bot, project, provider])
-    const t = tallies.get(k)
-    if (t) t.count += 1
-    else tallies.set(k, { bot, project, provider, count: 1 })
+    let t = tallies.get(k)
+    if (!t) tallies.set(k, (t = { bot, project, provider, count: 0, closable: 0 }))
+    t.count += 1
+    // Orca never closes a Home Chat, and a close is asked bot by bot, by a name that is safe to pass
+    // as an argument. Any other idle chat stays in the count, out of Close all.
+    if (chats.get(id)?.chat.home) return
+    idleChats.push({ id, bot, project, provider })
+    if (bot && !bot.startsWith('-')) t.closable += 1
   }
   const listed = new Set()
   // Running chats left off because nothing ties them to a bot: only counted.

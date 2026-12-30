@@ -223,3 +223,36 @@ test('groups and usage problems', () => {
   const trend = [{ provider: 'codex', session: { verdict: 'runs-out', runsOutAt: NOW + M } }]
   assert.deepEqual(usageProblems(usage, trend, NOW, until).map((x: any) => x.text), ['Session runs out in 1h, before reset', 'Week used up, back in 1h'])
 })
+
+test('each idle line closes only its own column, keeps identical labels as one column, and a declined or failed close keeps it', async () => {
+  let failing = false
+  const tally = (bot: string, count: number, closable: number) => ({ bot, project: null, provider: 'claude', count, closable })
+  const { root, calls } = await view(
+    () => list({ running: [worker(), worker({ key: 'k2', bot: 'Beta' })], idle: [tally('Alpha', 2, 1), tally('Beta', 1, 1), tally('Gamma', 1, 1)], idleClosable: 3 }),
+    (name) => (name === 'workers.plan' ? { ok: true, token: 't', summary: 'Sum' } : failing ? { ok: false, message: 'Orca did not answer.' } : { ok: true, message: 'Closed 1 chat.' })
+  )
+  const lines = () => cls(root, 'st-idle').map((n) => n.textContent)
+  assert.deepEqual(lines(), ['2 idle chats Close all 1', '1 idle chat Close all'])
+  const of = (label: string) => root.all((n) => n.tag === 'button' && n.attrs['aria-label']?.endsWith(`in ${label}`))[0]
+  assert.equal(of('Alpha').attrs['aria-label'], 'Close all 1 idle chat in Alpha')
+  of('Beta').click()
+  await settle()
+  assert.deepEqual(calls.at(-1), ['workers.plan', { action: 'closeIdle', group: { mode: 'bot', label: 'Beta' } }])
+  const column = (label: string) => cls(root, 'st-column').find((c) => c.attrs['aria-label'] === label)!
+  assert.equal(cls(column('Beta'), 'st-confirm').length, 1)
+  assert.equal(cls(column('Alpha'), 'st-confirm').length, 0)
+  assert.ok(of('Alpha').disabled, 'one confirm at a time')
+  press(root, 'Cancel')
+  assert.deepEqual(lines(), ['2 idle chats Close all 1', '1 idle chat Close all'])
+  assert.ok(!calls.some((c) => c[0] === 'action.apply'), 'declined closes nothing')
+  failing = true
+  of('Beta').click()
+  await settle()
+  press(root, 'Close chats')
+  await settle()
+  assert.ok(root.textContent.includes('Orca did not answer.'))
+  assert.deepEqual(lines(), ['2 idle chats Close all 1', '1 idle chat Close all'])
+  // Two bots' chats under one visible provider name are one column, closed as one.
+  press(root, 'AI provider')
+  assert.deepEqual(cls(root, 'st-idle').map((n) => n.textContent), ['4 idle chats Close all 3'])
+})

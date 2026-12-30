@@ -3,6 +3,7 @@
 // Output. A running row, Open chat, Go to terminal, Workspace and Keep open act on a click; Stop and
 // Close ask you to confirm inside the row first. Nothing is sent to a terminal, and nothing is kept: the output
 // lives in this view's memory.
+import { GROUPS, NO_BOT, NO_PROJECT, NO_PROVIDER, keyOfRow } from './statusgroups.mjs'
 import { isGithubPrUrl } from './normalize.mjs'
 import { friendlyModel, providerName } from './names.js'
 import { face } from './face.js'
@@ -30,10 +31,7 @@ export function age(since, now) {
 const rowAct = (w) => `row:${w.key ?? w.name}`
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
 const FAILED_MS = 24 * 60 * 60 * 1000
-export const GROUPS = [['bot', 'Bot'], ['project', 'Project'], ['provider', 'AI provider']]
-const NO_BOT = 'No known bot'
-const NO_PROJECT = 'No project'
-const NO_PROVIDER = 'Provider unknown'
+export { GROUPS }
 
 /** Providers used up or on course to be, from the same numbers the usage cards show. */
 export function usageProblems(usage, trend, now, until) {
@@ -51,20 +49,22 @@ export function usageProblems(usage, trend, now, until) {
   return out
 }
 
-const keyOfRow = (row, mode) => (mode === 'bot' ? row.bot ?? NO_BOT : mode === 'project' ? row.project ?? NO_PROJECT : providerName(row.agent ?? row.provider) || NO_PROVIDER)
-
 /** The columns for one grouping: each running chat and worker once. Only a group with something
- *  running gets a column; its idle chats are counted under it. */
+ *  running gets a column; its idle chats are counted under it, with how many Close all may ask about. */
 export function groupRows({ chats, running, idle, mode }) {
   const groups = new Map()
   const at = (label) => {
     let g = groups.get(label)
-    if (!g) groups.set(label, (g = { label, rows: [], idle: 0 }))
+    if (!g) groups.set(label, (g = { label, rows: [], idle: 0, closable: 0 }))
     return g
   }
   for (const c of chats) at(keyOfRow(c, mode)).rows.push({ ...c, kind: 'chat' })
   for (const w of running) at(keyOfRow(w, mode)).rows.push({ ...w, kind: 'worker' })
-  for (const t of idle ?? []) at(keyOfRow({ bot: t.bot, project: t.project, agent: t.provider }, mode)).idle += t.count
+  for (const t of idle ?? []) {
+    const g = at(keyOfRow({ bot: t.bot, project: t.project, agent: t.provider }, mode))
+    g.idle += t.count
+    g.closable += t.closable ?? 0
+  }
   const last = (g) => (g.label === NO_BOT || g.label === NO_PROJECT || g.label === NO_PROVIDER ? 1 : 0)
   return [...groups.values()].filter((g) => g.rows.length).sort((a, b) => last(a) - last(b) || b.rows.length - a.rows.length || a.label.localeCompare(b.label))
 }
@@ -87,7 +87,7 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
   const busy = new Set() // row keys with a Keep open on its way
   let ask = null // { id, phase: planning | ready | applying | error, token?, summary?, message? }: one paused-provider choice
   let flash = null // { ok, text }: the answer to the last Stop or Close
-  let all = null // the Close all confirm: { phase: planning | ready | applying | error, token?, summary?, message? }
+  let all = null // the Close all confirm: { phase: planning | ready | applying | error, group, token?, summary?, message? }; `group` is one column's { mode, label }, or null for every group
   let seq = 0
 
   const call = (name, input) =>
@@ -249,14 +249,17 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     await load()
   }
 
-  async function planAll() {
-    const box = { phase: 'planning' }
+  /** The control that opens one Close all confirm: a column's, or the bar's. */
+  const closeAct = (of) => (of ? `close-group:${of.label}` : 'close-all')
+
+  async function planAll(of = null) {
+    const box = { phase: 'planning', group: of }
     all = box
     flash = null
     draw()
     let a = null
     try {
-      a = await call('workers.plan', { action: 'closeIdle' })
+      a = await call('workers.plan', { action: 'closeIdle', ...(of ? { group: of } : {}) })
     } catch {}
     if (all !== box) return
     if (a && a.ok === true && typeof a.token === 'string') Object.assign(box, { phase: 'ready', token: a.token, summary: a.summary })
@@ -282,7 +285,7 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
   function confirmAllBox() {
     const wrap = el('div', 'confirm st-confirm')
     wrap.setAttribute('role', 'group')
-    wrap.setAttribute('aria-label', 'Close all idle chats')
+    wrap.setAttribute('aria-label', all.group ? `Close idle chats in ${all.group.label}` : 'Close all idle chats')
     const p = el('p', `confirm-line${all.phase === 'error' ? ' st-error' : ''}`, all.phase === 'planning' ? 'Preparing…' : all.phase === 'error' ? all.message : all.summary)
     p.setAttribute('role', 'status')
     const actions = el('div', 'st-buttons')
@@ -292,8 +295,9 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
       actions.append(yes)
     }
     const cancelAll = () => {
+      const back = closeAct(all.group)
       all = null
-      draw('close-all')
+      draw(back)
     }
     if (all.phase !== 'applying') actions.append(button('Cancel', 'btn', 'cancel-all', cancelAll, 'Cancel, keep the idle chats'))
     wrap.append(p, actions)
@@ -517,6 +521,8 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     const seg = el('div', 'seg')
     for (const [id, text] of GROUPS) {
       const b = button(text, 'seg-btn', `group:${id}`, () => {
+        // A column's confirm does not carry over to other columns.
+        if (all?.group && all.phase !== 'applying') all = null
         group = id
         draw(`group:${id}`)
       })
@@ -526,12 +532,15 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     by.append(label, seg)
     head.append(h, count, by)
     if (d.idleClosable > 0) {
-      const b = button('Close all', 'btn st-close-all', 'close-all', planAll, `Close all ${plural(d.idleClosable, 'idle chat', 'idle chats')}`)
+      const b = button('Close all', 'btn st-close-all', 'close-all', () => planAll(), `Close all ${plural(d.idleClosable, 'idle chat', 'idle chats')}`)
       b.disabled = Boolean(all)
       head.append(b)
     }
     sec.append(head)
-    if (all) sec.append(confirmAllBox())
+    const columns = groupRows({ chats: d.chats, running: d.running, idle: d.idle, mode: group })
+    // A column's confirm sits in that column. Should the column be gone, it moves up here.
+    const inColumn = all?.group && all.group.mode === group && columns.some((g) => g.label === all.group.label)
+    if (all && !inColumn) sec.append(confirmAllBox())
 
     const warn = []
     if (d.chatsKnown === false) warn.push('Some chats could not be read.')
@@ -542,7 +551,6 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     if (warn.length) sec.append(note(warn.join(' ')))
     if (flash) sec.append(note(flash.text, flash.ok ? '' : ' st-error'))
 
-    const columns = groupRows({ chats: d.chats, running: d.running, idle: d.idle, mode: group })
     const grid = el('div', 'st-columns')
     for (const g of columns) {
       const col = el('section', 'st-column')
@@ -554,7 +562,19 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
       ch.append(el('span', 'st-column-name', g.label), el('span', 'count', String(g.rows.length)))
       col.append(ch)
       for (const r of g.rows) col.append(card(r, t))
-      if (g.idle) col.append(el('p', 'st-idle', plural(g.idle, 'idle chat', 'idle chats')))
+      if (g.idle) {
+        const line = el('div', 'st-idle')
+        line.append(el('span', '', plural(g.idle, 'idle chat', 'idle chats')))
+        if (g.closable) {
+          const of = { mode: group, label: g.label }
+          const some = g.closable < g.idle
+          const b = button(some ? `Close all ${g.closable}` : 'Close all', 'btn st-close-group', closeAct(of), () => planAll(of), `Close all ${plural(g.closable, 'idle chat', 'idle chats')} in ${g.label}`)
+          b.disabled = Boolean(all)
+          line.append(b)
+        }
+        col.append(line)
+      }
+      if (inColumn && all.group.label === g.label) col.append(confirmAllBox())
       grid.append(col)
     }
     if (columns.length) sec.append(grid)

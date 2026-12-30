@@ -727,7 +727,8 @@ ol.model-list > .model::before { content: counter(model); flex: none; width: 14p
 .st-group-label { display: none; font-size: 12px; color: var(--by-dim); }
 .st-columns { display: flex; flex-direction: column; gap: 10px; }
 .st-column-name { min-width: 0; overflow-wrap: anywhere; }
-.st-idle { margin: 0; padding: 6px 12px; border-top: 1px solid var(--by-line); font-size: 12px; color: var(--by-dim); }
+.st-idle { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 6px 12px; border-top: 1px solid var(--by-line); font-size: 12px; color: var(--by-dim); }
+.st-column > .st-confirm { margin: 0 12px 8px; }
 .st-quiet, .st-note { margin: 0; font-size: 12px; color: var(--by-dim); overflow-wrap: anywhere; }
 .st-note.st-error { color: var(--by-danger); font-weight: 500; }
 .st-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; min-width: 0; padding: 8px 12px; border-top: 1px solid var(--by-line); }
