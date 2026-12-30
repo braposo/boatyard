@@ -7,7 +7,7 @@ import { GROUPS, NO_BOT, NO_PROJECT, NO_PROVIDER, keyOfRow } from './statusgroup
 import { isGithubPrUrl } from './normalize.mjs'
 import { friendlyModel, providerName } from './names.js'
 import { face } from './face.js'
-import { statusIcon } from './icons.js'
+import { icon, statusIcon } from './icons.js'
 
 const el = (tag, cls, text) => {
   const n = document.createElement(tag)
@@ -413,9 +413,15 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     }
   }
 
-  // Each tone is its own shape; the words beside it say the same.
+  // Each tone is its own shape; the words beside it say the same. A chat's mark is a speech bubble and
+  // a worker's a circle, so a chat and a worker in the same state still read apart: solid is working,
+  // an outline is waiting, and an outline with a mark is no activity.
   const TONE_ICON = { run: 'working', warn: 'waiting', bad: 'failed', ok: 'done', off: 'stopped' }
-  const dot = (tone, hollow) => statusIcon(hollow ? 'needs_you' : TONE_ICON[tone], 14)
+  const dot = (tone, hollow, chat = false) => {
+    if (!chat) return statusIcon(hollow ? 'needs_you' : TONE_ICON[tone], 14)
+    if (tone === 'run' && !hollow) return icon('chatrun', 14, 'st-chat')
+    return hollow ? icon('chatquiet', 14, 'st-needs') : icon('chat', 14, 'st-wait')
+  }
 
   /** What the column does not already say, one pill each: "Worker", "Ferry", "Claude Sonnet 5.6". */
   function facts(row) {
@@ -455,7 +461,7 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     if (chat) title = button(w.name, 'st-title st-go', `go:${w.key}`, () => openChat(w), `Open the chat ${w.name}`)
     else if (w.key && w.canOpenWorkspace) title = button(w.name, 'st-title st-go', `ws:${w.key}`, () => openWorkspace(w), `Open the workspace of ${w.name}`)
     else title = el('span', 'st-title', w.name)
-    name.append(dot(w.state === 'waiting' || w.quietSince ? 'warn' : 'run', Boolean(w.quietSince && w.state !== 'waiting')), title)
+    name.append(dot(w.state === 'waiting' || w.quietSince ? 'warn' : 'run', Boolean(w.quietSince && w.state !== 'waiting'), w.kind === 'chat'), title)
     const pills = el('p', 'st-facts st-pills')
     pills.append(...facts(w).map((f) => el('span', 'st-pill', f)))
     text.append(name, pills, el('p', `st-state${line.warn ? ' st-warn' : ''}`, line.text))

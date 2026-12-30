@@ -270,3 +270,13 @@ test('an all-idle page keeps every group reachable, and a group of Home Chats on
   assert.deepEqual(calls.at(-1), ['workers.plan', { action: 'closeIdle', group: { mode: 'bot', label: 'Alpha' } }])
   assert.equal(cls(root, 'st-confirm').length, 1)
 })
+
+test('a chat and a worker in the same working state have different marks', async () => {
+  const { root } = await view(() => list({ chats: [chat()], running: [worker()] }))
+  const svgs = root.all((n) => n.tag === 'svg')
+  const chatMark = svgs.find((n) => n.attrs.class?.includes('st-chat'))
+  const workerMark = svgs.find((n) => n.attrs.class?.includes('st-run'))
+  assert.ok(chatMark && workerMark, 'each row has its own mark')
+  assert.deepEqual(chatMark.children.map((n) => n.tag), ['path'], 'a chat is a speech bubble')
+  assert.deepEqual(workerMark.children.map((n) => n.tag), ['circle', 'path'], 'a worker is a circle')
+})

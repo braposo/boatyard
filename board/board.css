@@ -31,6 +31,7 @@ body {
   --by-needs-line: light-dark(#ecd08c, #54451a);
   --by-run: light-dark(#1d63c4, #7cb7ff);
   --by-wait: light-dark(#6d45c0, #c4a7f5);
+  --by-chat: light-dark(#0f766e, #5eead4);
   --by-ok: light-dark(#157a3c, #86efac);
   --by-link: light-dark(#1d5fc0, #8ab8ff);
   --by-warn: var(--by-needs);
@@ -46,6 +47,7 @@ body {
 .ic { flex: none; display: block; }
 .st-needs { color: var(--by-needs); }
 .st-run { color: var(--by-run); }
+.st-chat { color: var(--by-chat); }
 .st-wait { color: var(--by-wait); }
 .st-plan, .st-cancelled { color: var(--by-dim); }
 .st-done { color: var(--by-ok); }

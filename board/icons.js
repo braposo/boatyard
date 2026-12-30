@@ -22,6 +22,8 @@ const SHAPES = {
   expand: [path('M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7')],
   back: [path('M19 12H5M11 6l-6 6 6 6')],
   chat: [path('M4 5h16v11H9l-5 4z')],
+  chatrun: [path('M4 5h16v11H9l-5 4z', { fill: 'currentColor' })],
+  chatquiet: [path('M4 5h16v11H9l-5 4z'), path('M12 8v3.5M12 13.2v.01')],
   ext: [path('M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5')],
   pr: [circle(6, 6, 2.5), circle(6, 18, 2.5), circle(18, 18, 2.5), path('M6 8.5v7M18 15.5V9a3 3 0 0 0-3-3h-3')],
   link: [path('M9 15l6-6M10 6l2-2a5 5 0 0 1 7 7l-2 2M14 18l-2 2a5 5 0 0 1-7-7l2-2')],
