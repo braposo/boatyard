@@ -15,11 +15,15 @@ Read the project's `marketing.md` first, and its "What we learned" lines, so not
 
 A test between two versions needs many people in each. For the usual standard (95% confidence, 80% power):
 
+"20% more" is relative, such as 10% to 12%.
+
 | Share who act today | To detect 20% more | To detect 50% more |
 | --- | --- | --- |
 | 1% | 43,000 each | 7,700 each |
 | 5% | 8,200 each | 1,500 each |
 | 10% | 3,800 each | 690 each |
+
+No users yet? Write "baseline unknown", watch five people who did not build it instead, and set the target as a count, such as 4 of 5.
 
 If it would take more than about six weeks to reach that, do not split people into versions. Do one of these:
 
@@ -29,12 +33,15 @@ If it would take more than about six weeks to reach that, do not split people in
 
 ## Write it down before it starts
 
+Put the plan on the test's item and set a reminder for the end date.
+
 - **Because** we saw this, with its source,
 - **we think** this one change
 - **will** move this number from here to there,
 - **for** these people, **by** this date.
 - **We stop early if** this gets worse.
 - **If it works** we do this. **If not** we do that.
+- **If too few** take part by the date, we report the counts and call it not tested.
 
 ## Read it
 

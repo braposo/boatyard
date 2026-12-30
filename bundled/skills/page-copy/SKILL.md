@@ -23,7 +23,7 @@ Read the project's `marketing.md` first.
 2. Open with what it is and who it is for. A stranger should understand after one line.
 3. Order the page by the reader's questions: what is it, is it for me, does it work, what does it cost me, how do I start.
 4. Give each section one idea.
-5. Put limits and warnings next to the thing they limit.
+5. Put limits and warnings next to the thing they limit, and beside a risky step, how to undo it.
 6. Say on the button what happens when you press it.
 
 ## Test every line
@@ -38,5 +38,7 @@ Read the project's `marketing.md` first.
 - Do not upgrade a fact. "Syncs every hour" is not "always up to date".
 - Do not hint at what you cannot say, such as "trusted by many" without a count.
 - When a claim has no proof, leave it out, say so, and name what would prove it.
+
+A release note says the version, what is new, how to get it, the risks, the known limits and where to report a fault.
 
 Emails also need a true subject line, one request, and a way to stop them if they go to a list.

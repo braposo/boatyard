@@ -11,7 +11,7 @@ If `~/.orca/boatyard/live/rules.md` exists, it wins over this skill.
 
 Read the project's `marketing.md` first. Drafts only: your owner posts.
 
-1. **One place at a time.** Look up its current length limit, link rules and rules on self-promotion, and note the date. They change, so do not rely on memory.
+1. **One place at a time.** Look up its current length limit, link rules and rules on self-promotion, and note the date. They change, so do not rely on memory. If it bans AI-written or AI-edited text, do not draft for it: give your owner the facts and limits to write from.
 2. **Start from something real.** A thing you made, a problem you hit, a number, a picture. If there is nothing real to show, say there is no post yet.
 3. **First line.** Say the interesting fact. No teasing, no "you won't believe".
 4. **Write for people there.** A forum post explains how it was made and what is not good yet. A short post says one thing and shows it.
