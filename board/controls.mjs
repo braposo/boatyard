@@ -52,7 +52,7 @@ export function stopResult(r, name) {
   return { ok: true, message: text }
 }
 
-export const closeIdleSummary = (n) => `Close ${n} idle ${n === 1 ? 'chat' : 'chats'}? History stays, and a closed chat can be opened again. Orca leaves some open, such as a Home Chat or one with open items.`
+export const closeIdleSummary = (n) => `Close ${n} idle ${n === 1 ? 'chat' : 'chats'}? History stays, and a closed chat can be opened again. Home Chats are not included. Orca leaves some open, such as one with open items.`
 
 /** One line: how many closed, how many Orca said it left open with its own reason for each group, and
  *  how many it did not answer for, which may or may not have closed. */

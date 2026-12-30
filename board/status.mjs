@@ -186,7 +186,8 @@ export function buildChats({ agents, chatsByBot, tree, ownerOf, strict, skippedB
   // Which chats those counts are, for Close all. A chat with no bot has a null one.
   const idleChats = []
   const tally = (id, bot, project, provider) => {
-    idleChats.push({ id, bot })
+    // Orca never closes a Home Chat: it stays in the idle counts, out of Close all.
+    if (!chats.get(id)?.chat.home) idleChats.push({ id, bot })
     const k = JSON.stringify([bot, project, provider])
     const t = tallies.get(k)
     if (t) t.count += 1
