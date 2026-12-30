@@ -41,7 +41,8 @@ test('no setup or template card has a field over Orca’s limit, moved, or missi
       assert.equal(arg(card, '--reports'), t.reports ?? '', label)
       assert.equal(arg(card, '--watches'), t.watches ?? '', label)
       assert.ok(arg(card, '--does').startsWith(t.does), label)
-      for (const line of [RULES_LINE, 'live/setups.md', t.coding ? PROOF_LINE : '', t.when ?? '']) assert.ok(told(card).includes(line), `${label}: ${line}`)
+      // A finished card names its own guide, and the guide sends the bot to the rules and the chart.
+      for (const line of t.cardPacks ? [`live/${t.id}.md`] : [RULES_LINE, 'live/setups.md', t.coding ? PROOF_LINE : '', t.when ?? '']) assert.ok(told(card).includes(line), `${label}: ${line}`)
       for (const f of card.files) assert.ok(arg(card, '--does').includes(f.dir === 'cards' ? f.name : f.name.replace('.txt', '')), `${label}: ${f.name}`)
       assert.ok(card.skillsOnCard && arg(card, '--does').includes('live/add-skills '), label)
     }
@@ -50,7 +51,7 @@ test('no setup or template card has a field over Orca’s limit, moved, or missi
 
 test('the longest form a person can fill in stays within the limits too', () => {
   const x = (n: number) => 'x'.repeat(n)
-  const long = { name: x(40), purpose: x(200), watches: x(200), does: x(200), reports: x(200), coding: true }
+  const long = { name: x(40), purpose: x(200), watches: x(200), does: x(230), reports: x(200), coding: true }
   for (const [kind, packs] of Object.entries(PACKS)) {
     const extra = { skills: [...new Set(Object.values(packs).flat())], packs: Object.keys(packs), when: x(200) }
     const card: any = buildCreate(long, [], extra)
@@ -86,7 +87,8 @@ test('every card the running plugin builds fits, its files are written, and its 
   const live = defaults.paths.live
   const setups = read(join(live, 'setups.md'))
   const commands = [all.shipwright.text.split('\n\n')[1], built.command, offered.command, handed.text.split('\n\n')[1], ...setups.match(/^orca bot create .*$/gm)!]
-  assert.equal(commands.length, 4 + DEFAULTS.setups[0].bots.length)
+  // A bot in two setups is listed in both.
+  assert.equal(commands.length, 4 + DEFAULTS.setups.flatMap((s: any) => s.bots).length)
   for (const [i, command] of commands.entries()) {
     for (const [field, max] of Object.entries(CARD_LIMITS)) {
       const value = new RegExp(`--${field} ('([^']*)'|\\S+)`).exec(command)

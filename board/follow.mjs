@@ -6,7 +6,7 @@ export const FOLLOW_TYPES = ['small', 'normal', 'complex', 'hard']
 export const SWITCH_GAP = 20
 
 /** The roles Boatyard ships that do the heavier work. The Janitor's card fixes its own model. */
-const COMPLEX_ROLES = ['engineering lead', 'bug fixer', 'shipwright']
+const COMPLEX_ROLES = ['engineering lead', 'bug fixer', 'security', 'shipwright']
 
 /** The type of work a bot starts with, or null for a bot that is never offered the switch. */
 export function roleType(name) {

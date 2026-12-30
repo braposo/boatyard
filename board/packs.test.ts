@@ -78,7 +78,9 @@ test('a listed poteto-mode is shown, and nothing tells Codex to hide it', async 
 })
 
 test('each shipped folder that came from pstack keeps its licence', () => {
-  assert.deepEqual([...shippedNames].sort(), ['blast-radius', 'create-verification-skill', 'deep-research', 'diagnosing-bugs', 'frontend-design', 'grill-me', 'home-chat-cleanup', 'last30days', 'maintain-verification-skill', 'poteto-mode', 'sync-memory', 'unslop', 'writing-for-agents'])
+  assert.deepEqual([...shippedNames].sort(), ['blast-radius', 'create-verification-skill', 'deep-research', 'diagnosing-bugs', 'frontend-design', 'grill-me', 'growth-test', 'home-chat-cleanup', 'last30days', 'launch-plan', 'maintain-verification-skill', 'marketing-brief', 'page-copy', 'poteto-mode', 'security-check', 'social-posts', 'sync-memory', 'unslop', 'writing-for-agents'])
+  assert.match(read(join(SKILLS, 'security-check', 'LICENSE.txt')), /Cloudflare, Inc\./)
+  for (const n of DEFAULTS.packs.marketing) assert.match(read(join(SKILLS, n, 'LICENSE.txt')), /Copyright \(c\) 2025 Corey Haines/, n)
   for (const n of ['poteto-mode', 'blast-radius', 'unslop', 'create-verification-skill', 'maintain-verification-skill']) {
     const text = read(join(SKILLS, n, 'LICENSE.txt'))
     assert.match(text, /Copyright \(c\) 2026 Lauren Tan[^]*Copyright \(c\) 2026 Asuma Yamada/, n)
@@ -136,7 +138,7 @@ test('nothing shipped names a deleted skill', () => {
   const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]))
   const root = join(BUNDLED, '..')
   // add-skills and the shared-folder support name these on purpose; pick.mjs is the model picker.
-  const files = [...walk(SKILLS), ...walk(join(root, 'templates')), ...['defaults.json', 'needs.json', 'coordinator.md', 'shipwright.md', 'janitor.md', 'checkup.md', 'handoffs.md'].map((f) => join(BUNDLED, f))]
+  const files = [...walk(SKILLS), ...walk(join(root, 'templates')), ...['defaults.json', 'needs.json', 'coordinator.md', 'shipwright.md', 'janitor.md', 'checkup.md', 'handoffs.md', 'security.md', 'marketing-lead.md', 'writer.md', 'growth.md'].map((f) => join(BUNDLED, f))]
   assert.deepEqual(files.flatMap((f) => (match.exec(read(f)) ? [`${relative(root, f)}: ${match.exec(read(f))![0]}`] : [])), [])
 })
 
