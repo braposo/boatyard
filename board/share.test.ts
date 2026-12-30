@@ -334,6 +334,20 @@ test('a restore puts shipped settings left at their default back, and keeps what
   m.done()
 })
 
+test('a snapshot keeps the weekly line, 101 (off) included, and a restore puts it back', async () => {
+  const m = machine()
+  const file = join(m.root, 'settings.json')
+  writeFileSync(file, JSON.stringify({ weeklyPercent: 101 }))
+  await (await m.setups.plan({ kind: 'setups.snapshot' }) as any).exec()
+  const [name] = m.snapshots()
+  writeFileSync(file, JSON.stringify({ weeklyPercent: 90 }))
+  const p: any = await m.setups.plan({ kind: 'setups.restore', snapshot: name })
+  assert.ok(p.summary.join('\n').includes('weeklyPercent: “90” becomes “101”'), p.summary.join('\n'))
+  await p.exec()
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).weeklyPercent, 101)
+  m.done()
+})
+
 test('the panel is told of a turned-off skill, so it can offer a new name', async () => {
   const from = machine(['Alpha'])
   skill(join(from.botDir('Alpha'), 'skills'), 'invented-skill')

@@ -85,7 +85,8 @@ export const oneLine = (v, max = 200) => (typeof v === 'string' ? v.replace(/[\u
 // ---- settings ----
 const CONTROL = /[\u0000-\u001f\u007f\u2028\u2029]/
 const PLAIN_NAME = /^[A-Za-z0-9._:/ -]{1,100}$/
-const NUMBERS = { waitMinutes: 600, shortPercent: 100, aheadPoints: 100, limitPercent: 100 }
+// A weeklyPercent of 101 turns the weekly line off.
+const NUMBERS = { waitMinutes: 600, shortPercent: 100, aheadPoints: 100, weeklyPercent: 101, limitPercent: 100 }
 
 /** Settings from a zip, keeping only what Boatyard itself would have saved. */
 export function cleanSettings(raw) {
