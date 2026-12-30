@@ -136,7 +136,7 @@ For models, each type of work has its own order to try, and the model picker tak
 
 ## What is running right now?
 
-**Status** shows your usage cards, with a warning on a provider near its limit, and every chat and worker running now, grouped by bot, project or AI provider. One that waits for you, or has had no activity for 15 minutes, is marked in amber. Close the idle chats with **Close all**, open a chat, or stop a worker, read the last 20 lines of its terminal or go to it. Finished workers are at the bottom. Stop and Close ask you to confirm. Private and paused bots stay off this page.
+**Status** shows your usage cards, with a warning on a provider near its limit, and every chat and worker running now, grouped by bot, project or AI provider. One that waits for you, or has had no activity for 15 minutes, is marked in amber. Close a group's idle chats with **Close all**, open a chat, or stop a worker, read the last 20 lines of its terminal or go to it. Finished workers are at the bottom. Stop and Close ask you to confirm. Private and paused bots stay off this page.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/status-phone-dark.png">

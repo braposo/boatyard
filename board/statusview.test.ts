@@ -52,10 +52,9 @@ test('age is plain and compact', () => {
 test('each running chat and worker is one card; grouping switches; no output until asked', async () => {
   const { v, root, calls } = await view(() => list({ chats: [chat()], running: [worker()], idle: [{ bot: 'Gamma', project: null, provider: 'claude', count: 2 }] }))
   const columns = () => cls(root, 'st-column').map((c) => c.attrs['aria-label'])
-  assert.deepEqual(columns(), ['Alpha', 'Beta'])
+  assert.deepEqual(columns(), ['Alpha', 'Beta', 'Gamma'], 'a group with only idle chats has a column')
   assert.ok(root.textContent.includes('1 chat, 1 worker'))
-  assert.ok(!root.textContent.includes('Nothing running'), 'a group with nothing running is not listed')
-  assert.ok(!root.textContent.includes('Gamma'))
+  assert.ok(!root.textContent.includes('Nothing is running'))
   assert.equal(cls(root, 'st-card').length, 2)
   assert.deepEqual(calls.map((c) => c[0]), ['workers.read'])
   press(root, 'Project')
@@ -215,8 +214,9 @@ test('a failed read says so and can be tried again', async () => {
 
 test('groups and usage problems', () => {
   const idle = [{ bot: 'Alpha', project: null, provider: 'codex', count: 1 }]
-  for (const [mode, label] of [['bot', 'No known bot'], ['project', 'Ferry'], ['provider', 'Claude']]) {
-    assert.deepEqual(groupRows({ chats: [], running: [worker({ bot: null })], idle, mode }).map((c) => c.label), [label], mode)
+  // A group with only idle chats follows the running ones; unknown names come last.
+  for (const [mode, labels] of [['bot', ['Alpha', 'No known bot']], ['project', ['Ferry', 'No project']], ['provider', ['Claude', 'Codex']]] as const) {
+    assert.deepEqual(groupRows({ chats: [], running: [worker({ bot: null })], idle, mode }).map((c) => c.label), labels, mode)
   }
   const until = () => 'in 1h'
   const usage = [{ provider: 'codex', session: { usedPercent: 40 }, weekly: { usedPercent: 100, resetsAt: NOW + M } }]
@@ -228,11 +228,12 @@ test('each idle line closes only its own column, keeps identical labels as one c
   let failing = false
   const tally = (bot: string, count: number, closable: number) => ({ bot, project: null, provider: 'claude', count, closable })
   const { root, calls } = await view(
-    () => list({ running: [worker(), worker({ key: 'k2', bot: 'Beta' })], idle: [tally('Alpha', 2, 1), tally('Beta', 1, 1), tally('Gamma', 1, 1)], idleClosable: 3 }),
+    () => list({ running: [worker(), worker({ key: 'k2', bot: 'Beta' })], idle: [tally('Alpha', 2, 1), tally('Beta', 1, 1), tally('Gamma', 1, 1)] }),
     (name) => (name === 'workers.plan' ? { ok: true, token: 't', summary: 'Sum' } : failing ? { ok: false, message: 'Orca did not answer.' } : { ok: true, message: 'Closed 1 chat.' })
   )
   const lines = () => cls(root, 'st-idle').map((n) => n.textContent)
-  assert.deepEqual(lines(), ['2 idle chats Close all 1', '1 idle chat Close all'])
+  assert.deepEqual(lines(), ['2 idle chats Close all 1', '1 idle chat Close all', '1 idle chat Close all'])
+  assert.equal(cls(root, 'st-close-all').length, 0, 'no page-wide Close all')
   const of = (label: string) => root.all((n) => n.tag === 'button' && n.attrs['aria-label']?.endsWith(`in ${label}`))[0]
   assert.equal(of('Alpha').attrs['aria-label'], 'Close all 1 idle chat in Alpha')
   of('Beta').click()
@@ -243,7 +244,7 @@ test('each idle line closes only its own column, keeps identical labels as one c
   assert.equal(cls(column('Alpha'), 'st-confirm').length, 0)
   assert.ok(of('Alpha').disabled, 'one confirm at a time')
   press(root, 'Cancel')
-  assert.deepEqual(lines(), ['2 idle chats Close all 1', '1 idle chat Close all'])
+  assert.deepEqual(lines(), ['2 idle chats Close all 1', '1 idle chat Close all', '1 idle chat Close all'])
   assert.ok(!calls.some((c) => c[0] === 'action.apply'), 'declined closes nothing')
   failing = true
   of('Beta').click()
@@ -251,8 +252,21 @@ test('each idle line closes only its own column, keeps identical labels as one c
   press(root, 'Close chats')
   await settle()
   assert.ok(root.textContent.includes('Orca did not answer.'))
-  assert.deepEqual(lines(), ['2 idle chats Close all 1', '1 idle chat Close all'])
+  assert.deepEqual(lines(), ['2 idle chats Close all 1', '1 idle chat Close all', '1 idle chat Close all'])
   // Two bots' chats under one visible provider name are one column, closed as one.
   press(root, 'AI provider')
   assert.deepEqual(cls(root, 'st-idle').map((n) => n.textContent), ['4 idle chats Close all 3'])
+  assert.equal(button(root, 'Close all').length, 0)
+})
+
+test('an all-idle page keeps every group reachable, and a group of Home Chats only shows its count', async () => {
+  const tally = (bot: string | null, count: number, closable: number) => ({ bot, project: null, provider: 'claude', count, closable })
+  const { root, calls } = await view(() => list({ idle: [tally('Alpha', 1, 1), tally('Gamma', 1, 0), tally(null, 1, 0)] }), (name) => (name === 'workers.plan' ? { ok: true, token: 't', summary: 'Sum' } : { ok: true }))
+  assert.ok(root.textContent.includes('Nothing is running.'))
+  assert.deepEqual(cls(root, 'st-column').map((c) => c.attrs['aria-label']), ['Alpha', 'Gamma', 'No known bot'])
+  assert.deepEqual(cls(root, 'st-idle').map((n) => n.textContent), ['1 idle chat Close all', '1 idle chat', '1 idle chat'])
+  press(root, 'Close all')
+  await settle()
+  assert.deepEqual(calls.at(-1), ['workers.plan', { action: 'closeIdle', group: { mode: 'bot', label: 'Alpha' } }])
+  assert.equal(cls(root, 'st-confirm').length, 1)
 })

@@ -720,10 +720,9 @@ ol.model-list > .model::before { content: counter(model); flex: none; width: 14p
 .st-running, .st-finished { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .st-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .st-count { margin: 0; font-size: 12px; color: var(--by-dim); }
-.st-group { display: flex; align-items: center; gap: 8px; flex: 1 1 calc(100% - 96px); min-width: 0; }
+.st-group { display: flex; align-items: center; gap: 8px; flex: 1 1 100%; min-width: 0; }
 .st-group .seg { flex: 1; }
-/* In the sidebar the group control and Close all share the bar's second line. */
-.st-close-all { margin-left: auto; }
+/* In the sidebar the group control has the bar's second line. */
 .st-group-label { display: none; font-size: 12px; color: var(--by-dim); }
 .st-columns { display: flex; flex-direction: column; gap: 10px; }
 .st-column-name { min-width: 0; overflow-wrap: anywhere; }
@@ -767,7 +766,6 @@ ol.model-list > .model::before { content: counter(model); flex: none; width: 14p
   .st-usage, .st-running { order: 0; }
   .st-finished { order: 0; }
   .st-group { flex: 0 0 auto; margin-left: auto; }
-  .st-group ~ .st-close-all { margin-left: 0; }
   .st-group-label { display: inline; }
   /* Title over its pills and state, with the buttons beside them. */
   .st-main { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }

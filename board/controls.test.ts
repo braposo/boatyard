@@ -417,11 +417,12 @@ test('Close all asks Orca to close only the idle chats, once confirmed, and says
     }
   })
   const r = await s.read()
-  assert.equal(r.idleClosable, 2)
+  assert.equal(r.idle.reduce((n: number, t: any) => n + t.closable, 0), 2)
   assert.ok(!JSON.stringify(r).includes(IDLE), 'idle chat ids stay in the worker')
   const closes = () => s.ran.filter((a) => a[1] === 'chats' && a[2] === 'close')
-  const plan = await req(s, 'workers.plan', { action: 'closeIdle' })
-  assert.match(plan.summary, /^Close 2 idle chats\?/)
+  assert.equal((await req(s, 'workers.plan', { action: 'closeIdle' })).ok, false, 'there is no close of every column')
+  const plan = await req(s, 'workers.plan', ALPHA)
+  assert.match(plan.summary, /^Close 2 idle chats in Alpha Bot\?/)
   assert.deepEqual(closes(), [], 'planning closes nothing')
   const done = await req(s, 'action.apply', { token: plan.token })
   assert.deepEqual(closes(), [['bot', 'chats', 'close', IDLE, HELD, '--bot', 'Alpha Bot', '--json']])
@@ -429,6 +430,8 @@ test('Close all asks Orca to close only the idle chats, once confirmed, and says
   assert.equal((await req(s, 'action.apply', { token: plan.token })).ok, false, 'a token is used once')
   await s.worker.deactivate()
 })
+
+const ALPHA = { action: 'closeIdle', group: { mode: 'bot', label: 'Alpha Bot' } }
 
 // Close all when `bot chats close` does not answer for every chat. Invented ids and names.
 const idleId = (n: number) => `77777777-7777-4777-8777-${String(n).padStart(12, '0')}`
@@ -444,7 +447,7 @@ async function closeAll(count: number, answer: (ids: string[], call: number) => 
     }
   })
   await s.read()
-  const plan = await req(s, 'workers.plan', { action: 'closeIdle' })
+  const plan = await req(s, 'workers.plan', ALPHA)
   const done = await req(s, 'action.apply', { token: plan.token })
   await s.worker.deactivate()
   return done.message as string
@@ -473,14 +476,18 @@ test('a column\u2019s Close all asks only about that column\u2019s idle chats th
   const s = await setup({
     run: (k) => {
       if (k === 'agent list --json') return ok({ agents: Object.entries(states).map(([id, state]) => ({ orcaSessionId: id, kind: 'chat', agent: 'claude', state, title: 'Invented chat' })) })
-      if (k === 'bot chats --bot Alpha Bot --all --json') return ok({ bot: 'Alpha Bot', chats: [chat(A, 'Tide'), chat(B, 'Tide'), chat(WOKE, 'Tide'), chat(OTHER, 'Lamp'), chat(BUSY, 'Tide'), chat(CHAT_HOME, 'Tide', true)] })
+      if (k === 'bot list --json') return ok({ bots: [{ id: 'b1', name: 'Alpha Bot', agent: 'claude', paused: false, linked: [], chats: { count: 6, home: true } }, { id: 'b2', name: 'Quiet Bot', agent: 'claude', paused: true, linked: [], chats: { count: 1, home: false } }] })
+      if (k === 'bot work list --bot Quiet Bot --json') return ok({ botName: 'Quiet Bot', items: [], workspaces: [] })
+      if (k === 'bot chats --bot Alpha Bot --all --json') return ok({ bot: 'Alpha Bot', chats: [chat(A, 'Tide'), chat(B, 'Tide'), chat(WOKE, 'Tide'), chat(OTHER, 'Lamp'), chat(BUSY, 'Tide'), chat(CHAT_HOME, 'Tide', true), chat(CHAT_NEW, 'Home only', true)] })
+      if (k === 'bot chats --bot Quiet Bot --all --json') return ok({ bot: 'Quiet Bot', chats: [chat(idleId(6), 'Secret')] })
       if (k.startsWith('bot chats close ')) return closedAll(k.split(' ').slice(3, -3))
       return undefined
     }
   })
   const r = await s.read()
   const column = (label: string) => r.idle.filter((t: any) => t.project === label).reduce((n: number, t: any) => [n[0] + t.count, n[1] + t.closable], [0, 0])
-  assert.deepEqual([column('Tide'), column('Lamp')], [[4, 3], [1, 1]])
+  assert.deepEqual([column('Tide'), column('Lamp'), column('Home only'), column('Secret')], [[4, 3], [1, 1], [1, 0], [0, 0]])
+  for (const group of [{ mode: 'project', label: 'Home only' }, { mode: 'project', label: 'Secret' }, { mode: 'bot', label: 'Quiet Bot' }]) assert.equal((await req(s, 'workers.plan', { action: 'closeIdle', group })).ok, false, group.label)
   const closes = () => s.ran.filter((a) => a[1] === 'chats' && a[2] === 'close')
   assert.equal((await req(s, 'workers.plan', { action: 'closeIdle', group: { mode: 'nope', label: 'Tide' } })).ok, false)
   assert.equal((await req(s, 'workers.plan', { action: 'closeIdle', group: { mode: 'project', label: 'Nothing here' } })).ok, false)

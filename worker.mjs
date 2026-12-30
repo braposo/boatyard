@@ -554,8 +554,6 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
           chats,
           // With nothing to offer, no column offers it either.
           idle: status.agents === null ? live.idle.map((t) => ({ ...t, closable: 0 })) : live.idle,
-          idleClosable: closable.length,
-          idleUnclosable: idle.length - closable.length,
           running,
           finished,
           paused: cards,
@@ -735,13 +733,13 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
       }
       return { ok: false, message: 'That is not available for this worker any more. Refresh the list.' }
     })
-    // Close all: the idle chats of the last read, in every Status column or one, asked bot by bot.
-    // Orca decides which stay open.
+    // Close all: one Status column's idle chats of the last read, asked bot by bot. Orca decides which
+    // stay open.
     function planCloseIdle(group) {
-      if (group !== undefined && !(GROUPS.some(([mode]) => mode === group?.mode) && typeof group.label === 'string')) return { ok: false, message: 'That group could not be read. Refresh the list.' }
-      const chats = idleChats.filter((c) => !group || keyOfRow(c, group.mode) === group.label)
+      if (!(GROUPS.some(([mode]) => mode === group?.mode) && typeof group.label === 'string')) return { ok: false, message: 'That group could not be read. Refresh the list.' }
+      const chats = idleChats.filter((c) => keyOfRow(c, group.mode) === group.label)
       if (!chats.length) return { ok: false, message: 'No idle chat to close. Refresh the list.' }
-      return { ok: true, count: chats.length, summary: closeIdleSummary(chats.length, group?.label), token: addPending(() => closeIdle(chats, group)) }
+      return { ok: true, count: chats.length, summary: closeIdleSummary(chats.length, group.label), token: addPending(() => closeIdle(chats, group)) }
     }
     // Read again at Confirm time: only a chat that is still idle, and still in that column, is asked.
     async function stillIdle(chats, group) {
@@ -751,7 +749,7 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
       } catch {
         throw Object.assign(new Error('refused'), { code: 'refused', userMessage: 'The chats could not be read again, so none were closed.' })
       }
-      const idle = new Set(again.filter((c) => !group || keyOfRow(c, group.mode) === group.label).map((c) => c.id))
+      const idle = new Set(again.filter((c) => keyOfRow(c, group.mode) === group.label).map((c) => c.id))
       return chats.filter((c) => idle.has(c.id))
     }
     async function closeIdle(planned, group) {

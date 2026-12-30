@@ -49,8 +49,8 @@ export function usageProblems(usage, trend, now, until) {
   return out
 }
 
-/** The columns for one grouping: each running chat and worker once. Only a group with something
- *  running gets a column; its idle chats are counted under it, with how many Close all may ask about. */
+/** The columns for one grouping: each running chat and worker once. A group with something running
+ *  or an idle chat gets a column; its idle chats are counted in it, with how many Close all may ask about. */
 export function groupRows({ chats, running, idle, mode }) {
   const groups = new Map()
   const at = (label) => {
@@ -66,7 +66,7 @@ export function groupRows({ chats, running, idle, mode }) {
     g.closable += t.closable ?? 0
   }
   const last = (g) => (g.label === NO_BOT || g.label === NO_PROJECT || g.label === NO_PROVIDER ? 1 : 0)
-  return [...groups.values()].filter((g) => g.rows.length).sort((a, b) => last(a) - last(b) || b.rows.length - a.rows.length || a.label.localeCompare(b.label))
+  return [...groups.values()].filter((g) => g.rows.length || g.idle).sort((a, b) => last(a) - last(b) || b.rows.length - a.rows.length || a.label.localeCompare(b.label))
 }
 
 /**
@@ -87,7 +87,7 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
   const busy = new Set() // row keys with a Keep open on its way
   let ask = null // { id, phase: planning | ready | applying | error, token?, summary?, message? }: one paused-provider choice
   let flash = null // { ok, text }: the answer to the last Stop or Close
-  let all = null // the Close all confirm: { phase: planning | ready | applying | error, group, token?, summary?, message? }; `group` is one column's { mode, label }, or null for every group
+  let all = null // the Close all confirm: { phase: planning | ready | applying | error, group, token?, summary?, message? }; `group` is one column's { mode, label }
   let seq = 0
 
   const call = (name, input) =>
@@ -249,17 +249,17 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     await load()
   }
 
-  /** The control that opens one Close all confirm: a column's, or the bar's. */
-  const closeAct = (of) => (of ? `close-group:${of.label}` : 'close-all')
+  /** The control that opens a column's Close all confirm. */
+  const closeAct = (of) => `close-group:${of.label}`
 
-  async function planAll(of = null) {
+  async function planAll(of) {
     const box = { phase: 'planning', group: of }
     all = box
     flash = null
     draw()
     let a = null
     try {
-      a = await call('workers.plan', { action: 'closeIdle', ...(of ? { group: of } : {}) })
+      a = await call('workers.plan', { action: 'closeIdle', group: of })
     } catch {}
     if (all !== box) return
     if (a && a.ok === true && typeof a.token === 'string') Object.assign(box, { phase: 'ready', token: a.token, summary: a.summary })
@@ -285,7 +285,7 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
   function confirmAllBox() {
     const wrap = el('div', 'confirm st-confirm')
     wrap.setAttribute('role', 'group')
-    wrap.setAttribute('aria-label', all.group ? `Close idle chats in ${all.group.label}` : 'Close all idle chats')
+    wrap.setAttribute('aria-label', `Close idle chats in ${all.group.label}`)
     const p = el('p', `confirm-line${all.phase === 'error' ? ' st-error' : ''}`, all.phase === 'planning' ? 'Preparing…' : all.phase === 'error' ? all.message : all.summary)
     p.setAttribute('role', 'status')
     const actions = el('div', 'st-buttons')
@@ -522,7 +522,7 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     for (const [id, text] of GROUPS) {
       const b = button(text, 'seg-btn', `group:${id}`, () => {
         // A column's confirm does not carry over to other columns.
-        if (all?.group && all.phase !== 'applying') all = null
+        if (all && all.phase !== 'applying') all = null
         group = id
         draw(`group:${id}`)
       })
@@ -531,15 +531,10 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     }
     by.append(label, seg)
     head.append(h, count, by)
-    if (d.idleClosable > 0) {
-      const b = button('Close all', 'btn st-close-all', 'close-all', () => planAll(), `Close all ${plural(d.idleClosable, 'idle chat', 'idle chats')}`)
-      b.disabled = Boolean(all)
-      head.append(b)
-    }
     sec.append(head)
     const columns = groupRows({ chats: d.chats, running: d.running, idle: d.idle, mode: group })
     // A column's confirm sits in that column. Should the column be gone, it moves up here.
-    const inColumn = all?.group && all.group.mode === group && columns.some((g) => g.label === all.group.label)
+    const inColumn = all && all.group.mode === group && columns.some((g) => g.label === all.group.label)
     if (all && !inColumn) sec.append(confirmAllBox())
 
     const warn = []
@@ -577,8 +572,8 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
       if (inColumn && all.group.label === g.label) col.append(confirmAllBox())
       grid.append(col)
     }
+    if (!d.chats.length && !d.running.length) sec.append(el('p', 'lane-empty', 'Nothing is running.'))
     if (columns.length) sec.append(grid)
-    else sec.append(el('p', 'lane-empty', 'Nothing is running.'))
     if (d.omittedRunning > 0) sec.append(el('p', 'st-quiet', d.omittedRunning === 1 ? '1 running worker with no known bot is not shown.' : `${d.omittedRunning} running workers with no known bot are not shown.`))
     if (d.omittedChats > 0) {
       const n = d.omittedChats
