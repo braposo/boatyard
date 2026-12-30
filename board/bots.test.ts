@@ -470,3 +470,78 @@ test('Setups reads its lists again when shown again and on a redraw, and keeps t
   await settle()
   assert.deepEqual(exports.at(-1).skills, ['bot:growth:growth-test', 'bot:growth:later'])
 })
+
+// The Setups page over a stand-in worker whose bot list, failures and export timing each test sets.
+async function setupsPage() {
+  const bot = (name: string, skills: string[], more: any = {}) => ({ folder: name.toLowerCase(), name, private: false, type: 'normal', skills: skills.map((s) => ({ id: `bot:${name.toLowerCase()}:${s}`, name: s, shipped: false })), ...more })
+  const worker: any = { bots: [bot('Alpha', ['one', 'two'])], fail: false, hold: null, exports: [] }
+  const request = async (name: string, input: any) => {
+    if (name === 'setups.options') return worker.fail ? { ok: false, message: 'Could not list bots.' } : { ok: true, bots: worker.bots, library: [], chart: false, rules: 0, ownRules: 0, types: ['normal'], snapshots: [], kept: 20 }
+    if (name === 'setups.export') {
+      worker.exports.push(input)
+      await worker.hold
+      return { ok: true, id: 'z', name: 'z.zip', size: 1, notes: ['A preview note.'], files: [] }
+    }
+    return name === 'setups.zip' ? { ok: true, data: 'AA==', done: true } : {}
+  }
+  const draft: any = {}
+  const root = botsView({ data, now: NOW, request, openExternal: async () => ({}), onOpen() {}, draft }) as any as N
+  root.find((n) => n.tag === 'button' && n.textContent.startsWith('Setups'))!.fire('click')
+  await settle()
+  const box = (label: string) => root.find((n) => n.tag === 'label' && n.textContent === label)!.find((n) => n.tag === 'input') as any
+  const reread = async () => {
+    draft.setupsNode.refresh()
+    await settle()
+  }
+  const press = async (label: string) => {
+    btn(root, label).fire('click')
+    await settle()
+  }
+  return { bot, worker, root, box, reread, press }
+}
+
+test('Setups ticks the skills of a bot that stops being private, and keeps your ticks otherwise', async () => {
+  const { bot, worker, box, reread } = await setupsPage()
+  box('two').checked = false
+  worker.bots = [bot('Alpha', ['one', 'two', 'three'])]
+  await reread()
+  assert.deepEqual(['one', 'two', 'three'].map((s) => box(s).checked), [true, false, true])
+  worker.bots = [bot('Alpha', ['one', 'two', 'three'], { private: true })]
+  await reread()
+  assert.deepEqual(['one', 'two', 'three'].map((s) => box(s).checked), [false, false, false])
+  worker.bots = [bot('Alpha', ['one', 'two', 'three'])]
+  await reread()
+  assert.ok(box('Alpha').checked)
+  assert.deepEqual(['one', 'two', 'three'].map((s) => box(s).checked), [true, true, true])
+})
+
+test('Setups keeps saying its list is out of date until a read succeeds', async () => {
+  const { worker, root, reread, press } = await setupsPage()
+  const warned = () => root.textContent.includes('may be out of date')
+  worker.fail = true
+  await reread()
+  assert.ok(warned())
+  await press('Back up')
+  assert.ok(warned(), 'after switching to Back up')
+  await press('Preview')
+  assert.ok(warned() && btn(root, 'Save zip'), 'beside the preview of the old list')
+  worker.fail = false
+  await reread()
+  assert.ok(!warned(), 'gone after a good read of the same list')
+})
+
+test('Setups drops a zip that was still being read when the list changed', async () => {
+  const { bot, worker, root, reread, press } = await setupsPage()
+  let answer = () => {}
+  worker.hold = new Promise<void>((r) => (answer = r))
+  await press('Preview')
+  worker.bots = [bot('Alpha', ['one', 'two', 'three'])]
+  await reread()
+  answer()
+  await settle()
+  assert.ok(!btn(root, 'Save zip') && !root.textContent.includes('A preview note.'), 'the old zip is not shown')
+  assert.ok(root.textContent.includes('Press Preview again'))
+  worker.hold = null
+  await press('Preview')
+  assert.ok(btn(root, 'Save zip'))
+})

@@ -196,10 +196,13 @@ export function setupsPanel({ request, saveAs }) {
     let mode = 'shared'
     let turn = 0 // moves when the preview is thrown away, so a late answer is not shown
     let previewed = false
+    let reading = false // a Preview is waiting for its zip
     let held = null // reads what is ticked and typed now
     const body = el('div', 'setup-body')
     const preview = el('div', 'setup-preview')
     const note = status()
+    // Its own line, so that nothing but a good read clears it.
+    const outdated = status()
     const modes = el('div', 'seg')
     modes.setAttribute('role', 'group')
     modes.setAttribute('aria-label', 'What to save')
@@ -217,6 +220,7 @@ export function setupsPanel({ request, saveAs }) {
     function stale() {
       turn++
       previewed = false
+      reading = false
       preview.replaceChildren()
       say(note, '')
     }
@@ -237,7 +241,7 @@ export function setupsPanel({ request, saveAs }) {
         const changed = before && before.type !== before.saved
         const type = pick(`Type of work for ${b.name}`, o.types.map((x) => [x, `${x} work`]), changed ? before.type : b.type, stale)
         // A skill that is new to the list follows its bot's tick.
-        const skills = b.skills.map((s) => ({ id: s.id, ...tick(s.shipped ? `${s.name} (by name)` : s.name, (same && was.skills.get(s.id)) ?? t.box.checked, stale) }))
+        const skills = b.skills.map((s) => ({ id: s.id, ...tick(s.shipped ? `${s.name} (by name)` : s.name, (same ? was.skills.get(s.id) : undefined) ?? t.box.checked, stale) }))
         const group = el('div', 'setup-bot')
         group.append(list(t.li), type)
         if (skills.length) group.append(list(...skills.map((s) => s.li)))
@@ -285,6 +289,7 @@ export function setupsPanel({ request, saveAs }) {
       const look = button('Preview', async () => {
         stale()
         const mine = turn
+        reading = true
         say(note, 'Reading…')
         try {
           const r = await ask('setups.export', choices())
@@ -315,7 +320,9 @@ export function setupsPanel({ request, saveAs }) {
           previewed = true
           preview.replaceChildren(...r.notes.map((n) => el('p', 'field-hint', n)), fileList(r.id, r.files), row(save))
         } catch {
-          say(note, 'That could not be saved.', true)
+          if (mine === turn) say(note, 'That could not be saved.', true)
+        } finally {
+          if (mine === turn) reading = false
         }
       })
 
@@ -333,16 +340,24 @@ export function setupsPanel({ request, saveAs }) {
 
     const shape = (x) => JSON.stringify([x.bots, x.library, x.chart, x.rules, x.ownRules, x.types])
     function update(next) {
+      say(outdated, '')
       if (shape(next) === shape(o)) return
+      // A zip still on its way was asked for from the old lists, so it is not shown.
+      const dropped = reading
+      if (dropped) {
+        turn++
+        reading = false
+        say(note, '')
+      }
       const was = held()
       o = next
       draw(mode, was)
       const gone = [...was.bots].filter(([folder, b]) => b.checked && !o.bots.some((x) => x.folder === folder)).map(([, b]) => b.name)
-      const news = [...(gone.length ? [`No longer in your bot list: ${gone.join(', ')}.`] : []), ...(previewed ? ['The list changed after this preview. Press Preview again to include the changes.'] : [])]
+      const news = [...(gone.length ? [`No longer in your bot list: ${gone.join(', ')}.`] : []), ...(previewed || dropped ? [`The list changed ${dropped ? 'while the preview was being read' : 'after this preview'}. Press Preview again to include the changes.`] : [])]
       if (news.length) say(note, news.join(' '))
     }
     draw('shared')
-    return { node: card('Share or back up', modes, body, note, preview), update, problem: (message) => say(note, message, true) }
+    return { node: card('Share or back up', outdated, modes, body, note, preview), update, problem: (message) => say(outdated, message, true) }
   }
 
   // ---- import ----
@@ -508,7 +523,7 @@ export function setupsPanel({ request, saveAs }) {
     refresh()
   }
   const failed = (message) => {
-    if (lists) return lists[0].problem(message || 'The lists could not be read again, so they may be out of date.')
+    if (lists) return lists[0].problem(message ? `${message} The lists may be out of date.` : 'The lists could not be read again, so they may be out of date.')
     wrap.replaceChildren(el('p', 'form-status error', message || 'Setups could not be read.'), row(button('Try again', load)))
   }
   wrap.refresh = refresh
