@@ -66,9 +66,8 @@ body {
 .btn-primary:hover { background: var(--orca-primary, #222); filter: brightness(1.1); }
 .btn-quiet { background: transparent; }
 
-/* The one bar: mark, views, when it was read, full view and refresh. */
+/* The one bar: views, when it was read, full view and refresh. */
 .head { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; column-gap: 4px; min-height: 44px; margin: 0 -14px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--by-line); background: var(--orca-background, #fff); }
-.brand { display: flex; align-items: center; gap: 8px; margin-right: 14px; font-weight: 600; }
 .views { display: flex; align-self: stretch; gap: 2px; }
 .view { position: relative; display: inline-flex; align-items: center; gap: 7px; height: 43px; padding: 0 10px; border: 0; background: none; color: var(--by-dim); font: inherit; cursor: pointer; }
 .view:hover { color: var(--orca-foreground, #1a1a1a); }
@@ -108,7 +107,7 @@ body {
 .lane-hidden { font-size: 12px; color: var(--by-dim); }
 .lane-lost { background: var(--by-needs-bg); color: var(--by-needs); font-weight: 600; }
 
-/* An item: its title, then the bot's picture, bot, project and provider as muted text, and the number. */
+/* An item: its title, then the bot (with its picture), project and provider tags, and the number. */
 .card { position: relative; min-width: 0; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--by-line); }
 .card:has(.title-btn:hover) { background: var(--by-hover); }
 .card-head { min-width: 0; }
@@ -122,7 +121,10 @@ body {
 .meta-words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .meta-words { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .card > .meta-line > .id { padding-left: 4px; }
-.card > .meta-line > .bot-dot { margin: 4px; }
+.bot-pill:has(> .bot-name) { display: inline-flex; align-items: center; gap: 5px; min-width: 0; padding-left: 4px; }
+.bot-pill > .bot-dot { margin: 0 4px; }
+/* Above the title's hit area, so its tooltip can be hovered. */
+.question-tag { position: relative; z-index: 1; display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; border: 1px solid var(--by-needs-line); border-radius: 7px; background: var(--by-needs-bg); color: var(--by-needs); cursor: pointer; }
 .meta-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin: 0; min-width: 0; font-size: 12px; color: var(--by-dim); }
 .origin { overflow-wrap: anywhere; }
 .tags { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0; min-width: 0; }
@@ -131,7 +133,6 @@ body {
 .project-pill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tags > .bot + .project-pill::before, .tags > .project-pill + .project-pill::before { content: ","; margin-right: 4px; }
 .badge { font-size: 12px; font-weight: 500; }
-.badge-action { color: var(--by-needs); }
 .badge-quiet { color: var(--by-dim); }
 .outcome-quiet { display: none; }
 .noproof { font-size: 12px; color: var(--by-dim); border-bottom: 1px dashed var(--by-line2); }
@@ -353,9 +354,7 @@ body {
 /* The narrow bar: the views get their own words, and when it was read sits on a second line. */
 @container by (max-width: 619.98px) {
   .view-icon { display: none; }
-  .brand-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .brand { margin-right: 0; }
-  .head { column-gap: 2px; padding: 0 6px 0 10px; }
+  .head { column-gap: 2px; padding: 0 6px 0 8px; }
   .view { padding: 0 6px; }
   .view[aria-pressed="true"]::after { left: 6px; right: 6px; }
   .views { flex: 1; gap: 0; }

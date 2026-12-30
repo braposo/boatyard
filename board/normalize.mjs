@@ -99,7 +99,7 @@ function providersOf(links) {
 }
 
 /** A finished item: done or cancelled, with Orca's own `closedAt` completion time. A missing or
- *  invalid time gives `closedAt: null` (never guessed); such an item is counted but not shown. */
+ *  invalid time gives `closedAt: null` (never guessed); such an item is listed in the Archive. */
 export function normalizeFinished(raw, botName) {
   if (!raw || typeof raw !== 'object') return null
   const id = str(raw.uid, ID_RE)
@@ -200,12 +200,12 @@ function cliClosedCount(counts) {
 
 const KINDS = {
   open: { map: normalizeItem, count: cliOpenCount, hidden: (i) => i.status === 'unknown' },
-  finished: { map: normalizeFinished, count: cliClosedCount, hidden: (i) => i.closedAt === null }
+  finished: { map: normalizeFinished, count: cliClosedCount, hidden: (i) => i.outcome === null }
 }
 
 /** pages: parsed CLI JSON envelopes of one bot, in order. Throws a coded Error on any contract break.
- *  `kind` is 'open' (default) or 'finished'. Items that cannot be shown (an unrecognised status, or
- *  no real completion time) are left out and counted in `hidden`. */
+ *  `kind` is 'open' (default) or 'finished'. Items that cannot be shown (an unrecognised status)
+ *  are left out and counted in `hidden`. */
 export function normalizePages(pages, bot, { truncated = false, kind = 'open' } = {}) {
   const k = KINDS[kind]
   if (!Array.isArray(pages) || pages.length === 0 || !bot) throw fail('bad_output')

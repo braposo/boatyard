@@ -13,7 +13,7 @@ const SHAPES = {
   done: [circle(12, 12, 9), path('M8 12.5l2.7 2.5L16 9.5')],
   cancelled: [circle(12, 12, 9), path('M8.5 15.5l7-7')],
   failed: [circle(12, 12, 9), path('M9 9l6 6M15 9l-6 6')],
-  boat: [path('M11 2v7M2 9h20l-5 6H5a3 3 0 0 1-3-3zM7 15v5M15 15v5M4 20h14')],
+  question: [circle(12, 12, 9), path('M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 16.8v.01')],
   board: [rect(3, 4, 5, 16, 1.5), rect(10, 4, 5, 10, 1.5), rect(17, 4, 4, 13, 1.5)],
   status: [path('M3 12h4l3-8 4 16 3-8h4')],
   bots: [rect(4, 8, 16, 12, 3), path('M12 8V4M9 13v2M15 13v2')],
@@ -54,3 +54,17 @@ const STATUS_KIND = {
 }
 export const statusKind = (v) => STATUS_KIND[String(v ?? '').toLowerCase()] ?? 'plan'
 export const statusIcon = (v, size = 14) => icon(statusKind(v), size, `st-${statusKind(v)}`)
+
+/** The mark on an item that holds a question for the owner. The icon alone is shown, so the tag
+ *  carries the words. It sits above the card's title button to get its own tooltip, and a click on
+ *  it still opens the item. */
+export function questionTag(onClick) {
+  const tag = document.createElement('span')
+  tag.className = 'question-tag'
+  tag.title = 'Question for you: Orca holds a question for you on this item'
+  tag.setAttribute('role', 'img')
+  tag.setAttribute('aria-label', 'Question for you')
+  tag.addEventListener('click', onClick)
+  tag.append(icon('question', 14))
+  return tag
+}

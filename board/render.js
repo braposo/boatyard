@@ -4,13 +4,13 @@ import { createStatusView, usageProblems } from './statusview.js'
 import { applicable, clearSelection, createSelection, forArchive, forBoard, matches } from './filter.mjs'
 import { filterBar, showMenu } from './filterbar.js'
 import { friendlyModel, projectPills, providerName, providerPills } from './names.js'
-import { icon, statusIcon } from './icons.js'
+import { icon, questionTag, statusIcon } from './icons.js'
 import { face, setFaces } from './face.js'
 import { markdown } from './markdown.js'
-// Finished items stay in the Done list for this many days after Orca's completion time (`closedAt`);
-// older ones move to the Archive list. The one place to change it.
-export const DONE_DAYS = 3
 const DAY_MS = 86400000
+// Finished items stay in the Done list for this long after Orca's completion time (`closedAt`), up to
+// and at the boundary; older ones, and any with no completion time, are in the Archive list.
+export const DONE_MS = DAY_MS
 const ARCHIVE_PAGE = 50
 // Rows of the Done list before "Show 10 more": fewer in the narrow sidebar, matching board.css.
 const DONE_ROWS = 10
@@ -101,14 +101,20 @@ function itemTags(item) {
   return tags
 }
 
-/** The card's and the Done row's tags, drawn as the Status page draws them: bot, project, provider. */
-function itemPills(item) {
-  const bot = el('span', 'st-pill bot-pill', item.bot)
-  bot.title = `Bot: ${item.bot}`
+/** The card's and the Done row's tags, drawn as the Status page draws them: bot, project, provider.
+ *  A card's bot tag also holds the bot's picture, else its dot. */
+function itemPills(item, { picture = false } = {}) {
+  const bots = []
+  if (item.bot) {
+    const bot = el('span', 'st-pill bot-pill', picture ? undefined : item.bot)
+    bot.title = `Bot: ${item.bot}`
+    if (picture) bot.append(face(item.bot), el('span', 'bot-name', item.bot))
+    bots.push(bot)
+  }
   const projects = projectPills(item)
   for (const p of projects) p.className = 'st-pill project-pill'
   const tags = el('span', 'tags st-pills')
-  tags.append(bot, ...projects, ...providerPills(item))
+  tags.append(...bots, ...projects, ...providerPills(item))
   return tags
 }
 
@@ -125,19 +131,19 @@ function openTitle(item, onOpen) {
   return h
 }
 
-/** Open work: title first, then the bot's picture, its tags (bot, project, provider) and the number.
+/** Open work: title first, then its tags (bot with its picture, project, provider) and the number.
  *  Status is the lane's job; the chat and the workers are on the item's own page. */
 function card(item, onOpen) {
   const asks = item.kind === 'action'
   const c = el('article', `card${asks ? ' card-action' : ''}`)
   c.setAttribute('aria-label', `Item ${item.number}, ${item.statusLabel}`)
-  const badge = asks ? text('badge badge-action', 'Question for you') : null
-  if (badge) badge.title = 'Orca holds a question for you on this item'
   const head = el('div', 'card-head')
-  head.append(openTitle(item, onOpen))
+  const title = openTitle(item, onOpen)
+  head.append(title)
   const words = el('span', 'meta-words')
-  words.append(...[itemPills(item), badge].filter(Boolean))
-  c.append(head, metaLine([face(item.bot), words, el('span', 'id', `#${item.number}`)]))
+  words.append(itemPills(item, { picture: true }))
+  if (asks) words.append(questionTag(() => title.lastChild.click()))
+  c.append(head, metaLine([words, el('span', 'id', `#${item.number}`)]))
   return c
 }
 
@@ -319,7 +325,7 @@ function doneView({ items, total, older, shown, fold, page, now, onOpen }) {
     show()
   })
   show()
-  if (!items.length) box.append(el('p', 'lane-empty', total ? 'No done items match these filters.' : 'Nothing finished yet.'))
+  if (!items.length) box.append(el('p', 'lane-empty', total ? 'No done items match these filters.' : older ? 'Nothing finished in the last 24 hours.' : 'Nothing finished yet.'))
   const more = el('button', 'done-more', 'Show 10 more')
   more.type = 'button'
   more.id = 'done-more'
@@ -363,7 +369,7 @@ function archiveView(items, onOpen, now, hidden = 0) {
   h.append(el('span', null, 'Archive'), el('span', 'count', String(items.length)))
   sec.append(h)
   if (items.length === 0) {
-    sec.append(el('p', 'lane-empty', hidden ? `${hidden} hidden by the filter.` : `Nothing finished more than ${DONE_DAYS} days ago.`))
+    sec.append(el('p', 'lane-empty', hidden ? `${hidden} hidden by the filter.` : 'Nothing finished more than 24 hours ago.'))
     return sec
   }
   const cols = el('div', 'archive-cols')
@@ -377,11 +383,11 @@ function archiveView(items, onOpen, now, hidden = 0) {
   let list = null
   const showMore = () => {
     for (const it of items.slice(shown, shown + ARCHIVE_PAGE)) {
-      const key = dayKey(it.closedAt)
+      const key = it.closedAt ? dayKey(it.closedAt) : 'undated'
       if (key !== lastKey) {
         lastKey = key
         const group = el('section', 'archive-group')
-        const gh = el('h3', 'group-head', dayLabel(it.closedAt, now))
+        const gh = el('h3', 'group-head', it.closedAt ? dayLabel(it.closedAt, now) : 'No completion time')
         list = el('ul', 'archive-list')
         group.append(gh, list)
         groups.append(group)
@@ -401,7 +407,7 @@ function archiveView(items, onOpen, now, hidden = 0) {
       outcome.append(el('span', cancelled ? 'badge' : 'outcome-quiet', it.outcome))
       if (mark) outcome.append(mark)
       sub.append(itemTags(it), outcome)
-      row.append(statusIcon(cancelled ? 'cancelled' : 'done'), el('span', 'id', `#${it.number}`), title, sub, el('span', 'archive-date', clock(it.closedAt)))
+      row.append(statusIcon(cancelled ? 'cancelled' : 'done'), el('span', 'id', `#${it.number}`), title, sub, el('span', 'archive-date', it.closedAt ? clock(it.closedAt) : ''))
       li.append(row)
       list.append(li)
     }
@@ -950,13 +956,12 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   const filterState = { menu: null } // which filter menu is open
   const doneShown = { extra: 0 } // rows opened with "Show 10 more"
   const doneFold = { shut: false }
+  let doneUntil = Infinity // when the oldest row of the drawn Done list leaves it
   const order = { newest: true } // the item page's activity, newest first unless flipped
   const openFolds = new Set() // folded runs of events that are open
 
   const head = el('header', 'head')
   const info = el('div', 'head-info')
-  const brand = el('div', 'brand')
-  brand.append(icon('boat', 18), el('span', 'brand-name', 'Boatyard'))
   const scope = el('p', 'scope', 'All bots · This computer')
   const fresh = el('p', 'fresh')
   fresh.setAttribute('role', 'status')
@@ -1020,7 +1025,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     actions.append(full)
   }
   actions.append(refresh)
-  head.append(brand, views, info, actions, notice)
+  head.append(views, info, actions, notice)
   // Outside what a redraw replaces, so typing keeps its focus and caret.
   const search = el('input', 'search')
   search.type = 'search'
@@ -1223,9 +1228,10 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     // same finished rows. Its filter drops only hidden bots and the projects only they use.
     // The Bots tab keeps `data` whole.
     const slice = forBoard(data)
-    const cutoff = data.fetchedAt - DONE_DAYS * DAY_MS
+    const cutoff = now() - DONE_MS
     const recent = slice.finished.filter((i) => i.closedAt >= cutoff)
-    const older = slice.finished.filter((i) => i.closedAt < cutoff)
+    const older = slice.finished.filter((i) => !(i.closedAt >= cutoff))
+    doneUntil = recent.reduce((at, i) => Math.min(at, i.closedAt + DONE_MS), Infinity)
     fresh.textContent = headline(data, view)
     showNeeds()
     const section = data.usage.length ? usageSection(data.usage, data.usageTrend, usageOpen, now) : null
@@ -1262,7 +1268,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       if (data.projectsKnown === false) warnings.push('Projects could not be read, so the board cannot be filtered by project.')
     }
     if (data.hidden > 0) warnings.push(`${data.hidden} open item(s) with an unrecognised status are not shown.`)
-    if (data.finishedHidden > 0) warnings.push(`${data.finishedHidden} finished item(s) without a completion time are not shown.`)
+    if (data.finishedHidden > 0) warnings.push(`${data.finishedHidden} finished item(s) with an unrecognised status are not shown.`)
     if (data.countsMatch === false || data.finishedMatch === false) warnings.push('An item count does not match the command line summary.')
     if (warnings.length) {
       notice.textContent = warnings.join(' ')
@@ -1470,6 +1476,8 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       readStatusPage()
       load({ silent: true })
     } else {
+      // No event says a finished item has turned a day old, so an open Board draws again here.
+      if (view === 'board' && !botPage && state.phase === 'ok' && now() > doneUntil && !typing(root)) drawRefresh(focusMark(root))
       if (statusStale) readStatusPage()
       // Should a change never be announced, what is still on its way is asked for again.
       if (state.phase === 'ok' && (state.data.detailsPending || state.data.refreshing || state.data.unconfirmed?.some((x) => !x.unlisted))) load({ silent: true })

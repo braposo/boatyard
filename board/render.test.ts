@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createActivate } from '../worker.mjs'
 import { readBoard, readDone, readItem } from './read.mjs'
-import { DONE_DAYS, mount, until } from './render.js'
+import { DONE_MS, mount, until } from './render.js'
 
 // These mounts must not read the settings file in the real home folder.
 const settingsStub = { read: async () => ({ privateBots: [] as string[], packs: {} }), publish: async () => false, projects: () => ({}) }
@@ -57,8 +57,8 @@ const cli = async (args: string[]) => {
   const alpha = k.includes('--bot Alpha')
   if (k.includes('--status done,canceled')) {
     return JSON.stringify(alpha
-      ? { ok: true, result: { botId: 'b1', botName: 'Alpha', items: [closed(5, 'done', ago(1)), closed(6, 'canceled', ago(2)), closed(7, 'done', ago(DONE_DAYS + 2))], counts: { in_progress: 1, needs_you: 1, done: 2, canceled: 1 } } }
-      : { ok: true, result: { botId: 'b2', botName: 'Beta', items: [closed(8, 'done', ago(DONE_DAYS + 30))], counts: { planned: 1, waiting: 1, done: 1 } } })
+      ? { ok: true, result: { botId: 'b1', botName: 'Alpha', items: [closed(5, 'done', ago(0.01)), closed(6, 'canceled', ago(0.02)), closed(7, 'done', ago(3))], counts: { in_progress: 1, needs_you: 1, done: 2, canceled: 1 } } }
+      : { ok: true, result: { botId: 'b2', botName: 'Beta', items: [closed(8, 'done', ago(31))], counts: { planned: 1, waiting: 1, done: 1 } } })
   }
   if (alpha) return JSON.stringify({ ok: true, result: { botId: 'b1', botName: 'Alpha', items: [item(1, 'in_progress', [link('ctx_1', 'claude')]), item(2, 'needs_you', [], { text: 'q?' })], counts: { in_progress: 1, needs_you: 1, done: 2, canceled: 1 } } })
   return JSON.stringify({ ok: true, result: { botId: 'b2', botName: 'Beta', items: [item(3, 'planned', []), item(4, 'waiting', [link('ctx_4', 'codex')])], counts: { planned: 1, waiting: 1, done: 1 } } })
@@ -198,12 +198,13 @@ test('the real worker answer renders four lanes, the Done list and usage, with n
   await settle()
   const text = root.textContent
   assert.ok(!text.includes('Reading the open items'))
-  for (const t of ['Planned', 'In progress', 'Waiting', 'Needs you', 'Done', 'Synthetic title 1', 'Synthetic title 2', 'Synthetic title 3', 'Synthetic title 4', 'Alpha', 'Beta', 'Question', '4 open · 2 bots']) assert.ok(text.includes(t), t)
+  for (const t of ['Planned', 'In progress', 'Waiting', 'Needs you', 'Done', 'Synthetic title 1', 'Synthetic title 2', 'Synthetic title 3', 'Synthetic title 4', 'Alpha', 'Beta', '4 open · 2 bots']) assert.ok(text.includes(t), t)
+  assert.ok(root.find((n) => n.attrs['aria-label'] === 'Question for you'))
   // Workers and the chat are on the item page, not the card.
   for (const t of ['model-a', 'ws-one', 'Home chat', 'Working']) assert.ok(!text.includes(t), t)
   // Done list: recent items for every bot, cancelled marked; older ones are not on the board.
   const lane = root.find((n) => n.className === 'done')!.textContent
-  assert.ok(lane.includes('Older work is in Archive') && lane.includes('Yesterday'))
+  assert.ok(lane.includes('Older work is in Archive'))
   assert.ok(lane.includes('Synthetic title 5') && lane.includes('Synthetic title 6') && lane.includes('Cancelled'))
   assert.ok(!text.includes('Synthetic title 7') && !text.includes('Synthetic title 8'))
   assert.equal(root.find((n) => n.id === 'tab-done'), null)
@@ -710,7 +711,7 @@ test('private and paused bots stay off the board and archive, and the Bots tab s
     ok: true, botNames: ['Alpha', 'Quill', 'Reed'], hiddenBots: ['Quill', 'Reed'], bots: 3, projects: [{ id: 'p1', name: 'Site' }, { id: 'p2', name: 'Quiet' }], projectsKnown: true,
     finishedKnown: true, usage: [], usageKnown: true, hidden: 0, skippedBots: 0, workersRead: 0, workersTotal: 0, fetchedAt: now,
     items: [card(1, 'Alpha', 'planned', 'Alpha planned', ['p1']), card(2, 'Quill', 'planned', 'Quill planned'), card(3, 'Quill', 'needs_you', 'Quill question', ['p2']), card(4, 'Reed', 'waiting', 'Reed waiting')],
-    finished: [done(5, 'Alpha', 'Alpha done', day, ['p1']), done(6, 'Quill', 'Quill done', day), done(7, 'Reed', 'Reed done', day), done(8, 'Quill', 'Quill old', (DONE_DAYS + 2) * day, ['p2'])]
+    finished: [done(5, 'Alpha', 'Alpha done', day / 2, ['p1']), done(6, 'Quill', 'Quill done', day / 2), done(7, 'Reed', 'Reed done', day / 2), done(8, 'Quill', 'Quill old', 3 * day, ['p2'])]
   }
   const root = new Node_('div')
   mount(root as any, strict(async () => answer))
@@ -742,7 +743,7 @@ test('a Board filter survives Archive, which still lists empty public choices an
       card(3, 'Nia', 'needs_you', 'Nia question', []),
       card(4, 'Quill', 'needs_you', 'Quill question', ['p3'])
     ],
-    finished: [{ id: 'f1', number: 5, bot: 'Beta', title: 'Beta old', outcome: 'Done', closedAt: now - (DONE_DAYS + 2) * day, projects: ['p2'] }]
+    finished: [{ id: 'f1', number: 5, bot: 'Beta', title: 'Beta old', outcome: 'Done', closedAt: now - 3 * day, projects: ['p2'] }]
   }
   const root = new Node_('div')
   mount(root as any, strict(async () => answer))
@@ -802,7 +803,7 @@ test('an empty Done list says so', async () => {
 test('a tagged title is shown without the tag, with a project pill beside the bot, on cards, Archive and the item', async () => {
   const tagged = { id: 'o', number: 1, bot: 'Alpha', title: '[Web] Fix it', project: 'Web', pills: ['Web'], name: 'Fix it', status: 'planned', statusLabel: 'Planned', workers: [] }
   const plain = { ...tagged, id: 'p', number: 2, title: 'Tidy', project: null, pills: [], name: 'Tidy' }
-  const old = { ...finishedRows(1)[0], closedAt: Date.now() - (DONE_DAYS + 1) * DAY }
+  const old = { ...finishedRows(1)[0], closedAt: Date.now() - 2 * DAY }
   const board = await doneBoard([old], { items: [tagged, plain] })()
   const root = new Node_('div')
   mount(root as any, strict(async (name: string) => (name === 'board.read' ? board : { ok: true, item: { id: 'o', number: 1, bot: 'Alpha', title: '[Web] Fix it', origin: 'Chat', statusLabel: 'Planned', workers: [], reports: [], prs: [], urls: [], events: [], attached: [], eventsTotal: 0 } })))
@@ -921,4 +922,62 @@ test('a finished item read from Orca shows its provider on the Done row and is f
   search.value = 'codex'
   for (const f of search.handlers.input) f()
   assert.deepEqual(rows(), ['Codex'])
+})
+
+test('Done holds the 24 hours up to the boundary by completion time, the Archive the rest, and an open Board rolls over', async () => {
+  let at = 10 * DONE_MS
+  const row = (n: number, closedAt: number | null, over = {}) => ({ id: `f${n}`, number: n, bot: 'Alpha', title: `Row ${n}`, outcome: 'Done', closedAt, lastActivityAt: at, updatedAt: at, ...over })
+  const finished = [row(1, at - DONE_MS + 60000), row(2, at - DONE_MS), row(3, at - DONE_MS - 1), row(4, at - 1000, { outcome: 'Cancelled' }), row(5, null)]
+  const ticks: [Function, number][] = []
+  const root = new Node_('div')
+  mount(root as any, strict(doneBoard(finished, { fetchedAt: at })), { now: () => at, every: ((f: Function, ms: number) => { ticks.push([f, ms]) }) as any })
+  await settle()
+  const tick = () => ticks.find(([, ms]) => ms === 60000)![0]()
+  const listed = (cls: string) => all(root, (n) => n.className === cls).map((r) => r.dataset.uid).sort()
+  const archived = () => {
+    switchOf(root, 'Archive').click()
+    const ids = listed('archive-row')
+    switchOf(root, 'Board').click()
+    return ids
+  }
+  assert.deepEqual(listed('done-row'), ['f1', 'f2', 'f4'])
+  assert.deepEqual(archived(), ['f3', 'f5'])
+  switchOf(root, 'Archive').click()
+  assert.ok(root.find((n) => n.className === 'archive')!.textContent.includes('No completion time'))
+  switchOf(root, 'Board').click()
+  // A millisecond later the row at the boundary leaves, with no event and no new read.
+  at += 1
+  tick()
+  assert.deepEqual(listed('done-row'), ['f1', 'f4'])
+  assert.deepEqual(archived(), ['f2', 'f3', 'f5'])
+  at += DONE_MS
+  tick()
+  assert.deepEqual(listed('done-row'), [])
+  assert.ok(root.find((n) => n.className === 'done')!.textContent.includes('Nothing finished in the last 24 hours.'))
+  assert.deepEqual(archived(), ['f1', 'f2', 'f3', 'f4', 'f5'])
+})
+
+test('a held question is one icon tag that keeps its words and still opens the item, and a card holds the bot in its tag', async () => {
+  const card = (n: number, over: object) => ({ id: `u${n}`, number: n, bot: 'Alpha', title: `Synthetic ${n}`, status: 'needs_you', statusLabel: 'Needs you', kind: null, workers: [], projects: [], ...over })
+  const root = new Node_('div')
+  const opened: string[] = []
+  const data = await doneBoard([], { items: [card(1, { kind: 'action' }), card(2, {}), card(3, { bot: undefined, status: 'planned' })] })()
+  mount(root as any, strict(async (name: string, input?: any) => (name === 'board.read' ? data : name === 'item.read' ? (opened.push(input.uid), { ok: false }) : { ok: false })))
+  await settle()
+  const cards = all(root, (n) => n.tag === 'article')
+  const tags = (c: Node_) => all(c, (n) => n.className === 'question-tag')
+  const asking = cards.find((c) => c.textContent.includes('Synthetic 1'))!
+  assert.equal(tags(asking).length, 1)
+  assert.equal(all(root, (n) => n.className === 'question-tag').length, 1)
+  assert.equal(tags(asking)[0].attrs.role, 'img')
+  assert.equal(tags(asking)[0].attrs['aria-label'], 'Question for you')
+  assert.ok(tags(asking)[0].title.includes('Orca holds a question for you on this item'))
+  const bot = all(asking, (n) => n.className === 'st-pill bot-pill')[0]
+  assert.deepEqual(bot.children.map((c) => c.className), ['bot-dot', 'bot-name'])
+  assert.equal(all(asking, (n) => n.className === 'bot-dot').length, 1) // no second avatar outside the tag
+  const unowned = cards.find((c) => c.textContent.includes('Synthetic 3'))!
+  assert.equal(all(unowned, (n) => n.className.includes('bot-pill') || n.className === 'bot-dot').length, 0)
+  tags(asking)[0].click()
+  await settle()
+  assert.deepEqual(opened, ['u1'])
 })

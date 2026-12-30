@@ -588,7 +588,7 @@ test('an item in neither list is named, is read for once, and clears at the next
 test('an item missing from a finished list with hidden rows is not called gone', async () => {
   const p = await started()
   vanish(p, [2])
-  p.world.done.Quill = [{ uid: 'u7', number: 7, title: 'No time', status: 'done', links: [] }]
+  p.world.done.Quill = [{ uid: 'u7', number: 7, title: 'Odd status', status: 'surprise', links: [] }]
   await event(p)
   assert.deepEqual((await held(p)).unconfirmed, [{ id: 'u2', bot: 'Quill', unlisted: true, partial: true }])
   await p.worker.deactivate()

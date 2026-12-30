@@ -3,6 +3,7 @@
 import { botSkills, confirmFlow } from './skillsui.js'
 import { friendlyModel, projectPills } from './names.js'
 import { face } from './face.js'
+import { questionTag } from './icons.js'
 
 const PAGE = 50
 const STATUS_GROUPS = [
@@ -72,7 +73,7 @@ function openCard(item, now, onOpen) {
   head.append(title, el('span', 'id', `#${item.number}`))
   const meta = el('p', 'meta-line')
   meta.append(...projectPills(item))
-  if (item.kind === 'action') meta.append(el('span', 'badge badge-action', 'Question'))
+  if (item.kind === 'action') meta.append(questionTag(() => b.click()))
   if (item.createdAt) meta.append(el('span', 'origin', `made ${ago(item.createdAt, now)}`))
   li.append(head, meta)
   return li
@@ -93,7 +94,7 @@ function finishedList(items, onOpen) {
       marks.append(...projectPills(it))
       if (it.outcome === 'Cancelled') marks.append(el('span', 'badge', it.outcome))
       if (it.proof === false) marks.append(el('span', 'noproof', 'No proof'))
-      marks.append(el('span', 'bp-date', day(it.closedAt)))
+      marks.append(el('span', 'bp-date', it.closedAt ? day(it.closedAt) : 'No completion time'))
       row.append(el('span', 'id', `#${it.number}`), el('span', 'bp-row-title', it.name ?? it.title), marks)
       li.append(row)
       ul.append(li)

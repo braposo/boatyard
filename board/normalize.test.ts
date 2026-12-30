@@ -153,10 +153,10 @@ test('finished items keep Orca\'s closedAt, mark cancelled, and never guess a mi
   assert.ok(!JSON.stringify(normalizeFinished(done(), BOT.name)).includes('SECRET'))
 })
 
-test('finished pages hide undated items but still count them against the CLI summary', () => {
-  const p = page([done(), done({ uid: 'f2', number: 6, closedAt: undefined })], { counts: { done: 2, canceled: 0, planned: 4 } })
+test('finished pages list undated items, hide an unrecognised status and count both against the CLI summary', () => {
+  const p = page([done(), done({ uid: 'f2', number: 6, closedAt: undefined }), done({ uid: 'f3', number: 7, status: 'surprise' })], { counts: { done: 3, canceled: 0, planned: 4 } })
   const out = normalizePages([p], BOT, { kind: 'finished' })
-  assert.deepEqual(out.items.map((i) => i.id), ['f1'])
+  assert.deepEqual(out.items.map((i) => [i.id, i.closedAt === null]), [['f1', false], ['f2', true]])
   assert.equal(out.hidden, 1)
   assert.equal(out.countsMatch, true)
   assert.equal(normalizePages([page([done()], { counts: { done: 3 } })], BOT, { kind: 'finished' }).countsMatch, false)
