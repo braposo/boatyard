@@ -190,6 +190,8 @@ export function buildChats({ agents, chatsByBot, tree, ownerOf, strict, skippedB
     else tallies.set(k, { bot, project, provider, count: 1 })
   }
   const listed = new Set()
+  // The same idle chats one by one, for Close all. These stay in the worker.
+  const idleChats = []
   // Running chats left off because nothing ties them to a bot: only counted.
   const omitted = { running: 0, waiting: 0 }
   // `doubtful`: it may not be the bot's whose folder it is in, so it is counted all the same.
@@ -238,6 +240,7 @@ export function buildChats({ agents, chatsByBot, tree, ownerOf, strict, skippedB
     const project = names.fromTitle(title) ?? itemProjects.get(a.id) ?? names.fromWorktree(a.worktreeId) ?? names.fromRepoName(a.repo)
     if (a.state !== 'working' && !personState(a.state)) {
       tally(bot, project, a.agent)
+      idleChats.push({ id: a.id, bot })
       continue
     }
     const quiet = quietSince(a, now)
@@ -256,7 +259,11 @@ export function buildChats({ agents, chatsByBot, tree, ownerOf, strict, skippedB
     })
   }
   // An open chat Orca lists no agent for is idle too.
-  for (const [id, { bot, chat }] of chats) if (!listed.has(id) && !chat.closed && !hidden.has(bot)) tally(bot, names.fromTitle(chat.title) ?? itemProjects.get(id) ?? null, null)
+  for (const [id, { bot, chat }] of chats) {
+    if (listed.has(id) || chat.closed || hidden.has(bot)) continue
+    tally(bot, names.fromTitle(chat.title) ?? itemProjects.get(id) ?? null, null)
+    idleChats.push({ id, bot })
+  }
   running.sort((x, y) => (x.state === 'waiting' ? 0 : 1) - (y.state === 'waiting' ? 0 : 1) || (x.since ?? now) - (y.since ?? now))
-  return { running, idle: [...tallies.values()], omitted }
+  return { running, idle: [...tallies.values()], idleChats, omitted }
 }

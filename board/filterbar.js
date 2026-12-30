@@ -1,6 +1,6 @@
 // The filter above the lanes and the Archive, on one line: a Bot menu and a Project menu, a tag per
 // choice that removes it, what is hidden in words, and one button that clears it.
-import { NO_PROJECT, choices, isActive, matches } from './filter.mjs'
+import { NO_PROJECT, choices, found, isActive, matches } from './filter.mjs'
 import { face } from './face.js'
 import { icon } from './icons.js'
 
@@ -29,13 +29,15 @@ export function showMenu(state, key) {
 
 /** `items` are everything this view can show, `sel` the applicable selection. `jump` is the sidebar's
  *  way to the Needs you panel. Null when there is nothing to choose between, filter or jump to. */
-export function filterBar({ items, data, sel, state, noun, jump, onChange, onClear }) {
+export function filterBar({ items, data, sel, state, noun, jump, query = '', onChange, onClear }) {
   const { bots, projects } = choices(items, data, sel)
   const groups = [
     ['bots', 'Bot', bots],
     ['projects', 'Project', projects]
   ].filter(([key, , list]) => list.length > 1 || sel[key].size > 0)
-  const active = isActive(sel)
+  const searching = query.trim() !== ''
+  const active = isActive(sel) || searching
+  const fits = (i) => matches(i, sel) && found(i, query)
   state.menus = {}
   if (!groups.some(([key]) => key === state.menu)) state.menu = null
   if (!groups.length && !active && !jump) return null
@@ -88,12 +90,12 @@ export function filterBar({ items, data, sel, state, noun, jump, onChange, onCle
   const status = el('p', 'filter-status')
   status.setAttribute('role', 'status')
   if (active) {
-    const shown = items.filter((i) => matches(i, sel))
+    const shown = items.filter(fits)
     status.append(el('span', '', `Showing ${shown.length} of ${items.length} ${noun}.`))
     // Every open Needs you item counts here, whichever view is on screen.
-    const lost = (data.items ?? []).filter((i) => i.status === 'needs_you' && !matches(i, sel)).length
+    const lost = (data.items ?? []).filter((i) => i.status === 'needs_you' && !fits(i)).length
     if (lost) status.append(el('strong', 'filter-lost', `${lost} Needs you ${lost === 1 ? 'item is' : 'items are'} hidden.`))
-    line.append(status, button('btn filter-clear', 'filter-clear', 'Clear filter', onClear))
+    line.append(status, button('btn filter-clear', 'filter-clear', !searching ? 'Clear filter' : isActive(sel) ? 'Clear all' : 'Clear search', onClear))
   }
   if (jump) {
     const b = button('btn filter-jump', 'filter-jump', `${jump.count} ${jump.count === 1 ? 'needs' : 'need'} you`, jump.go)

@@ -4,6 +4,9 @@
 
 ### Added
 
+- Search the Board as you type, across the lanes and Done, by title, item number, bot, project or AI provider. No new permissions.
+- Cards and Done rows show the bot, project and AI provider as tags, as Status does.
+- Status has a **Close all** button for idle chats. It asks once, then says how many closed and how many Orca left open and why. No new permissions.
 - Security joins the Software factory setup, and Marketing and growth is a second setup with Marketing Lead, Writer and Growth. Shipwright offers what you have not heard about. No new permissions.
 - The Design pack includes review-screen. It reviews a mock-up or a finished screen after the look is chosen, and it stays quiet while options are being drawn. No new permissions.
 

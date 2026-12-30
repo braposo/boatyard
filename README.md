@@ -60,7 +60,7 @@ You need Orca 1.4.291 or newer, and an agent signed in to Orca, such as Claude C
 
 <img src="images/board.png" alt="The Boatyard board: a filter for bots and the lanes Planned, In progress, Waiting and Needs you. Each card with a worker shows its AI provider. The status bar item shows a sailboat and the number 3.">
 
-The **Board** shows open items in four lanes, from Planned to Needs you, with finished work listed below. Private bots and paused bots stay off the board, the Done list and the Archive, and an item that needs you still shows. They stay on the Bots tab. Each card names the AI provider its workers or chat use. You can filter the board by bot or project. Start an item's title with `[Project]` and the card shows the project beside the bot. The house rules ask bots to title new items that way.
+The **Board** shows open items in four lanes, from Planned to Needs you, with finished work listed below. Private bots and paused bots stay off the board, the Done list and the Archive, and an item that needs you still shows. They stay on the Bots tab. Each card names the AI provider its workers or chat use. You can filter the board by bot or project, and search it as you type. Start an item's title with `[Project]` and the card shows the project beside the bot. The house rules ask bots to title new items that way.
 
 ## What got done?
 
@@ -136,7 +136,7 @@ For models, each type of work has its own order to try, and the model picker tak
 
 ## What is running right now?
 
-**Status** lists what needs you first: chats and workers waiting for you, workers that failed, ones with no activity for 15 minutes, and providers near their limit. Under that are your usage cards and every chat and worker running now, grouped by bot, project or AI provider. Open a chat, or stop a worker, read the last 20 lines of its terminal or go to it. Finished workers are at the bottom. Stop and Close ask you to confirm. Private and paused bots stay off this page.
+**Status** lists what needs you first: chats and workers waiting for you, workers that failed, ones with no activity for 15 minutes, and providers near their limit. Under that are your usage cards and every chat and worker running now, grouped by bot, project or AI provider. Open a chat, or stop a worker, read the last 20 lines of its terminal or go to it. Finished workers are at the bottom. **Close all** closes your idle chats. Stop, Close and Close all ask you to confirm. Private and paused bots stay off this page.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/status-phone-dark.png">

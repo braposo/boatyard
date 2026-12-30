@@ -1,6 +1,6 @@
 // Boatyard worker: read-only handlers, a pure form check (offer.build), and click-only actions: show a workspace,
 // an item or a bot's chat, keep a supervised worker open, and (each only after an explicit confirm) stop a worker, close a
-// finished terminal, copy or move a skill inside a bot's skills folders, save a template, or change a bot's
+// finished terminal, close the idle chats of the Status list, copy or move a skill inside a bot's skills folders, save a template, or change a bot's
 // default agent, model or effort, or switch off something from your own setup (and undo it). For a bot you turned
 // "Switch model by usage" on for, and no other, it also changes that default by itself, and moves that bot's work
 // when it stops at a usage limit (stops or closes it, then creates a one-time bot run). The only things stored are
@@ -16,6 +16,7 @@ import { boardHidden, nameLookup, pathKey, readTitle } from './board/normalize.m
 import { readBoard, readDone, readLanes, readBotStats, readItem, readLedger, readStatus, readStatusTimes, readWorkerSessions, runCli } from './board/read.mjs'
 import { admit, buildChats, createOwnership, isBotPlace, linkedProjects, projectNamer, quietSince } from './board/status.mjs'
 import { MAX_FINISHED, liveWorkers, mergeFinished } from './board/ledger.mjs'
+import { closeAllResult, closeAllSummary, closeIdle } from './board/closeidle.mjs'
 import { closeSummary, controlsFor, keepResult, pickChat, releaseResult, stopResult, stopSummary } from './board/controls.mjs'
 import { normalizeBots, normalizeUsage } from './board/normalize.mjs'
 import { createStore } from './board/skillstore.mjs'
@@ -315,6 +316,7 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
     let keys = new Map() // opaque row key -> what the worker knows about that row, from the last workers.read
     const keyOf = new Map() // row identity -> its key, so a key stays the same while the row is listed
     let keySeq = 0
+    let idleListed = [] // the idle chats of the last workers.read, as `{ id, bot }`
     let workersLast = null
     let workersInflight = null
     let workersEpoch = 0 // bumped by an action, so a read that started before it is not reused
@@ -328,6 +330,7 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
           const built = await readStatusRows()
           if (epoch === workersEpoch) {
             keys = built.keys
+            idleListed = built.idleChats
             for (const id of [...keyOf.keys()]) if (!built.ids.has(id)) keyOf.delete(id)
           }
           result = built.result
@@ -479,6 +482,7 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
       return {
         keys: fresh,
         ids,
+        idleChats: live.idleChats,
         result: {
           ok: true,
           fetchedAt: now(),
@@ -626,6 +630,7 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
 
     // Stop and Close: planned here (nothing runs), run by action.apply with the one-use token.
     handle('workers.plan', (input) => {
+      if (input?.action === 'closeAll') return planCloseAll()
       const row = rowFor(input)
       if (!row) return GONE
       const { dispatchId, terminalId, agentWorkspaceId, name } = row
@@ -662,6 +667,34 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
       }
       return { ok: false, message: 'That is not available for this worker any more. Refresh the list.' }
     })
+    // Close all: the idle chats of the list on screen, and no others. A chat with no bot cannot be
+    // closed this way. Who is private or paused is read again at Confirm time.
+    function planCloseAll() {
+      const targets = idleListed.filter((t) => t.bot && !t.bot.startsWith('-'))
+      const noBot = idleListed.length - targets.length
+      if (!targets.length) return { ok: false, message: 'No idle chat can be closed. Refresh the list.' }
+      return {
+        ok: true,
+        count: targets.length,
+        summary: closeAllSummary(targets.length, noBot),
+        token: addPending(async () => {
+          try {
+            let shown
+            try {
+              const [bots, privateNames] = await Promise.all([listBots(), privateBots()])
+              const hidden = new Set(boardHidden(bots, privateNames))
+              shown = new Set(bots.map((b) => b.name).filter((n) => !hidden.has(n)))
+            } catch {
+              throw Object.assign(new Error('refused'), { code: 'refused', userMessage: 'The bot list could not be checked, so no chat was closed.' })
+            }
+            const allowed = targets.filter((t) => shown.has(t.bot))
+            return closeAllResult(await closeIdle(allowed, run), { noBot, skipped: targets.length - allowed.length })
+          } finally {
+            forgetWorkers()
+          }
+        })
+      }
+    }
     // A plain terminal is closed only if its agent is still there and still done at Confirm time.
     async function stillFinished(workspaceId, terminalId) {
       const refuse = (userMessage) => Object.assign(new Error('refused'), { code: 'refused', userMessage })

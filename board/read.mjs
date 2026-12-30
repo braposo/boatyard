@@ -22,17 +22,20 @@ function cleanEnv() {
 export function runCli(args) {
   const file = launcherPath()
   if (!file) return Promise.reject(Object.assign(new Error('cli_missing'), { code: 'cli_missing', detail: 'no launcher' }))
+  // Closing chats stops their agents, which takes longer than a read.
+  const closing = args[0] === 'bot' && args[1] === 'chats' && args[2] === 'close'
   return new Promise((resolve, reject) => {
     execFile(
       file,
       args,
-      { shell: false, cwd: tmpdir(), windowsHide: true, timeout: 20000, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8', env: cleanEnv() },
+      { shell: false, cwd: tmpdir(), windowsHide: true, timeout: closing ? 120000 : 20000, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8', env: cleanEnv() },
       (error, stdout) => {
         if (!error) return resolve(stdout)
         const code = error.code === 'ENOENT' ? 'cli_missing' : error.killed ? 'timeout' : 'cli_failed'
         // `detail` is only a system error code or exit status, never CLI output.
         const detail = typeof error.code === 'string' && /^[A-Z0-9_]{1,40}$/.test(error.code) ? error.code : typeof error.code === 'number' ? `exit ${error.code}` : error.signal ? `signal ${error.signal}` : 'none'
-        reject(Object.assign(new Error(code), { code, detail }))
+        // A close also exits 1 when Orca leaves a chat open, with its reasons on stdout.
+        reject(Object.assign(new Error(code), { code, detail }, closing ? { stdout } : {}))
       }
     )
   })

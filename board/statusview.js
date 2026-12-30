@@ -86,11 +86,12 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
   const confirms = new Map() // row key -> { action: stop | close, phase: planning | ready | applying | error, token?, summary?, message? }
   const busy = new Set() // row keys with a Keep open on its way
   let flash = null // { ok, text }: the answer to the last Stop or Close
+  let bulk = null // Close all: { phase: planning | ready | applying | error, token?, summary?, count?, message? }
   let seq = 0
 
-  const call = (name, input) =>
+  const call = (name, input, ms = timeoutMs) =>
     new Promise((resolve, reject) => {
-      const t = setTimeout(() => reject(new Error('timeout')), timeoutMs)
+      const t = setTimeout(() => reject(new Error('timeout')), ms)
       Promise.resolve()
         .then(() => request(name, input))
         .then((v) => (clearTimeout(t), resolve(v)), (e) => (clearTimeout(t), reject(e)))
@@ -242,6 +243,66 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     confirms.delete(w.key)
     flash = { ok: Boolean(a && a.ok === true), text: (a && a.message) || 'Orca did not answer. Check the list again.' }
     await load()
+  }
+
+  async function planAll() {
+    const box = { phase: 'planning' }
+    bulk = box
+    flash = null
+    draw()
+    let a = null
+    try {
+      a = await call('workers.plan', { action: 'closeAll' })
+    } catch {}
+    if (bulk !== box) return
+    if (a && a.ok === true && typeof a.token === 'string') Object.assign(box, { phase: 'ready', token: a.token, summary: a.summary, count: a.count })
+    else Object.assign(box, { phase: 'error', message: (a && a.message) || 'That could not be prepared.' })
+    draw('closeall:cancel')
+  }
+
+  function cancelAll() {
+    bulk = null
+    draw('closeall')
+  }
+
+  async function confirmAll() {
+    const box = bulk
+    if (!box || box.phase !== 'ready') return
+    box.phase = 'applying'
+    draw()
+    let a = null
+    try {
+      // Many chats take longer to close than one read takes.
+      a = await call('action.apply', { token: box.token }, Math.max(timeoutMs, 600000))
+    } catch {}
+    bulk = null
+    flash = { ok: Boolean(a && a.ok === true), text: (a && a.message) || 'Orca did not answer. Check the list again.' }
+    await load()
+  }
+
+  /** The idle chats of every bot, counted on the left, with one Close all on the right. */
+  function idleBar(d) {
+    const total = d.idle.reduce((n, t) => n + t.count, 0)
+    if (!total && !bulk) return []
+    const bar = el('div', 'st-idle-bar')
+    const all = button('Close all', 'btn', 'closeall', planAll, 'Close all idle chats')
+    all.disabled = Boolean(bulk) || !d.idle.some((t) => t.bot && t.count)
+    bar.append(el('p', 'st-idle-total', plural(total, 'idle chat', 'idle chats')), all)
+    if (!bulk) return [bar]
+    const wrap = el('div', 'confirm st-confirm')
+    wrap.setAttribute('role', 'group')
+    wrap.setAttribute('aria-label', 'Close all idle chats')
+    const p = el('p', `confirm-line${bulk.phase === 'error' ? ' st-error' : ''}`, bulk.phase === 'planning' ? 'Preparing…' : bulk.phase === 'error' ? bulk.message : bulk.summary)
+    p.setAttribute('role', 'status')
+    const actions = el('div', 'st-buttons')
+    if (bulk.phase === 'ready' || bulk.phase === 'applying') {
+      const yes = button(bulk.phase === 'applying' ? 'Closing…' : `Close ${plural(bulk.count, 'chat', 'chats')}`, 'btn btn-danger', 'closeall:confirm', confirmAll)
+      yes.disabled = bulk.phase === 'applying'
+      actions.append(yes)
+    }
+    if (bulk.phase !== 'applying') actions.append(button('Cancel', 'btn', 'closeall:cancel', cancelAll, 'Cancel, keep the chats open'))
+    wrap.append(p, actions)
+    return [bar, wrap]
   }
 
   function button(label, cls, act, onClick, aria) {
@@ -469,7 +530,7 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     }
     by.append(label, seg)
     head.append(h, count, by)
-    sec.append(head)
+    sec.append(head, ...idleBar(d))
 
     const warn = []
     if (d.chatsKnown === false) warn.push('Some chats could not be read.')

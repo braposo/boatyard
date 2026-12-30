@@ -1,5 +1,6 @@
 // The board's bot and project filter, pure. A selection is two sets; an empty set filters nothing.
-// Within one set any match counts, and an item must match both sets.
+// Within one set any match counts, and an item must match both sets. The search is applied with it.
+import { providerName } from './names.js'
 
 /** The choice that stands for items Orca ties to no project. */
 export const NO_PROJECT = ''
@@ -27,6 +28,15 @@ export function applicable(sel, data) {
 }
 
 export const matches = (item, sel) => byBot(item, sel) && byProject(item, sel)
+
+/** The words typed in the search. Each must be in the title, the item number, the bot, a project or a
+ *  provider, in any case. No words finds everything. */
+export function found(item, query) {
+  const words = (query ?? '').toLowerCase().split(/\s+/).filter(Boolean)
+  if (!words.length) return true
+  const text = [item.title, item.name, `#${item.number}`, item.bot, ...(item.pills ?? []), ...(item.providers ?? []).map(providerName)].filter(Boolean).join('\n').toLowerCase()
+  return words.every((w) => text.includes(w))
+}
 
 /** What the Board draws, and which finished rows the Archive may list. A hidden bot's items stay off,
  *  except a Needs you item: that is a question waiting on the owner, and the board still shows it.

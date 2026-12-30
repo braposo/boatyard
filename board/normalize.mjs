@@ -108,6 +108,8 @@ export function normalizeFinished(raw, botName) {
   const closedAt = Number.isFinite(raw.closedAt) && raw.closedAt > 0 ? raw.closedAt : null
   const outcome = Object.hasOwn(CLOSED, raw.status) ? raw.status : null
   const item = { id, number, bot: botName, title: raw.title, createdAt: time(raw.createdAt), outcome: outcome && CLOSED[outcome], closedAt: outcome ? closedAt : null }
+  const providers = providersOf(Array.isArray(raw.links) ? raw.links : [])
+  if (providers.length) item.providers = providers
   // Only to find the item's projects; the board read removes it again.
   const refs = dispatchRefs(raw.links)
   if (refs.length) item.refs = refs

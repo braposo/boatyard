@@ -119,12 +119,11 @@ body {
 .by .title-btn:focus-visible { outline: 0; }
 .by .title-btn:focus-visible::after { outline: 2px solid var(--by-focus); outline-offset: -2px; }
 .card > .meta-line { flex-wrap: nowrap; align-items: flex-start; gap: 6px; line-height: 16px; }
-.meta-words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.meta-words > *, .meta-words .tags, .meta-words .bot, .meta-words .bot-name, .meta-words .project-pill { display: inline; white-space: normal; }
-.meta-words > * + *::before { content: ", "; }
-.meta-words .tags > .bot + .project-pill::before, .meta-words .tags > .project-pill + .project-pill::before { content: ", "; margin: 0; }
+.card > .meta-line > .tags { flex: 1; }
+.tag-bot { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.tag-bot .face, .tag-bot .bot-dot { flex: none; }
+.tag-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card > .meta-line > .id { padding-left: 4px; }
-.card > .meta-line > .bot-dot { margin: 4px; }
 .meta-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin: 0; min-width: 0; font-size: 12px; color: var(--by-dim); }
 .origin { overflow-wrap: anywhere; }
 .tags { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0; min-width: 0; }
@@ -342,7 +341,8 @@ body {
   .done-row > .ic { align-self: center; margin-top: 0; }
   .done-row > .tags { order: 0; margin-left: 0; color: inherit; }
   .done-row > .done-outcome, .done-row > .id { order: 0; margin-left: 0; }
-  .done-row > .tags { display: flex; flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
+  .done-row { grid-template-columns: 14px 40px minmax(0, 1fr) clamp(270px, 34%, 400px) 90px 56px; }
+  .done-row > .tags { display: flex; flex-wrap: wrap; min-width: 0; }
   .done-time, .archive-date { text-align: right; }
   .archive-sub { display: contents; }
   .archive-sub > * { justify-self: start; }
@@ -681,6 +681,8 @@ ol.model-list > .model::before { content: counter(model); flex: none; width: 14p
 }
 
 /* The bot and project filter: two menus, a tag per choice, on one line. */
+.search-wrap { min-width: 0; }
+.board-search { box-sizing: border-box; width: 100%; max-width: 420px; min-height: 30px; padding: 0 10px; border: 1px solid var(--by-line); border-radius: var(--by-radius); background: var(--orca-background, #fff); color: inherit; font: inherit; font-size: 12px; }
 .filter-wrap { min-width: 0; }
 .filter { min-width: 0; }
 .filter-line { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
@@ -729,6 +731,8 @@ ol.model-list > .model::before { content: counter(model); flex: none; width: 14p
 .st-columns { display: flex; flex-direction: column; gap: 10px; }
 .st-column-name { min-width: 0; overflow-wrap: anywhere; }
 .st-idle { margin: 0; padding: 6px 12px; border-top: 1px solid var(--by-line); font-size: 12px; color: var(--by-dim); }
+.st-idle-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.st-idle-total { margin: 0; font-size: 12px; color: var(--by-dim); }
 .st-quiet, .st-note { margin: 0; font-size: 12px; color: var(--by-dim); overflow-wrap: anywhere; }
 .st-note.st-error { color: var(--by-danger); font-weight: 500; }
 .st-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; min-width: 0; padding: 8px 12px; border-top: 1px solid var(--by-line); }

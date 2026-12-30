@@ -334,7 +334,7 @@ test('cards put the title first and one meta line after it, with no repeated sta
   assert.ok(rows.some((r) => r.textContent.includes('Cancelled')))
   assert.ok(cards.some((c) => c.className.includes('card-action'))) // the question stands out
   // Every card carries a bot tag.
-  const tags = all(root, (n) => n.className === 'bot')
+  const tags = all(root, (n) => n.className === 'st-pill tag-bot')
   assert.ok(tags.length >= 6)
   // Usage meters are real meters with a value.
   switchOf(root, 'Status').click()
@@ -727,7 +727,7 @@ for (const [width, first] of [[1000, 10], [400, 5]]) {
     const rows = () => all(root, (n) => n.className === 'done-row')
     assert.equal(rows().length, first)
     assert.equal(rows()[0].find((n) => n.className === 'done-title')!.textContent, 'Row 1') // the tag is not repeated in the title
-    assert.deepEqual(rows()[0].find((n) => n.className === 'tags')!.children.map((c) => c.className), ['bot', 'project-pill'])
+    assert.deepEqual(rows()[0].find((n) => n.className === 'tags st-pills')!.children.map((c) => c.className), ['st-pill tag-bot', 'st-pill tag-project'])
     assert.equal(root.find((n) => n.id === 'done-head')!.textContent, 'Done 23')
     root.find((n) => n.id === 'done-more')!.click()
     assert.equal(rows().length, first + 10)
@@ -745,7 +745,7 @@ test('an empty Done list says so', async () => {
   assert.ok(list.includes('Nothing finished yet.') && !list.includes('Archive'))
 })
 
-test('a tagged title is shown without the tag, with a project pill beside the bot, on cards, Archive and the item', async () => {
+test('a tagged title is shown without the tag, with a project tag beside the bot, on cards, Archive and the item', async () => {
   const tagged = { id: 'o', number: 1, bot: 'Alpha', title: '[Web] Fix it', project: 'Web', pills: ['Web'], name: 'Fix it', status: 'planned', statusLabel: 'Planned', workers: [] }
   const plain = { ...tagged, id: 'p', number: 2, title: 'Tidy', project: null, pills: [], name: 'Tidy' }
   const old = { ...finishedRows(1)[0], closedAt: Date.now() - (DONE_DAYS + 1) * DAY }
@@ -755,7 +755,7 @@ test('a tagged title is shown without the tag, with a project pill beside the bo
   await settle()
   const pills = (n: Node_) => all(n, (x) => x.className === 'project-pill').map((x) => x.textContent)
   const cards = all(root, (n) => n.tag === 'article')
-  assert.deepEqual(cards.map(pills), [['Web'], []])
+  assert.deepEqual(cards.map((c) => all(c, (x) => x.className === 'st-pill tag-project').map((x) => x.textContent)), [['Web'], []])
   assert.ok(cards[0].textContent.includes('Fix it') && !cards[0].textContent.includes('[Web]'))
   switchOf(root, 'Archive').click()
   const archive = root.find((n) => n.className === 'archive')!
@@ -806,4 +806,33 @@ test('filter menus close on Escape and outside clicks, a tag removes its choice,
   } finally {
     delete doc.addEventListener
   }
+})
+
+test('search narrows the lanes and Done as you type, with the filters still applying, and Escape empties it', async () => {
+  const doc = (globalThis as any).document
+  const heard: Record<string, Function> = {}
+  doc.addEventListener = (t: string, f: Function) => { heard[t] = f }
+  const open = (id: string, number: number, bot: string, title: string, providers: string[]) => ({ id, number, bot, title, providers, status: 'planned', statusLabel: 'Planned', workers: [] })
+  const board = await doneBoard(finishedRows(12), { items: [open('a', 101, 'Alpha', 'Fix the timetable', ['claude']), open('b', 202, 'Beta', 'Ferry prices', ['codex'])] })()
+  const root = new Node_('div')
+  mount(root as any, async () => board)
+  await settle()
+  delete doc.addEventListener
+  const box = root.find((n) => n.id === 'board-search')! as any
+  const type = (v: string) => { box.value = v; for (const f of box.handlers.input) f() }
+  const cards = () => all(root, (n) => n.tag === 'article').map((n) => n.attrs['aria-label'])
+  const rows = () => all(root, (n) => n.className === 'done-row').length
+  type('codex')
+  assert.deepEqual(cards(), ['Item 202, Planned'])
+  assert.equal(rows(), 0)
+  assert.ok(root.textContent.includes('1 hidden by the search.') && root.textContent.includes('No done items match your search.'))
+  type('#101')
+  assert.deepEqual(cards(), ['Item 101, Planned'])
+  type('row 1')
+  assert.equal(cards().length, 0)
+  assert.equal(rows(), 4, 'Row 1, 10, 11 and 12, in Done')
+  assert.equal(root.find((n) => n.id === 'board-search'), box, 'the box is never remade while typing')
+  heard.keydown({ key: 'Escape', target: box, preventDefault() {} })
+  assert.equal(box.value, '')
+  assert.equal(cards().length, 2)
 })
