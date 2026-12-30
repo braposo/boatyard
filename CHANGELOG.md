@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+No new permissions.
+
+### Changed
+
+- Engineering Lead checks what else is open in a codebase when it starts code work and before asking to merge or release, and proposes one combined release when changes can share it. The two new house rules reach bots you already have, and your own changes to other rules stay.
+- The **Ask in Needs you** rule now covers anything a bot needs from you, however small, including things you do by hand. If you changed that rule, yours is kept and you do not get the new wording.
+- The Security, Marketing Lead, Writer and Growth guides and their skills are corrected after trials: how reviews are picked and reported, places that ban AI-written text, products with no users yet, and notes of a product that came out of another project.
+
+### Fixed
+
+- Restoring a backup or snapshot that holds no **Never use** list keeps yours, and the preview says so. One that holds an empty list empties it.
+- **Close all** no longer counts Home Chats or asks Orca to close them.
+- The Board's search box stays in view when you type after scrolling past it.
+
 ## 0.32.0
 
 No new permissions.
