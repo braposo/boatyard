@@ -781,3 +781,13 @@ ol.model-list > .model::before { content: counter(model); flex: none; width: 14p
   .st-card .st-side { width: 280px; }
   .st-card .st-side:empty { display: flex; }
 }
+
+/* Providers past the weekly line, and the open chats still on them. */
+.st-paused { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.st-paused-chats { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.st-paused-chat { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--by-line); }
+.st-paused-chat > .st-text { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+.st-paused-chat > .confirm { flex: 1 1 100%; }
+.st-paused .st-card { border: 1px solid var(--by-line); border-radius: var(--by-radius); background: var(--by-raise); padding-top: 8px; }
+.st-paused .st-card.st-urgent { border-color: var(--by-warn); }
+.st-paused-chat .st-facts, .st-paused-chat .st-state { padding-left: 0; }

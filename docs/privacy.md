@@ -23,7 +23,7 @@ Boatyard also reads each bot's name and picture from `~/.orca/bots`, to show the
 | `terminal:read` | Reads the last 20 lines of a terminal (`terminal.read`) only when you click **Output**. Output stays in memory only and is never saved or logged. |
 | `notifications:show` | Shows desktop notifications when an item newly enters Needs you, an agent becomes blocked or waiting, something new from your own setup reaches your bots, or Switch model by usage changes a bot's provider or stops for it. |
 
-Boatyard does **not** request `terminal:send` and never sends keystrokes or text to any terminal.
+Boatyard does **not** request `terminal:send` and never sends keystrokes or text to any terminal. It sends a message to an open chat (`orca agent send`) only when you press **Move** on that chat and then **Confirm**.
 
 When you click **Open item**, the worker also runs your system's link opener (`rundll32`, `open` or `xdg-open`, no shell) with one `orca://` item link.
 
@@ -31,13 +31,21 @@ When you click an attached file's name on an item, the worker runs the same open
 
 <a id="changes-without-a-click-follow-the-picker"></a>
 
+## The weekly line
+
+A provider with 80% or more of its week used (`weeklyPercent` in `settings.json`) is left out of default picks until you allow it. Boatyard looks with `orca account list` when it starts, every five minutes and on Orca's events, and shows one desktop alert for each provider and week. Your choice lasts until that week resets, or seven days when Orca reports no reset time.
+
+**Status** lists the open chats and workers on a provider past the line or turned off under **Never use**, from the same lists the page already reads, leaving out private and paused bots. Reading it changes nothing. **Move** and **Confirm** send that chat one message (`orca agent send`) asking it to write where things stand and start the chat that takes over, or, for a worker, to ask its coordinator for a replacement; the chat does the rest, and Boatyard stops and closes nothing. For a bot's Home Chat, Move changes the bot's default with `orca bot set` instead; Switch model by usage stays on if it was.
+
+Switch model by usage does not move an open chat off a provider past the line or turned off: while the bot has one, it keeps its default, so its new chats start there too until you press **Move**. At the 98% limit or on sign-out it switches as before.
+
 ## Changes without a click: switch model by usage
 
 Every other change waits for your **Confirm**. There is one exception, which is off for every bot until you turn it on for that bot, on its page under **Setup**. With **Switch model by usage** on, Boatyard runs `orca bot set` on its own to change that bot's default agent (the provider), model and effort. It also [moves work that stopped at a usage limit](#work-stopped-at-a-usage-limit).
 
 It looks when Boatyard starts, every five minutes, and on the Orca events it already receives. Each look runs `orca bot list`, `orca agent models` and `orca account list`, and reads the `bot.json` of your bot folders only when you have private bots. With it off for every bot, it runs nothing.
 
-- It changes provider only when the current one is at its limit, its 5-hour limit is 70% used or more (`shortPercent` in `settings.json`) or it is signed out, or another has at least 20 points more of its week left.
+- It changes provider only when the current one is at its limit, its 5-hour limit is 70% used or more (`shortPercent` in `settings.json`), its week is past [the weekly line](#the-weekly-line) with no open chat there to move, or it is signed out, or another has at least 20 points more of its week left.
 - It never moves a bot onto a provider whose 5-hour limit is that full.
 - It never changes a model only because a newer one appeared.
 - With no current usage data, no available model or an unreadable `settings.json` or `follow.json`, it changes nothing.
@@ -74,6 +82,7 @@ If you make an Orca automation named exactly `Boatyard update check` and leave i
 - **Read and written only by the cleanup scripts, when the Janitor or you run them:** Orca's lists and the same databases, your repositories through read-only `git` and `gh` commands, and your replies on cleanup cards. The keep list and cards are saved in `<home>/.orca/boatyard/janitor/`, with the title of each listed chat; cards go after 60 days. The apply script changes only the rows you said yes to. A yes on a workspace with uncommitted changes writes copies under `<home>/orca/saved-leftovers/` before that folder is removed.
 - **Written automatically on start:** helper scripts (the Janitor's collector and digest among them), house rules, the handoff check commands, setup charts, and bundled skills under `<home>/.orca/boatyard/live/` (a skill file an earlier version published there and this one no longer ships is removed, if its content is still what Boatyard wrote), plus `<home>/.orca/boatyard/projects/index.md` once if missing (never overwritten).
 - **Written for Switch model by usage:** `<home>/.orca/boatyard/follow.json`: for each bot you turned it on for, its id and name, type of work, agent before, the agent, model and effort last set, the times, the last five changes and the reason for each (usage percentages and reset times, no account data). Written when you turn it on or off and after each look. `<home>/.orca/boatyard/recovery.json`: when each provider was last seen with room, and for each worker or chat that stopped at a limit, its id, the bot's name, what was done and when; entries go after seven days.
+- **Written for the weekly line:** `<home>/.orca/boatyard/weekly.json`: your choice for each provider, which alerts were shown, and the id and choice of each open chat you dealt with, each until that week resets.
 - **Written on first Full view click:** `<home>/.orca/boatyard/Boatyard/Board.boatyard.json` (never overwritten).
 - **Written only after you click Confirm under Bots, Outside:** a bot's own `.claude/settings.local.json`, `.codex/config.toml` or `.agents/skills.json` and `plugins.json`; or, where there is no per-bot switch and after it says so, one of your own rule files or Codex skill folders renamed or moved aside. **Undo** reverses it.
 - **Written once:** `<home>/.orca/boatyard/setup.json`, with the ids of the Shipwright bots you already had when Boatyard was updated, so it does not ask you to set them up again. It keeps their setup text closed under **Bots**, **Overview** until one names `shipwright.md`.

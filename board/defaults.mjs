@@ -10,7 +10,7 @@ import { chmod, mkdir, readFile, readdir, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { TYPES, effective, isRoute, parseModel, pick, projectNames, readSettings, renderRules, resolveRoute, unbacked } from '../bundled/pick.mjs'
+import { TYPES, effective, isRoute, parseModel, pick, projectNames, readChoices, readSettings, renderRules, resolveRoute, unbacked } from '../bundled/pick.mjs'
 import { RETIRED } from '../bundled/add-skills.mjs'
 import { buildCreate, skillList } from './offer.mjs'
 import { resourceDirs } from './orcapath.mjs'
@@ -117,7 +117,8 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
   const json = async (path) => JSON.parse(await readFile(path, 'utf8'))
   const shipped = () => json(join(bundled, 'defaults.json'))
   const settings = () => readSettings(settingsFile)
-  const read = async () => effective(await shipped(), settings().value)
+  const choices = () => readChoices(join(root, 'weekly.json'))
+  const read = async () => ({ ...effective(await shipped(), settings().value), choices: choices() })
   /** Every skill Boatyard ships that a pack may name. */
   const skillNames = async () => {
     const rows = await readdir(join(bundled, 'skills'), { withFileTypes: true }).catch(() => [])
@@ -328,7 +329,7 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
   async function view({ models = null, usage = {}, signedOut = [], now = Date.now() } = {}) {
     const d = await shipped()
     const mine = settings()
-    const eff = effective(d, mine.value)
+    const eff = { ...effective(d, mine.value), choices: choices() }
     return {
       warning: mine.broken ? BROKEN : null,
       packs: Object.entries(eff.packs).map(([id, list]) => ({ id, label: PACK_LABELS[id] ?? id, list, changed: !sameList(list, d.packs[id]) })),

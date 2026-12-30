@@ -132,7 +132,7 @@ Start from a template such as Bug Fixer, Coordinator or Docs keeper, or write yo
 
 You'll find both under **Bots**, then **Defaults**. The house rules are what your bots read before they start work, and you can edit any of them or add your own. They are instructions, so Boatyard can't force a bot to follow them, but they are where you say things like "ask me before you deploy".
 
-For models, each type of work has its own order to try, and the model picker takes the first one that is installed and has room left. Audio, video and PDF files are the exception: a house rule sends them to an Antigravity Neon worker, and if Neon can't be used, PDFs go to the normal choice while audio and video wait. You can also choose which skills new bots start with, and turn skills on and off on each bot's own page without ever deleting them. Boatyard saves only what you change, so an update keeps your version.
+For models, each type of work has its own order to try, and the model picker takes the first one that is installed and has room left. A provider with 80% or more of its week used is left out until you allow it. Audio, video and PDF files are the exception: a house rule sends them to an Antigravity Neon worker, and if Neon can't be used, PDFs go to the normal choice while audio and video wait. You can also choose which skills new bots start with, and turn skills on and off on each bot's own page without ever deleting them. Boatyard saves only what you change, so an update keeps your version.
 
 ## What is running right now?
 
@@ -167,7 +167,7 @@ If you'd rather look for yourself, each bot's page shows how much it finished an
 ## What it can touch
 
 - Boatyard runs on your computer and makes no network requests of its own.
-- It never types into a terminal, and it can't answer a question for you.
+- It never types into a terminal, and it can't answer a question for you. It sends a message to a chat only when you choose **Move** for it and press **Confirm**.
 - It shows you any change to a bot, its skills or your defaults first, and saves it only when you press **Confirm**. The one exception is **Switch model by usage**, which you turn on per bot: Boatyard then changes that bot's model, and sometimes its provider, by itself and shows why, and moves its work when it stops at a usage limit.
 - When it starts, it writes its house rules, bundled skills and helper scripts to `~/.orca/boatyard/live/` for your bots to read.
 - After an update, it runs your `Boatyard update check` automation, only if you have made one and it is on. [How that works](docs/privacy.md#the-update-check).

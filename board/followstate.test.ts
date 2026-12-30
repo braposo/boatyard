@@ -24,6 +24,7 @@ function computer({ settings = undefined as any } = {}) {
     used: { claude: 65, codex: 10 } as any,
     accounts: true,
     set: 'works',
+    chats: [] as any[],
     calls: [] as string[][],
     notes: [] as any[]
   }
@@ -35,6 +36,7 @@ function computer({ settings = undefined as any } = {}) {
       if (!world.accounts) throw new Error('down')
       return ok({ rateLimits: Object.fromEntries(Object.entries(world.used).map(([p, used]) => [p, { provider: p, status: 'ok', updatedAt: world.now, weekly: { usedPercent: used, resetsAt: world.now + 84 * H, windowMinutes: 10080 } }])) })
     }
+    if (args[1] === 'chats') return ok({ chats: world.chats })
     if (args[1] === 'set') {
       if (world.set === 'fails') throw new Error('no')
       const bot = world.bots.find((b) => b.name === args[3])!
@@ -146,7 +148,7 @@ test('a change Orca saved but never confirmed is taken as Boatyard’s own', asy
 })
 
 test('a provider chosen outside Boatyard is kept until it is nearly full, then left', async () => {
-  const c = computer()
+  const c = computer({ settings: { weeklyPercent: 101 } })
   c.world.used = { claude: 10, codex: 10 }
   await c.turnOn('Alpha')
   c.world.bots[0].agent = 'codex'
@@ -163,6 +165,23 @@ test('a provider chosen outside Boatyard is kept until it is nearly full, then l
   await c.later()
   assert.equal(c.world.bots[0].agent, 'claude')
   assert.equal(c.state().b1.held, undefined)
+  c.done()
+})
+
+test('past the weekly line a bot with an open Home Chat is not changed until the hard limit', async () => {
+  const c = computer()
+  c.world.used = { claude: 10, codex: 10 }
+  await c.turnOn('Alpha')
+  c.world.chats = [{ id: 'h', home: true }]
+  const count = c.sets().length
+  const agent = c.world.bots[0].agent as 'claude' | 'codex'
+  c.world.used = { claude: 10, codex: 10, [agent]: 85 }
+  await c.later()
+  assert.equal(c.sets().length, count)
+  assert.match(c.state().b1.note, /stays until you choose on Status/)
+  c.world.used = { claude: 10, codex: 10, [agent]: 99 }
+  await c.later()
+  assert.equal(c.sets().length, count + 1)
   c.done()
 })
 

@@ -33,10 +33,11 @@ const keep = (note) => ({ change: false, note })
 
 /**
  * input: { type, agent (the bot's now), model (the one Boatyard last set, or null), switchedAt (the
- * last change of provider), models (readModels), usage (readUsage), eff (effective), now }
- * -> { change: false, note } | { change: true, agent, model, effort, why }
+ * last change of provider), models (readModels), usage (readUsage), eff (effective), now, open (whether
+ * the bot has an open Home Chat, and any open chat; taken as yes until read) }
+ * -> { change: false, note, waits? } | { change: true, agent, model, effort, why }
  */
-export function decide({ type, agent, model = null, switchedAt = null, held = false, models, usage, eff, now }) {
+export function decide({ type, agent, model = null, switchedAt = null, held = false, models, usage, eff, now, open = { home: true, any: true } }) {
   if (!FOLLOW_TYPES.includes(type)) return keep('its type of work is not recognised')
   if (!agent) return keep('Orca does not report its agent')
   if (!Object.keys(models).length) return keep('Orca listed no models')
@@ -56,15 +57,24 @@ export function decide({ type, agent, model = null, switchedAt = null, held = fa
   let mine = null
   if (!signedOut) {
     mine = standing(running, usage, eff, now)
-    if (!mine.known) return keep(`there is no current usage data for ${agent}`)
+    if (!mine.known && !mine.held) return keep(`there is no current usage data for ${agent}`)
   }
   // A wait the picker would sit out is not reason enough to move.
   const atLimit = Boolean(mine) && mine.waitMs > eff.waitMinutes * 60_000
+  const pastWeek = mine?.held ? `${mine.held.agent} is at ${Math.round(mine.held.used)}% of its week` : null
   const change = (why) => ({ change: true, agent: best.agent, model: best.model, effort: best.effort, why })
+  // Past the weekly line or turned off, short of the hard limit: a change must not move an open chat,
+  // which is the owner's choice on Status. A new provider reaches the Home Chat; a new model, every one.
+  const paused = pastWeek ?? (eff.avoid.includes(agent) ? `${agent} is turned off` : null)
+  if (paused && !signedOut && !atLimit && open[best.agent === agent ? 'any' : 'home']) {
+    return { ...keep(`${paused}, and it has an open chat there, so it stays until you choose on Status`), waits: true }
+  }
 
   if (best.agent !== agent) {
     if (signedOut) return change(`${agent} is signed out`)
     if (atLimit) return change(`${agent} is ${mine.note}`)
+    // Past the weekly line it is not a default, however little room the other has.
+    if (pastWeek) return change(pastWeek)
     if (theirs.tight) return keep(`${best.agent} is nearly full too: ${theirs.note}`)
     if (mine.tight) return change(`${agent} is nearly full: ${mine.note}`)
     if (held) return keep(`it stays on ${agent}, which was chosen by hand, until that is nearly full`)
@@ -74,6 +84,7 @@ export function decide({ type, agent, model = null, switchedAt = null, held = fa
   }
 
   // The same provider. A newer or different model alone is never a reason.
+  if (pastWeek && !atLimit) return change(pastWeek)
   if (held) return keep(`it stays on ${agent}, which was chosen by hand, until that is nearly full`)
   if (!model) return change(`it is the model to use for ${TYPE_NAMES[type]} right now, from your Defaults list`)
   if (best.model === model) return keep('its model is still the one for this work')
