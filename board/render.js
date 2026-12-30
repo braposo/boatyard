@@ -1030,7 +1030,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   search.setAttribute('aria-label', 'Search items')
   search.addEventListener('input', () => {
     selection.query = search.value
-    draw()
+    drawRefresh() // keeps the page where it is
   })
   const filterBox = el('div', 'filter-wrap')
   const board = el('div', 'board')
@@ -1199,7 +1199,9 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     archive.replaceChildren()
     botsBox.replaceChildren()
     filterBox.replaceChildren()
-    board.hidden = done.hidden = archive.hidden = botsBox.hidden = search.hidden = filterBox.hidden = statusView.node.hidden = true
+    board.hidden = done.hidden = archive.hidden = botsBox.hidden = filterBox.hidden = statusView.node.hidden = true
+    // Hiding the search box, even for a moment, takes its focus, so a Board redraw leaves it shown.
+    if (state.phase !== 'ok' || view !== 'board' || botPage) search.hidden = true
     views.hidden = state.phase !== 'ok'
     for (const id of Object.keys(viewButtons)) viewButtons[id].setAttribute('aria-pressed', String(view === id))
     notice.hidden = true
@@ -1314,6 +1316,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
         })
       )
       board.hidden = false
+      search.hidden = true
       return
     }
 

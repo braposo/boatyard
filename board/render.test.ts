@@ -107,6 +107,40 @@ test('Board refresh keeps the scroll position at each redraw while applying new 
   }
 })
 
+test('typing in the Board search never hides the box, and keeps the page where it is', async () => {
+  const root = new Node_('div')
+  const item = { id: 'fixture', number: 1, bot: 'Alpha', title: 'Synthetic task', status: 'planned', links: [], workers: [], projects: [] }
+  const data = { ok: true, items: [item], finished: [], finishedKnown: true, usage: [], usageKnown: true, bots: 1, botNames: ['Alpha'], fetchedAt: 1 }
+  mount(root as any, async (name: string) => (name === 'board.read' ? data : { ok: false }))
+  await settle()
+  const search: any = root.find((n) => n.className === 'search')!
+  const board = root.find((n) => n.className === 'board')!
+  // A real browser drops focus when the box is hidden, even if it is shown again at once.
+  const hides: boolean[] = []
+  let hidden = false
+  Object.defineProperty(search, 'hidden', { get: () => hidden, set: (v: boolean) => { if (v) hides.push(v); hidden = v } })
+  const page = { scrollTop: 40 }
+  const doc = document as any
+  doc.scrollingElement = page
+  const replace = board.replaceChildren.bind(board)
+  board.replaceChildren = (...children) => {
+    replace(...children)
+    if (!children.length) page.scrollTop = 0
+  }
+  try {
+    for (const value of ['t', 'ta']) {
+      search.value = value
+      for (const f of search.handlers.input) f()
+    }
+    assert.equal(hides.length, 0)
+    assert.equal(page.scrollTop, 40)
+    switchOf(root, 'Archive').click()
+    assert.equal(search.hidden, true)
+  } finally {
+    delete doc.scrollingElement
+  }
+})
+
 test('off the Status tab, board changes read Status at most once a minute, and the timer catches up', async () => {
   let now = 1_000_000
   let reads = 0
