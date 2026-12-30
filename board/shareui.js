@@ -299,6 +299,7 @@ export function setupsPanel({ request, saveAs }) {
           const zip = new Uint8Array(r.size)
           for (let offset = 0; ; ) {
             const part = await ask('setups.zip', { id: r.id, offset })
+            if (mine !== turn) return
             if (!part?.ok) return say(note, part?.message || 'Preview the zip again.', true)
             zip.set(fromBase64(part.data), offset)
             if (part.done) break
@@ -460,7 +461,7 @@ export function setupsPanel({ request, saveAs }) {
           id = r.id
         }
       } catch {
-        say(note, 'That zip could not be read.', true)
+        if (mine === turn) say(note, 'That zip could not be read.', true)
       }
     })
     return card('Import', el('p', 'field-hint', 'Open a Boatyard zip. You see every file and choose what to add. Nothing that exists is overwritten.'), file, note, out)
