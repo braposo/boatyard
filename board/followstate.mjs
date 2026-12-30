@@ -91,7 +91,18 @@ export function createFollower({ own, home, run, now = () => Date.now(), notify 
     const [models, accounts] = await Promise.all([result(['agent', 'models', '--json']), result(['account', 'list', '--json']).catch(() => null)])
     return { models: readModels(models), usage: accounts ? readUsage(accounts) : {} }
   }
-  const decideFor = (entry, bot, lists, eff) => decide({ type: entry.type, agent: bot.agent, model: entry.model ?? null, switchedAt: entry.switchedAt ?? null, held: Boolean(entry.held), ...lists, eff, now: now() })
+  /** Open chats are read only when a pause makes the answer depend on them. Unread counts as open. */
+  async function decideFor(entry, bot, lists, eff) {
+    const input = { type: entry.type, agent: bot.agent, model: entry.model ?? null, switchedAt: entry.switchedAt ?? null, held: Boolean(entry.held), ...lists, eff, now: now() }
+    const d = decide(input)
+    if (!d.waits) return d
+    try {
+      const chats = (await result(['bot', 'chats', '--bot', bot.name, '--json'])).chats.filter((c) => !c.closed)
+      return decide({ ...input, open: { home: chats.some((c) => c.home), any: chats.length > 0 } })
+    } catch {
+      return d
+    }
+  }
 
   /** Forget every bot that is private now, or can no longer be offered the switch. */
   function forget(state, hidden, listed) {
@@ -133,7 +144,7 @@ export function createFollower({ own, home, run, now = () => Date.now(), notify 
       Object.assign(entry, { agent: bot.agent, model: null, effort: null })
       notify({ title: `${bot.name} stays on ${bot.agent}`, body: 'It was changed outside Boatyard. Switch model by usage keeps that until the provider is nearly full.' })
     }
-    const d = decideFor(entry, bot, lists, eff)
+    const d = await decideFor(entry, bot, lists, eff)
     if (!d.change) {
       entry.note = d.note
       await save(state)
@@ -225,7 +236,7 @@ export function createFollower({ own, home, run, now = () => Date.now(), notify 
       // Changed elsewhere, even if no check has seen it yet: this confirm starts over from what it is now.
       const fresh = !old || old.stopped || old.held || (old.agent !== bot.agent && old.pending?.agent !== bot.agent)
       const start = () => (fresh ? { name: bot.name, type, before: bot.agent, agent: bot.agent, model: null, changes: [] } : { ...old, type, model: old.type === type ? old.model : null })
-      const d = decideFor(start(), bot, await pickerLists(), eff)
+      const d = await decideFor(start(), bot, await pickerLists(), eff)
       return {
         preview: d,
         exec: () =>
@@ -254,6 +265,20 @@ export function createFollower({ own, home, run, now = () => Date.now(), notify 
           if (ids.length) await save(state)
         } else if (!then) throw refuse(UNREADABLE.state)
         return then?.()
+      }),
+
+    /** The owner moved a bot's default from Status: `then` saves it, and the bot keeps following from there. */
+    moved: (id, to, then) =>
+      inTurn(async () => {
+        const said = await then()
+        const state = await load()
+        const entry = state?.bots[id]
+        if (entry) {
+          delete entry.pending
+          applied(entry, { at: now(), ...to, why: 'you moved it on Status' })
+          await save(state)
+        }
+        return said
       }),
 
     /** The bots that follow now and may be acted for, with the rules to do it by. Null when none may. */

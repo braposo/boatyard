@@ -594,6 +594,7 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     const text = el('div', 'st-text')
     text.append(el('p', 'st-title', c.title), el('p', 'st-facts', [KINDS[c.kind], c.bot, NOW[c.state]].filter(Boolean).join(', ')))
     if (c.mark) text.append(el('p', 'st-state', c.mark === 'asked' && c.markedAt ? `${MARKS.asked} at ${clock(c.markedAt)}.` : MARKS[c.mark] ?? ''))
+    if (c.newToo && c.mark !== 'moved') text.append(el('p', 'st-state', 'Its bot’s new chats start here too until you move it.'))
     const side = el('div', 'st-side')
     if (!c.mark || c.mark === 'finish') {
       // A chat at the limit cannot take a turn, except a Home Chat that moves with its bot's default.

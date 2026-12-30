@@ -502,9 +502,11 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
       const workerIds = new Set([...sessions.values()].map((s) => s.sessionId))
       const runningIds = new Set(view.running.map((w) => sessions.get(w.dispatchId)?.sessionId).filter(Boolean))
       const listedFor = new Set() // Orca lists no chat's model, so a provider's chats are listed once
+      // Each bot's default: a Home Chat with no agent listed is on it.
+      const botAgents = new Map(found.length ? await rawBots().then((rows) => rows.map((b) => [b.name, b.agent]), () => []) : [])
       for (const h of found) {
         const again = listedFor.has(h.agent)
-        const on = paused(h) && !again ? chatsOn(h, { agents: status.agents ?? [], chatsByBot: status.chatsByBot, tree: status.tree, ownerOf, strict, hiddenBots, names, workers: workerIds, running: runningIds }) : { rows: [], omitted: 0 }
+        const on = paused(h) && !again ? chatsOn(h, { agents: status.agents ?? [], chatsByBot: status.chatsByBot, tree: status.tree, ownerOf, strict, hiddenBots, names, workers: workerIds, running: runningIds, botAgents }) : { rows: [], omitted: 0 }
         // Turned off and under the line is only worth saying while something still runs on it.
         if (!h.past && !on.rows.length) continue
         held.set(h.key, h)
@@ -513,7 +515,7 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
           const key = keyFor(`p:${id}`)
           onThem.set(key, { id, hold: h.key, kind: c.kind, bot: c.bot, title: c.title })
           const mark = marks[id]?.until > now() ? marks[id] : null
-          return { key, title: c.title, bot: c.bot, kind: c.kind, state: c.state, mark: mark?.state ?? null, markedAt: mark?.at ?? null }
+          return { key, title: c.title, bot: c.bot, kind: c.kind, state: c.state, newToo: c.kind === 'home' && botAgents.get(c.bot) === h.agent, mark: mark?.state ?? null, markedAt: mark?.at ?? null }
         })
         cards.push({ id: h.key, name: holdName(h), used: h.used === null ? null : Math.round(h.used), resetsAt: h.resetsAt, choice: h.choice, excluded: h.excluded, past: h.past, atLimit: h.used !== null && h.used >= eff.limitPercent, limit: eff.limitPercent, chats, more: on.rows.length - chats.length, omitted: on.omitted, byFamily: h.group === 'fable', anyModel: Boolean(h.group) && on.rows.length > 0, listedAbove: again && paused(h) && h.group !== 'fable' })
       }
@@ -887,7 +889,7 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
         return fail('bot.setup', e)
       }
     })
-    async function planDefault(input) {
+    async function planDefault(input, { keepFollowing = false } = {}) {
       const bot = await namedBot(input)
       const refuse = (userMessage) => Object.assign(new Error('refused'), { code: 'refused', userMessage })
       const list = await choices()
@@ -908,15 +910,16 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
       summary.push(switched
         ? 'It applies to the Home Chat, new chats and automations. Other open chats of this bot keep their provider and model.'
         : 'It applies to future chats and automations. Open chats of this bot on this provider move to it on their next turn, also ones where you chose a model.')
-      if (await follower.has(bot.id)) summary.push('Switch model by usage is turned off for this bot.')
+      if (await follower.has(bot.id)) summary.push(keepFollowing ? 'Switch model by usage stays on for this bot.' : 'Switch model by usage is turned off for this bot.')
+      const save = async () => {
+        const saved = (await command(args, 'Orca did not confirm the change. Check the bot in Orca.')).bot
+        if (!saved || typeof saved.agent !== 'string') return 'Saved.'
+        return `Saved. Orca now has ${saved.agent}, ${saved.launch?.model ?? 'the default model'}, ${saved.launch?.options?.effort ? `${saved.launch.options.effort} effort` : 'default effort'}.`
+      }
       // A change by hand turns following off, before Orca is asked, so no check can undo it.
       return {
         summary,
-        exec: () => follower.off(bot.id, async () => {
-          const saved = (await command(args, 'Orca did not confirm the change. Check the bot in Orca.')).bot
-          if (!saved || typeof saved.agent !== 'string') return 'Saved.'
-          return `Saved. Orca now has ${saved.agent}, ${saved.launch?.model ?? 'the default model'}, ${saved.launch?.options?.effort ? `${saved.launch.options.effort} effort` : 'default effort'}.`
-        })
+        exec: () => (keepFollowing ? follower.moved(bot.id, { agent: agent.agent, model, effort: effort || null }, save) : follower.off(bot.id, save))
       }
     }
 
@@ -969,7 +972,7 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
       // A bot's Home Chat follows the bot's default, which Orca can change.
       const bot = row.kind === 'home' && row.bot ? await namedBot({ bot: row.bot }) : null
       if (bot && bot.agent === hold.agent) {
-        const p = await planDefault({ bot: bot.name, agent: to.agent, model: to.model, effort: to.effort ?? '' })
+        const p = await planDefault({ bot: bot.name, agent: to.agent, model: to.model, effort: to.effort ?? '' }, { keepFollowing: true })
         return {
           summary: [...p.summary, `Its Home Chat on ${name} moves with that, on its next message.`],
           exec: done(async () => {
@@ -1024,7 +1027,7 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
           summary: [
             `Switch model by usage: ${bot.name}, ${TYPE_NAMES[input.type]}.`,
             `Boatyard changes this bot’s model and effort without asking, using your list for ${TYPE_NAMES[input.type]} under Defaults. It overwrites a model you set for the same provider in Orca’s settings.`,
-            `It changes provider at a limit, at the weekly line unless you allow that provider, with a 5-hour limit nearly full, on sign-out, or when another has ${SWITCH_GAP} points more of its week left. A newer model alone changes nothing, and neither does missing usage data.`,
+            `It changes provider at a limit, at the weekly line unless you allow that provider or it has an open chat there (you choose that on Status), with a 5-hour limit nearly full, on sign-out, or when another has ${SWITCH_GAP} points more of its week left. A newer model alone changes nothing, and neither does missing usage data.`,
             'If one of its workers or task chats stops at a usage limit, Boatyard stops or closes it and starts a new chat of this bot on another provider to carry on. Never two on one task: what it cannot confirm, it leaves and tells you.',
             'A new model reaches every open chat on that provider, also ones where you chose a model. A new provider reaches only the Home Chat and new chats.',
             preview.change ? `Now: change to ${preview.agent}, ${preview.model}, because ${preview.why}.` : `Now: no change, because ${preview.note}.`,

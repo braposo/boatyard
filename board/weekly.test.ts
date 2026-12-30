@@ -104,7 +104,7 @@ test('the command bots run reads the owner’s choice beside settings.json', asy
 
 test('Switch model by usage leaves a provider past the line, and stays once it is allowed', () => {
   const two = readModels([listing[0], listing[1]])
-  const base = { type: 'complex', agent: 'claude', model: 'claude-sonnet-5-6', models: two, now: NOW }
+  const base = { type: 'complex', agent: 'claude', model: 'claude-sonnet-5-6', models: two, now: NOW, open: { home: false, any: false } }
   const d = decide({ ...base, usage: usage({ claude: 82, codex: 70 }), eff: eff() })
   assert.equal(d.change, true)
   assert.equal(d.agent, 'codex')
@@ -112,6 +112,19 @@ test('Switch model by usage leaves a provider past the line, and stays once it i
   assert.equal(decide({ ...base, held: true, usage: usage({ claude: 82, codex: 70 }), eff: eff() }).change, true)
   assert.equal(decide({ ...base, usage: usage({ claude: 82, codex: 70 }), eff: eff({}, { claude: { choice: 'allow', until: RESET } }) }).change, false)
   assert.equal(decide({ ...base, usage: usage({ claude: 82, codex: 90 }), eff: eff() }).change, false)
+})
+
+test('an open chat stays where it is past the line or turned off; the hard limit still moves it', () => {
+  const two = readModels([listing[0], listing[1]])
+  const base = { type: 'complex', agent: 'claude', model: 'claude-sonnet-5-6', models: two, now: NOW }
+  for (const [u, e] of [[{ claude: 82, codex: 10 }, eff()], [{ claude: 50, codex: 10 }, eff({ avoid: ['claude'] })]] as const) {
+    const d: any = decide({ ...base, usage: usage(u), eff: e })
+    assert.equal(d.change, false)
+    assert.match(d.note, /stays until you choose on Status/)
+  }
+  const hard: any = decide({ ...base, usage: usage({ claude: 99, codex: 10 }), eff: eff() })
+  assert.equal(hard.change, true)
+  assert.match(hard.why, /claude is at its limit/)
 })
 
 test('one alert for each provider and week', async () => {
@@ -155,7 +168,7 @@ test('the move message names the replacement and asks for one successor only', (
 
 // ---- through the worker, as the panel asks ----
 const ID = (n: number) => `0000000${n}-1111-2222-3333-444444444444`
-function status({ avoid = ['grok'] as string[], used = { grok: 94, codex: 30, claude: 81 } } = {}) {
+function status({ avoid = ['grok'] as string[], used = { grok: 94, codex: 30, claude: 81 }, listed = true } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'weekly-status-'))
   const own = createDefaults({ home })
   mkdirSync(own.paths.root, { recursive: true })
@@ -168,7 +181,7 @@ function status({ avoid = ['grok'] as string[], used = { grok: 94, codex: 30, cl
     const k = args.join(' ')
     if (k.startsWith('account list')) return ok(accounts(used))
     if (k.startsWith('agent models')) return ok(listing)
-    if (k.startsWith('agent list')) return ok({ agents: [agent(1, 'grok', 'working', 'Grok task'), agent(2, 'grok', 'done', 'Grok home'), agent(3, 'claude', 'done', 'Claude task'), agent(4, 'codex', 'done', 'Codex task')] })
+    if (k.startsWith('agent list')) return ok({ agents: [agent(1, 'grok', 'working', 'Grok task'), ...(listed ? [agent(2, 'grok', 'done', 'Grok home')] : []), agent(3, 'claude', 'done', 'Claude task'), agent(4, 'codex', 'done', 'Codex task')] })
     if (k.startsWith('bot list')) return ok({ bots: [{ id: 'b1', name: 'Alpha', agent: 'grok' }], unreachable: [] })
     if (k.startsWith('bot chats')) return ok({ bot: 'Alpha', chats: [{ id: ID(1), title: 'Grok task' }, { id: ID(2), title: 'Grok home', home: true }, { id: ID(3), title: 'Claude task' }] })
     if (k.startsWith('agent send')) return ok({ status: 'accepted' })
@@ -189,7 +202,7 @@ test('Status lists each paused provider with its open chats, and changes nothing
   const r: any = await panel.request('workers.read')
   assert.equal(r.ok, true, r.message)
   assert.deepEqual(r.paused.map((p: any) => [p.name, p.used, p.excluded, p.choice, p.chats.map((x: any) => `${x.kind}:${x.title}`)]), [
-    ['Grok', 94, true, null, ['chat:Grok task', 'home:Grok home']],
+    ['Grok', 94, true, null, ['home:Grok home', 'chat:Grok task']],
     ['Claude', 81, false, null, ['chat:Claude task']]
   ])
   assert.ok(!JSON.stringify(r.paused).includes(ID(1)), 'no session id leaves the worker')
@@ -234,11 +247,24 @@ test('moving a chat sends one message after Confirm, and never a second', async 
   c.done()
 })
 
+test('a Home Chat Orca lists no agent for is on the card, and moving it keeps the bot following', async () => {
+  const c = status({ listed: false })
+  writeFileSync(join(c.root, 'follow.json'), JSON.stringify({ bots: { b1: { name: 'Alpha', type: 'normal', agent: 'grok', model: null, changes: [] } } }))
+  const panel = await c.orca
+  const r: any = await panel.request('workers.read')
+  const home = r.paused.find((p: any) => p.id === 'grok').chats[0]
+  assert.deepEqual([home.kind, home.newToo], ['home', true])
+  const move: any = await panel.request('action.plan', { kind: 'weekly.move', key: home.key })
+  assert.match(move.summary.join(' '), /stays on for this bot/)
+  assert.equal((await panel.request('action.apply', { token: move.token }) as any).ok, true)
+  assert.equal(JSON.parse(readFileSync(join(c.root, 'follow.json'), 'utf8')).bots.b1.agent, 'codex')
+})
+
 test('letting a chat finish sends nothing', async () => {
   const c = status()
   const panel = await c.orca
   const r: any = await panel.request('workers.read')
-  const chat = r.paused.find((p: any) => p.id === 'grok').chats[0]
+  const chat = r.paused.find((p: any) => p.id === 'grok').chats.find((x: any) => x.kind === 'chat')
   const plan: any = await panel.request('action.plan', { kind: 'weekly.finish', key: chat.key })
   assert.equal((await panel.request('action.apply', { token: plan.token }) as any).ok, true)
   assert.ok(!c.calls.some((a) => a[1] === 'send' || a[1] === 'set'))

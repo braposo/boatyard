@@ -38,7 +38,7 @@ export const paused = (h) => h.excluded || h.choice !== 'allow'
  * `ownerOf` are the Status page's; `workers` are the session ids of every dispatch it asked about,
  * `running` those still running. A private or paused bot's chat is left out, as everywhere else.
  */
-export function chatsOn(hold, { agents, chatsByBot, tree, ownerOf, strict, hiddenBots, names, workers = new Set(), running = new Set() }) {
+export function chatsOn(hold, { agents, chatsByBot, tree, ownerOf, strict, hiddenBots, names, workers = new Set(), running = new Set(), botAgents = new Map() }) {
   // One family's own week says nothing about which chats run that family: Orca lists no chat's model.
   if (hold.group === 'fable') return { rows: [], omitted: 0 }
   const hidden = new Set(hiddenBots)
@@ -74,8 +74,17 @@ export function chatsOn(hold, { agents, chatsByBot, tree, ownerOf, strict, hidde
       at: a.updatedAt ?? 0
     })
   }
+  // A Home Chat Orca lists no agent for is still open, on its bot's default.
+  const listed = new Set(agents.map((a) => a.id))
+  for (const [id, { bot, chat }] of chats) {
+    if (!chat.home || chat.closed || listed.has(id) || hidden.has(bot) || botAgents.get(bot) !== hold.agent) continue
+    const title = chat.title ?? 'Home'
+    rows.push({ id, title: names.plainTitle(title) || title, bot, kind: 'home', state: 'idle', at: 0 })
+  }
+  // Home Chats first, so a long list never leaves one off.
   const order = { waiting: 0, working: 1, idle: 2 }
-  rows.sort((x, y) => order[x.state] - order[y.state] || y.at - x.at)
+  const home = (r) => (r.kind === 'home' ? 0 : 1)
+  rows.sort((x, y) => home(x) - home(y) || order[x.state] - order[y.state] || y.at - x.at)
   return { rows, omitted }
 }
 

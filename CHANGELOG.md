@@ -7,7 +7,7 @@ No new permissions.
 ### Added
 
 - A provider at 80% or more of its week is no longer picked by default, by the model picker or by Switch model by usage. A desktop alert and a card on **Status** say how much is used and when it resets, and you choose **Allow until reset** or **Keep off**. It is still used when you name it, the 98% limit still applies, and nothing under **Never use** comes back. `weeklyPercent` in `settings.json` moves the line.
-- The card lists the open chats and workers on a provider past the line or turned off, and for each you choose **Move** or **Let it finish**. Orca cannot change an open chat's provider, so Move asks the chat to write where things stand and start the one that takes over; a Home Chat moves with its bot's default. Nothing moves without your **Confirm**.
+- The card lists the open chats and workers on a provider past the line or turned off, and for each you choose **Move** or **Let it finish**. Orca cannot change an open chat's provider, so Move asks the chat to write where things stand and start the one that takes over; a Home Chat moves with its bot's default. Nothing moves without your **Confirm**. Switch model by usage leaves a bot with an open chat on that provider where it is, up to the 98% limit, where it switches as before.
 
 ## 0.31.0
 

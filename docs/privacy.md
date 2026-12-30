@@ -35,7 +35,9 @@ When you click an attached file's name on an item, the worker runs the same open
 
 A provider with 80% or more of its week used (`weeklyPercent` in `settings.json`) is left out of default picks until you allow it. Boatyard looks with `orca account list` when it starts, every five minutes and on Orca's events, and shows one desktop alert for each provider and week. Your choice lasts until that week resets, or seven days when Orca reports no reset time.
 
-**Status** lists the open chats and workers on a provider past the line or turned off under **Never use**, from the same lists the page already reads, leaving out private and paused bots. Reading it changes nothing. **Move** and **Confirm** send that chat one message (`orca agent send`) asking it to write where things stand and start the chat that takes over, or, for a worker, to ask its coordinator for a replacement; the chat does the rest, and Boatyard stops and closes nothing. For a bot's Home Chat, Move changes the bot's default with `orca bot set` instead, which also turns Switch model by usage off for that bot.
+**Status** lists the open chats and workers on a provider past the line or turned off under **Never use**, from the same lists the page already reads, leaving out private and paused bots. Reading it changes nothing. **Move** and **Confirm** send that chat one message (`orca agent send`) asking it to write where things stand and start the chat that takes over, or, for a worker, to ask its coordinator for a replacement; the chat does the rest, and Boatyard stops and closes nothing. For a bot's Home Chat, Move changes the bot's default with `orca bot set` instead; Switch model by usage stays on if it was.
+
+Switch model by usage does not move an open chat off a provider past the line or turned off: while the bot has one, it keeps its default, so its new chats start there too until you press **Move**. At the 98% limit or on sign-out it switches as before.
 
 ## Changes without a click: switch model by usage
 
@@ -43,7 +45,7 @@ Every other change waits for your **Confirm**. There is one exception, which is 
 
 It looks when Boatyard starts, every five minutes, and on the Orca events it already receives. Each look runs `orca bot list`, `orca agent models` and `orca account list`, and reads the `bot.json` of your bot folders only when you have private bots. With it off for every bot, it runs nothing.
 
-- It changes provider only when the current one is at its limit, its 5-hour limit is 70% used or more (`shortPercent` in `settings.json`), its week is past [the weekly line](#the-weekly-line) or it is signed out, or another has at least 20 points more of its week left.
+- It changes provider only when the current one is at its limit, its 5-hour limit is 70% used or more (`shortPercent` in `settings.json`), its week is past [the weekly line](#the-weekly-line) with no open chat there to move, or it is signed out, or another has at least 20 points more of its week left.
 - It never moves a bot onto a provider whose 5-hour limit is that full.
 - It never changes a model only because a newer one appeared.
 - With no current usage data, no available model or an unreadable `settings.json` or `follow.json`, it changes nothing.
