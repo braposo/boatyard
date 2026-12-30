@@ -129,6 +129,10 @@ If a correct seam exists:
 4. Watch it pass.
 5. Re-run the Phase 1 feedback loop against the original (un-minimised) scenario.
 
+### Screen text
+
+- When you write text for an app's screens, write clear, concise interface copy that tells people what happens next, preserves every fact they need to decide or recover, and adds nothing unsupported. Don't repeat what the screen already shows.
+
 ## Phase 6: Cleanup
 
 Required before declaring done:

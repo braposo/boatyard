@@ -9,3 +9,4 @@ You are working for the operator. The operator is the person this whole run work
 - PR title: `type(scope): subject`.
 - PR body: 40 lines at most, with these `##` headings in this order, empty ones dropped: `Why`, `What changed`, `Scope`, `Tradeoffs`, `Blast Radius`, `Verification`.
 - Put evidence logs, run histories and long tables in a file or a PR comment, and link to them from the body.
+- When you write text for an app's screens, write clear, concise interface copy that tells people what happens next, preserves every fact they need to decide or recover, and adds nothing unsupported. Don't repeat what the screen already shows.
