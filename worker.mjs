@@ -9,7 +9,7 @@
 // the bot you chose to handle create requests, usage history, the last version whose update check ran, and what the
 // outside check remembers (kept, already alerted, changes made) which bots have Switch model by usage on, and what was done
 // about stopped work, your choices for a provider past the weekly line, and, with
-// Clean chat names on (off until you turn it on), the ids of the chats already looked at. That setting
+// Clean chat names on (off until you turn it on), the ids of visible bots' chats already looked at. That setting
 // also takes the asking bot's name off the front of a new chat's name by itself (board/chatnames.mjs). Nothing is logged. Reads come from an open panel or editor, a five-minute timer for usage
 // limits, or Orca's own events
 // (agent status, workspace created or removed), at most once every 15 seconds, to keep the status bar
@@ -1296,6 +1296,16 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
           p.exec = async () => {
             const said = await exec()
             await follower.forgetPrivate()
+            await chatNames.forgetChats()
+            return said
+          }
+        }
+        // A restore can put a private bot back on the list.
+        if (input.kind === 'setups.restore') {
+          const { exec } = p
+          p.exec = async () => {
+            const said = await exec()
+            await chatNames.forgetChats()
             return said
           }
         }
@@ -1304,7 +1314,7 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
           const { exec } = p
           p.exec = async () => {
             const said = await exec()
-            await chatNames.tick()
+            await chatNames.tick({ now: true })
             return said
           }
         }

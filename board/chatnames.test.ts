@@ -1,6 +1,6 @@
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { createActivate } from '../worker.mjs'
-import { CHAT_NAMES_KEY, cleanName, createChatNames } from './chatnames.mjs'
+import { CHAT_NAMES_KEY, LOOK_GAP_MS, cleanName, createChatNames } from './chatnames.mjs'
 
 // Synthetic data only: invented bots, chats and subjects. The CLI and the storage are mocks.
 const T = Date.parse('2030-01-01T10:00:00.500Z')
@@ -71,6 +71,46 @@ test('off, unreadable settings or an unknown private name change nothing', async
   const off = setup({ on: false, messages, chats })
   await off.names.tick()
   assert.equal(off.calls.length, 0)
+})
+
+/** One look past the gap. */
+const later = async (t: ReturnType<typeof setup>) => {
+  t.state.at += LOOK_GAP_MS
+  await t.names.tick()
+}
+
+test('nothing about a private bot’s chat is ever stored', async () => {
+  const t = setup({ messages: [mail('c-priv', 'Secret'), mail('c-new', 'Draw it')], chats: { Worker: [{ id: 'c-new', title: 'Asker: Draw it' }], Hidden: [{ id: 'c-priv', title: 'Asker: Secret' }] } })
+  await t.names.tick()
+  for (let i = 0; i < 8; i++) {
+    await later(t)
+    assert.ok(!JSON.stringify(t.store.get(CHAT_NAMES_KEY)).includes('c-priv'), JSON.stringify(t.store.get(CHAT_NAMES_KEY)))
+  }
+  assert.deepEqual(t.renames(), [['c-new', 'Draw it']])
+  assert.deepEqual(t.store.get(CHAT_NAMES_KEY), { v: 2, since: T, done: ['c-new'] })
+  await t.names.forgetChats()
+  assert.deepEqual(t.store.get(CHAT_NAMES_KEY), { v: 2, since: T, done: [] })
+})
+
+test('ids an earlier build stored are cleared out', async () => {
+  const t = setup()
+  t.store.set(CHAT_NAMES_KEY, { since: T, done: ['c-priv'], tries: { 'c-other': 2 } })
+  await t.names.tick()
+  assert.deepEqual(t.store.get(CHAT_NAMES_KEY), { v: 2, since: T, done: [] })
+})
+
+test('the inbox is read at most once a minute, apart from the look a Confirm asks for', async () => {
+  const t = setup({ messages: [mail('c-new', 'Draw it')] })
+  const reads = () => t.calls.filter((a) => a[1] === 'inbox').length
+  await t.names.tick() // marks the time
+  await t.names.tick()
+  t.state.at += LOOK_GAP_MS - 1
+  await t.names.tick()
+  assert.equal(reads(), 1)
+  await t.names.tick({ now: true })
+  assert.equal(reads(), 2)
+  await later(t)
+  assert.equal(reads(), 3)
 })
 
 test('turning it off forgets when it was on', async () => {
