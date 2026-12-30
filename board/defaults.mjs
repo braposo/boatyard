@@ -341,7 +341,8 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
       choices: choicesOf(d, models),
       waitMinutes: { value: eff.waitMinutes, changed: eff.waitMinutes !== d.waitMinutes },
       avoid: { list: eff.avoid, changed: !sameList(eff.avoid, d.avoid) },
-      privateBots: eff.privateBots
+      privateBots: eff.privateBots,
+      cleanChatNames: eff.cleanChatNames
     }
   }
 
@@ -445,6 +446,12 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
         else delete next.privateBots
       }
       text = value ? 'A checkup will leave it out.' : 'A checkup will include it.'
+    } else if (key === 'cleanChatNames') {
+      if (!back && typeof value !== 'boolean') throw refuse('Choose on or off.')
+      const on = value === true
+      what = on ? 'clean chat names to on' : 'clean chat names to off'
+      apply = (next) => set(next, 'cleanChatNames', on, false)
+      text = on ? 'Boatyard takes the asking bot’s name off the front of new chat names by itself. Private bots’ chats and names you typed stay.' : 'Chat names stay as Orca makes them.'
     } else throw refuse('That setting does not exist.')
     return {
       summary: [`${back && key !== 'ownRule' ? 'Put back' : 'Change'} ${what}:`, `  ${text}`, 'Saved on this computer only, in your Boatyard settings.'],

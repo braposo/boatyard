@@ -4,6 +4,10 @@
 
 No new permissions.
 
+### Added
+
+- **Bots**, **Defaults**, **Chat names** (off until you turn it on): when one bot asks another for something in a new chat, Orca names that chat `Asker: subject`. Boatyard takes `Asker: ` off the front, so a `[Project]` tag in the subject comes first. It changes only new chats that still carry exactly that name, never a name you typed, an older chat or a private bot's chat. It works with the Board closed.
+
 ### Changed
 
 - Engineering Lead checks what else is open in a codebase when it starts code work and before asking to merge or release, and proposes one combined release when changes can share it. The two new house rules reach bots you already have, and your own changes to other rules stay.
