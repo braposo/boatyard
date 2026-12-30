@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The Board keeps its scroll position when items refresh, including while you read Done.
+
 ## 0.31.0
 
 ### Added
@@ -7,10 +13,6 @@
 - Security joins the Software factory setup, and Marketing and growth is a second setup with Marketing Lead, Writer and Growth. Shipwright offers what you have not heard about. No new permissions.
 - The Design pack includes review-screen. It reviews a mock-up or a finished screen after the look is chosen, and it stays quiet while options are being drawn. No new permissions.
 - Workers who write app screen text must make the next step clear, preserve decision and recovery facts, and avoid unsupported or repeated copy. No new permissions.
-
-### Fixed
-
-- The Board keeps its scroll position when items refresh, including while you read Done.
 
 ## 0.30.0
 
