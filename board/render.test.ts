@@ -141,6 +141,25 @@ test('typing in the Board search never hides the box, and keeps the page where i
   }
 })
 
+test('typing in the Board search brings the box out from under the header, and a refresh does not move it', async () => {
+  const root = new Node_('div')
+  const data = { ok: true, items: [], finished: [], finishedKnown: true, usage: [], usageKnown: true, bots: 1, botNames: ['Alpha'], fetchedAt: 1 }
+  let changed = () => {}
+  mount(root as any, async (name: string) => (name === 'board.read' ? data : { ok: false }), { subscribe: (_event, handler) => { changed = handler } })
+  await settle()
+  const search: any = root.find((n) => n.className === 'search')!
+  const head: any = root.find((n) => n.className === 'head')!
+  head.offsetHeight = 89
+  const shown: any[] = []
+  search.scrollIntoView = (how: unknown) => shown.push([search.style.scrollMarginTop, how])
+  search.value = 's'
+  for (const f of search.handlers.input) f()
+  assert.deepEqual(shown, [['97px', { block: 'nearest' }]])
+  changed()
+  await settle()
+  assert.equal(shown.length, 1)
+})
+
 test('off the Status tab, board changes read Status at most once a minute, and the timer catches up', async () => {
   let now = 1_000_000
   let reads = 0

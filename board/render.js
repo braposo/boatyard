@@ -1031,6 +1031,9 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   search.addEventListener('input', () => {
     selection.query = search.value
     drawRefresh() // keeps the page where it is
+    // Scrolled out of sight, the box would end up behind the sticky header: bring it out from under it.
+    search.style.scrollMarginTop = `${head.offsetHeight + 8}px`
+    search.scrollIntoView?.({ block: 'nearest' })
   })
   const filterBox = el('div', 'filter-wrap')
   const board = el('div', 'board')
