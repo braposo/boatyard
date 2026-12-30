@@ -70,6 +70,10 @@ The one-time runs are Orca automations named **Boatyard recovery**. Reading and 
 
 Orca applies a new default to open chats on their next turn. In a trial with Orca 1.4.323, a new model from the same provider reached every open chat of the bot, the Home Chat, an older work chat and a chat with a hand-picked model included. A change of provider moved only the Home Chat and chats started afterwards; the other open chats kept their provider and model.
 
+## Clean chat names
+
+Off until you turn it on under **Defaults**, with **Confirm**. While it is on, Boatyard runs `orca orchestration inbox` to see who asked for which new chat (the answer includes the text of the newest 200 messages; only the chat id, the sender's name and the subject are used, in memory), `orca bot list` and `orca bot chats` for bots that are not private (only each chat's id and title are used), and `orca chat rename` on its own. The plugin's storage keeps when it was turned on and the ids of the chats already looked at.
+
 ## The update check
 
 If you make an Orca automation named exactly `Boatyard update check` and leave it on, Boatyard runs it (`orca automations run`) the first time it starts on a new version, so a bot can act on an update straight away. A first install counts as a new version. Without that automation, or with it off, nothing runs and Boatyard looks again at each start. If the run fails, it tries again at the next start. Turn the automation off to stop it.

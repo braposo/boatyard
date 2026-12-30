@@ -21,6 +21,22 @@ export const UNREADABLE = {
   private: 'A private bot in your Boatyard settings does not match any bot, so no bot is changed.'
 }
 
+/** Each bot folder's name, id and bot name, for a private bot named by its folder. */
+export async function botFolders(home) {
+  const root = join(home, '.orca', 'bots')
+  const rows = await readdir(root, { withFileTypes: true }).catch(() => [])
+  return Promise.all(
+    rows.filter((r) => r.isDirectory()).map(async (r) => {
+      try {
+        const bot = JSON.parse(await readFile(join(root, r.name, 'bot.json'), 'utf8'))
+        return { slug: r.name, id: bot.id, name: bot.name }
+      } catch {
+        return { slug: r.name, id: null, name: null }
+      }
+    })
+  )
+}
+
 /** `own` is createDefaults(): the settings and where the files are. */
 export function createFollower({ own, home, run, now = () => Date.now(), notify = () => {}, log = () => {} }) {
   const file = () => join(own.paths.root, 'follow.json')
@@ -64,26 +80,11 @@ export function createFollower({ own, home, run, now = () => Date.now(), notify 
       return { ...b, agent: typeof agent === 'string' && AGENT_RE.test(agent) ? agent : null }
     })
   }
-  /** Each bot folder's name, id and bot name, for a private bot named by its folder. */
-  async function folders() {
-    const root = join(home, '.orca', 'bots')
-    const rows = await readdir(root, { withFileTypes: true }).catch(() => [])
-    return Promise.all(
-      rows.filter((r) => r.isDirectory()).map(async (r) => {
-        try {
-          const bot = JSON.parse(await readFile(join(root, r.name, 'bot.json'), 'utf8'))
-          return { slug: r.name, id: bot.id, name: bot.name }
-        } catch {
-          return { slug: r.name, id: null, name: null }
-        }
-      })
-    )
-  }
   /** Settings now, and who is private. Throws what to say when no bot may be changed. */
   async function rules(listed) {
     if (own.settingsBroken()) throw refuse(UNREADABLE.settings)
     const eff = await own.read()
-    const hidden = eff.privateBots.length ? privateIds(listed, await folders(), eff.privateBots) : new Set()
+    const hidden = eff.privateBots.length ? privateIds(listed, await botFolders(home), eff.privateBots) : new Set()
     if (!hidden) throw refuse(UNREADABLE.private)
     return { eff, hidden }
   }

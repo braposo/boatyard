@@ -8,7 +8,9 @@
 // it to hand its work over, or changes a bot's default so its Home Chat moves. The only things stored are
 // the bot you chose to handle create requests, usage history, the last version whose update check ran, and what the
 // outside check remembers (kept, already alerted, changes made) which bots have Switch model by usage on, and what was done
-// about stopped work, and your choices for a provider past the weekly line. Nothing is logged. Reads come from an open panel or editor, a five-minute timer for usage
+// about stopped work, your choices for a provider past the weekly line, and, with
+// Clean chat names on (off until you turn it on), the ids of the chats already looked at. That setting
+// also takes the asking bot's name off the front of a new chat's name by itself (board/chatnames.mjs). Nothing is logged. Reads come from an open panel or editor, a five-minute timer for usage
 // limits, or Orca's own events
 // (agent status, workspace created or removed), at most once every 15 seconds, to keep the status bar
 // count and the "needs you" alerts current. Those read only the bot list and open items. The last board
@@ -39,6 +41,7 @@ import { TYPE_NAMES, pick, readModels, readUsage } from './bundled/pick.mjs'
 import { FOLLOW_TYPES, SWITCH_GAP, roleType } from './board/follow.mjs'
 import { CHATS_SHOWN, chatsOn, createWeekly, holdName, holdsNow, moveMessage, paused } from './board/weekly.mjs'
 import { createFollower } from './board/followstate.mjs'
+import { createChatNames } from './board/chatnames.mjs'
 import { createRecovery } from './board/recoverstate.mjs'
 import { BUILTIN_TEMPLATES } from './board/templates.mjs'
 import { HISTORY_KEY, addSnapshot, analyzeUsage, sanitize, toStored } from './board/history.mjs'
@@ -109,6 +112,7 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
     const pending = new Map() // token -> { exec, at }; one use, memory only, five minutes
     const follower = createFollower({ own, home: home ?? homedir(), run, now, notify: (n) => void notify(n), log: (m) => orca.log(m) })
     const recovery = createRecovery({ own, run, followed: () => follower.followed(), now, notify: (n) => void notify(n), log: (m) => orca.log(m) })
+    const chatNames = createChatNames({ own, storage: orca.storage, home: home ?? homedir(), run, now, log: (m) => orca.log(m) })
     // Switch first, so a Home Chat has already moved when the stopped work is looked at. Events come
     // often, so both are looked at no more than every four minutes.
     const weekly = createWeekly({ own, run, now, notify: (n) => void notify(n), log: (m) => orca.log(m) })
@@ -261,7 +265,10 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
       ...(timers ?? {}),
       task: async () => {
         // Only the real plugin is given `follow`, so only it changes a bot by itself. Not awaited.
-        if (follow) lookAtLimits()
+        if (follow) {
+          lookAtLimits()
+          void chatNames.tick()
+        }
         await cache.background(await boardSettings())
       }
     })
@@ -272,7 +279,12 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
     })
     // A stopped agent sends no more events, so usage is also looked at on a timer. Boatyard's status bar
     // item keeps this worker running. Code only: it costs no model tokens.
-    if (follow) setInterval(lookAtLimits, LIMIT_GAP_MS)
+    if (follow) {
+      setInterval(() => {
+        lookAtLimits()
+        void chatNames.tick()
+      }, LIMIT_GAP_MS)
+    }
     // The first look: sets the baseline silently (no alert for what already waits) and the count.
     ;(async () => {
       try {
@@ -1284,6 +1296,15 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
           p.exec = async () => {
             const said = await exec()
             await follower.forgetPrivate()
+            return said
+          }
+        }
+        // Turning clean chat names on or off counts from the confirm, not from the next event.
+        if (kind === 'setting' && input.key === 'cleanChatNames') {
+          const { exec } = p
+          p.exec = async () => {
+            const said = await exec()
+            await chatNames.tick()
             return said
           }
         }

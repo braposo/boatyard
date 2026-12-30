@@ -343,6 +343,24 @@ export function defaultsPanel({ request }) {
     return s
   }
 
+  function chatNamesCard() {
+    const s = card('Chat names', 'Orca starts the name of a chat one bot asks for with that bot’s name.')
+    const { host, note, send } = change('chat-names')
+    const lab = el('label', 'skill-label')
+    const box = el('input', 'skill-check')
+    box.type = 'checkbox'
+    box.setAttribute('role', 'switch')
+    box.checked = data.cleanChatNames === true
+    box.addEventListener('change', () => {
+      const on = box.checked
+      box.checked = data.cleanChatNames === true // it moves once the change is confirmed
+      send('cleanChatNames', on)
+    })
+    lab.append(el('span', 'skill-name', 'Take it off new chats'), box)
+    s.append(lab, host, note)
+    return s
+  }
+
   function lessUsedCard() {
     const s = card('Less used')
     s.append(entry({
@@ -377,7 +395,7 @@ export function defaultsPanel({ request }) {
       w.setAttribute('role', 'alert')
       wrap.append(w)
     }
-    wrap.append(rulesCard(), ownRulesCard(), setupsCard(), packsCard(), modelsCard(), privateCard(), lessUsedCard())
+    wrap.append(rulesCard(), ownRulesCard(), setupsCard(), packsCard(), modelsCard(), privateCard(), chatNamesCard(), lessUsedCard())
     refs.get(focusId)?.focus?.()
     focusId = null
   }

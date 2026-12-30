@@ -65,7 +65,7 @@ export function effective(defaults, settings) {
   })
   const number = (key) => (Number.isFinite(s[key]) && s[key] >= 0 ? s[key] : defaults[key])
   const list = (key, fallback) => (Array.isArray(s[key]) ? s[key].filter((x) => typeof x === 'string') : fallback)
-  return { rules, routes, packs, setups, projects: projectNames(s), waitMinutes: number('waitMinutes'), shortPercent: number('shortPercent') ?? SHORT_PERCENT, aheadPoints: number('aheadPoints'), weeklyPercent: number('weeklyPercent') ?? WEEKLY_PERCENT, limitPercent: number('limitPercent'), avoid: list('avoid', defaults.avoid), privateBots: list('privateBots', []), ownRules: list('ownRules', []) }
+  return { rules, routes, packs, setups, projects: projectNames(s), waitMinutes: number('waitMinutes'), shortPercent: number('shortPercent') ?? SHORT_PERCENT, aheadPoints: number('aheadPoints'), weeklyPercent: number('weeklyPercent') ?? WEEKLY_PERCENT, limitPercent: number('limitPercent'), avoid: list('avoid', defaults.avoid), privateBots: list('privateBots', []), ownRules: list('ownRules', []), cleanChatNames: s.cleanChatNames === true }
 }
 
 /** The house rules as the text every bot reads. */

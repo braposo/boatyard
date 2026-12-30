@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+No new permissions.
+
+### Added
+
+- **Bots**, **Defaults**, **Chat names** (off until you turn it on): when one bot asks another for something in a new chat, Orca names that chat `Asker: subject`. Boatyard takes `Asker: ` off the front, so a `[Project]` tag in the subject comes first. It changes only new chats that still carry exactly that name, never a name you typed, an older chat or a private bot's chat. It works with the Board closed.
+
 ## 0.32.0
 
 No new permissions.
