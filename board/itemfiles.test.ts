@@ -1,3 +1,4 @@
+import { strict } from './teststand.ts'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -140,12 +141,12 @@ test('a comment shows its words, safe links and file names; a click asks for tha
   const asked: any[] = []
   const opened: string[] = []
   const tree = new Node_('div')
-  mount(tree as any, async (name: string, input: any) => {
+  mount(tree as any, strict(async (name: string, input: any) => {
     if (name === 'board.read') return { ok: true, items: [listed], finished: [], usage: [], bots: 1, botNames: ['Alpha'], hidden: 0 }
     if (name === 'item.read') return { ok: true, item: detail }
     asked.push([name, input])
     return { ok: true }
-  }, { openExternal: async (url: string) => { opened.push(url); return { opened: true } } })
+  }), { openExternal: async (url: string) => { opened.push(url); return { opened: true } } })
   const button = (label: string) => tree.all((n) => n.tag === 'button' && n.textContent === label)[0]
   await until(() => Boolean(button('Synthetic title')))
   button('Synthetic title').click()
@@ -164,12 +165,12 @@ test('a question offers Open item as the primary button, with Open chat beside t
   const detail = { ...normalizeDetail(page('Which one?'), 'u1', new Map(), ROOT), canChat: true, canOpenInOrca: true, question: { eventId: 'e1', text: 'Which one?', decisions: [] } }
   const asked: string[] = []
   const tree = new Node_('div')
-  mount(tree as any, async (name: string) => {
+  mount(tree as any, strict(async (name: string) => {
     if (name === 'board.read') return { ok: true, items: [{ id: 'u1', number: 1, bot: 'Alpha', title: 'Synthetic title', status: 'planned', statusLabel: 'Planned', workers: [] }], finished: [], usage: [], bots: 1, botNames: ['Alpha'], hidden: 0 }
     if (name === 'item.read') return { ok: true, item: detail }
     asked.push(name)
     return { ok: true }
-  })
+  }))
   const all = (label: string) => tree.all((n) => n.tag === 'button' && n.textContent === label)
   await until(() => all('Synthetic title').length > 0)
   all('Synthetic title')[0].click()
@@ -201,7 +202,7 @@ test('only the answered question shrinks to its context; a later one keeps its c
     { id: 'e4', at: 4, actor: { kind: 'owner' }, kind: 'commented', data: { text: 'Answered in words.' } }
   ] } }, 'u1', new Map(), ROOT)
   const tree = new Node_('div')
-  mount(tree as any, async (name: string) => (name === 'board.read' ? { ok: true, items: [{ id: 'u1', number: 1, bot: 'Alpha', title: 'Synthetic title', status: 'planned', statusLabel: 'Planned', workers: [] }], finished: [], usage: [], bots: 1, botNames: ['Alpha'], hidden: 0 } : { ok: true, item: detail }))
+  mount(tree as any, strict(async (name: string) => (name === 'board.read' ? { ok: true, items: [{ id: 'u1', number: 1, bot: 'Alpha', title: 'Synthetic title', status: 'planned', statusLabel: 'Planned', workers: [] }], finished: [], usage: [], bots: 1, botNames: ['Alpha'], hidden: 0 } : { ok: true, item: detail })))
   const title = () => tree.all((n) => n.tag === 'button' && n.textContent === 'Synthetic title')[0]
   await until(() => Boolean(title()))
   title().click()

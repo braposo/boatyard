@@ -1,3 +1,4 @@
+import { strict } from './teststand.ts'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { createActivate } from '../worker.mjs'
 import * as reads from './read.mjs'
@@ -208,7 +209,7 @@ const partial = { ok: true, fetchedAt: 1000, detailsPending: true, items: [{ id:
 
 test('the panel draws the lanes of a partial answer and shows the rest as still being read', async () => {
   const root = new Node_('div')
-  mount(root as any, async (n: string) => (n === 'board.read' ? partial : { ok: false }))
+  mount(root as any, strict(async (n: string) => (n === 'board.read' ? partial : { ok: false })))
   await tick()
   const said = root.textContent
   assert.match(said, /Synthetic 1/)
@@ -221,7 +222,7 @@ test('the panel reads Status only after the lanes show, and a change during a re
   const asked: any[] = []
   let answer: (v: unknown) => void = () => {}
   let changed: () => void = () => {}
-  mount(new Node_('div') as any, (n: string, input?: any) => (asked.push([n, input]), n === 'board.read' ? new Promise((r) => { answer = r }) : Promise.resolve({ ok: false })), { subscribe: (_: string, f: () => void) => { changed = f } })
+  mount(new Node_('div') as any, strict((n: string, input?: any) => (asked.push([n, input]), n === 'board.read' ? new Promise((r) => { answer = r }) : Promise.resolve({ ok: false }))), { subscribe: (_: string, f: () => void) => { changed = f } })
   await tick()
   assert.deepEqual(asked.map((a) => a[0]), ['board.read'])
   changed()
@@ -252,7 +253,7 @@ test('a later stage that fails leaves the lanes and calls the rest unread, not e
   assert.equal(a.finishedKnown, false)
   await worker.deactivate()
   const root = new Node_('div')
-  mount(root as any, async (n: string) => (n === 'board.read' ? a : { ok: false }))
+  mount(root as any, strict(async (n: string) => (n === 'board.read' ? a : { ok: false })))
   await tick()
   assert.match(root.textContent, /Finished items could not be read/)
   assert.doesNotMatch(root.textContent, /Nothing finished yet|still reading/)
@@ -264,7 +265,7 @@ test('finished items that could not be read are never shown as none finished', a
   const board = { ok: true, fetchedAt: 100000, ...(await (reads as any).readBoard(c.run)) }
   assert.equal(board.finishedKnown, false)
   const root = new Node_('div')
-  mount(root as any, async (n: string) => (n === 'board.read' ? board : { ok: false }))
+  mount(root as any, strict(async (n: string) => (n === 'board.read' ? board : { ok: false })))
   await tick()
   assert.match(root.textContent, /Finished items could not be read\./)
   assert.doesNotMatch(root.textContent, /Nothing finished yet/)
@@ -300,7 +301,7 @@ test('usage history is still sampled from events, one command at most every five
 test('the Status tab says how old the usage it shows is', async () => {
   const root = new Node_('div')
   const old = { ...partial, detailsPending: undefined, fetchedAt: 10 * 60000, detailsAt: 60000, finishedKnown: true, usageKnown: true, usage: [{ provider: 'claude', session: { usedPercent: 40, resetsAt: 9e9 }, weekly: null }] }
-  mount(root as any, async (n: string) => (n === 'board.read' ? old : { ok: false }))
+  mount(root as any, strict(async (n: string) => (n === 'board.read' ? old : { ok: false })))
   await tick()
   root.find((n) => n.tag === 'button' && n.textContent === 'Status')!.click()
   await tick()
@@ -516,7 +517,7 @@ test('the Board and Archive say an item left and Done has not been read again, l
   const root = new Node_('div')
   const asked: any[] = []
   const timers: Function[] = []
-  mount(root as any, async (n: string, input?: any) => (asked.push([n, input]), n === 'board.read' ? gone() : { ok: false }), { every: (f: Function, ms: number) => (ms >= 60000 && timers.push(f), {}) } as any)
+  mount(root as any, strict(async (n: string, input?: any) => (asked.push([n, input]), n === 'board.read' ? gone() : { ok: false })), { every: (f: Function, ms: number) => (ms >= 60000 && timers.push(f), {}) } as any)
   await tick()
   const said = /1 item left the open list\. Done has not been read again yet\./
   assert.match(root.textContent, said)
@@ -530,7 +531,7 @@ test('the Board and Archive say an item left and Done has not been read again, l
 
 test('a bot page says so for its own bot only', async () => {
   const data = gone()
-  const said = (bot: string) => botPageView({ page: { bot, tab: 'work', cache: {} }, data: { ...data, finished: [] }, request: async () => ({ ok: false }), onOpen() {} } as any).textContent
+  const said = (bot: string) => botPageView({ page: { bot, tab: 'work', cache: {} }, data: { ...data, finished: [] }, request: strict(async () => ({ ok: false })), onOpen() {} } as any).textContent
   assert.match(said('Quill'), /1 item left the open list/)
   assert.doesNotMatch(said('Other'), /left the open list/)
 })
@@ -598,7 +599,7 @@ test('the panel says what is true of an item Done does not list, and does not ke
   const root = new Node_('div')
   let reads = 0
   const timers: Function[] = []
-  mount(root as any, async (n: string) => (n === 'board.read' ? (reads += 1, data) : { ok: false }), { every: (f: Function, ms: number) => (ms >= 60000 && timers.push(f), {}) } as any)
+  mount(root as any, strict(async (n: string) => (n === 'board.read' ? (reads += 1, data) : { ok: false })), { every: (f: Function, ms: number) => (ms >= 60000 && timers.push(f), {}) } as any)
   await tick()
   assert.match(root.textContent, /1 item left the open list and is not in Done\. It may have been moved or hidden\./)
   assert.match(root.textContent, /1 item left the open list and was not found in the part of Done that was read\./)

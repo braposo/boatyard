@@ -1,3 +1,4 @@
+import { strict } from './teststand.ts'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -325,10 +326,10 @@ class N {
 test('the Outside tab says none found and lists unknowns, and a failed check is not clean', async () => {
   const { outsidePanel } = await import('./outsideui.js')
   const settle = () => new Promise((r) => setTimeout(r, 20))
-  const empty = outsidePanel({ request: async () => ({ ok: true, items: [], changes: [], unknown: ['Alpha: no chat record was found.'] }) }) as any as N
+  const empty = outsidePanel({ request: strict(async () => ({ ok: true, items: [], changes: [], unknown: ['Alpha: no chat record was found.'] })) }) as any as N
   await settle()
   assert.ok(empty.textContent.includes('None found.') && empty.textContent.includes('Alpha: no chat record'))
-  const failed = outsidePanel({ request: async () => ({ ok: false, message: 'Orca did not list its bots.' }) }) as any as N
+  const failed = outsidePanel({ request: strict(async () => ({ ok: false, message: 'Orca did not list its bots.' })) }) as any as N
   await settle()
   assert.ok(failed.textContent.includes('Orca did not list its bots.') && !failed.textContent.includes('None found'))
 })
@@ -337,7 +338,7 @@ test('the Outside tab offers Keep it, and says so before turning something off e
   const { outsidePanel } = await import('./outsideui.js')
   const calls: any[] = []
   const items = [{ id: 'codex:skill:s', provider: 'Codex', kind: 'Skill', name: 's', why: 'w', sources: ['~/x'], reaches: [], offIn: [], stillLoaded: [], workers: true, kept: false, canFix: true, global: true, manual: null }]
-  const root = outsidePanel({ request: async (name: string, input?: any) => (calls.push([name, input]), name !== 'action.plan' ? { ok: true, items, changes: [], unknown: [] } : { ok: true, token: 't', summary: ['Your own sessions too.'] }) }) as any as N
+  const root = outsidePanel({ request: strict(async (name: string, input?: any) => (calls.push([name, input]), name !== 'action.plan' ? { ok: true, items, changes: [], unknown: [] } : { ok: true, token: 't', summary: ['Your own sessions too.'] })) }) as any as N
   await new Promise((r) => setTimeout(r, 20))
   const press = (label: string) => root.all((n) => n.tag === 'button' && n.textContent === label)[0].handlers.click[0]()
   press('Turn off everywhere')

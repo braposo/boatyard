@@ -1,3 +1,4 @@
+import { strict } from './teststand.ts'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -70,7 +71,7 @@ test('Board refresh keeps the scroll position at each redraw while applying new 
   const data = { ok: true, items: [item], finished: [], finishedKnown: true, usage: [], usageKnown: true, bots: 1, botNames: ['Alpha'], fetchedAt: 1 }
   let next = Promise.resolve(data)
   let changed = () => {}
-  mount(root as any, async (name: string) => name === 'board.read' ? next : { ok: false }, { subscribe: (_event, handler) => { changed = handler } })
+  mount(root as any, strict(async (name: string) => name === 'board.read' ? next : { ok: false }), { subscribe: (_event, handler) => { changed = handler } })
   await settle()
   const board = root.find(n => n.className === 'board')!
   const page = { scrollTop: 900 }
@@ -111,7 +112,7 @@ test('typing in the Board search never hides the box, and keeps the page where i
   const root = new Node_('div')
   const item = { id: 'fixture', number: 1, bot: 'Alpha', title: 'Synthetic task', status: 'planned', links: [], workers: [], projects: [] }
   const data = { ok: true, items: [item], finished: [], finishedKnown: true, usage: [], usageKnown: true, bots: 1, botNames: ['Alpha'], fetchedAt: 1 }
-  mount(root as any, async (name: string) => (name === 'board.read' ? data : { ok: false }))
+  mount(root as any, strict(async (name: string) => (name === 'board.read' ? data : { ok: false })))
   await settle()
   const search: any = root.find((n) => n.className === 'search')!
   const board = root.find((n) => n.className === 'board')!
@@ -145,7 +146,7 @@ test('typing in the Board search brings the box out from under the header, and a
   const root = new Node_('div')
   const data = { ok: true, items: [], finished: [], finishedKnown: true, usage: [], usageKnown: true, bots: 1, botNames: ['Alpha'], fetchedAt: 1 }
   let changed = () => {}
-  mount(root as any, async (name: string) => (name === 'board.read' ? data : { ok: false }), { subscribe: (_event, handler) => { changed = handler } })
+  mount(root as any, strict(async (name: string) => (name === 'board.read' ? data : { ok: false })), { subscribe: (_event, handler) => { changed = handler } })
   await settle()
   const search: any = root.find((n) => n.className === 'search')!
   const head: any = root.find((n) => n.className === 'head')!
@@ -167,7 +168,7 @@ test('off the Status tab, board changes read Status at most once a minute, and t
   const ticks: [Function, number][] = []
   const board = { ok: true, items: [], finished: [], finishedKnown: true, usage: [], usageKnown: true, bots: 1, botNames: ['Alpha'], skippedBots: 0, hidden: 0, finishedHidden: 0, fetchedAt: 1, workersRead: 0, workersTotal: 0 }
   const root = new Node_('div')
-  mount(root as any, async (n: string) => (n === 'workers.read' ? ((reads += 1), { ok: false }) : board), { now: () => now, subscribe: (_: string, f: () => void) => { changed = f }, every: ((f: Function, ms: number) => { ticks.push([f, ms]) }) as any })
+  mount(root as any, strict(async (n: string) => (n === 'workers.read' ? ((reads += 1), { ok: false }) : board)), { now: () => now, subscribe: (_: string, f: () => void) => { changed = f }, every: ((f: Function, ms: number) => { ticks.push([f, ms]) }) as any })
   const tick = () => ticks.find(([, ms]) => ms === 60000)![0]()
   await settle()
   assert.equal(reads, 1, 'once on open, for the tab count')
@@ -193,7 +194,7 @@ const switchOf = (root: Node_, label: string) => root.find((n) => n.tag === 'but
 test('the real worker answer renders four lanes, the Done list and usage, with no unknowns', async () => {
   const worker = await mountWorker({ default: createActivate({ defaults: settingsStub, run: offline, read: () => readBoard(cli) }) }, { host: mockHost({}) })
   const root = new Node_('div')
-  mount(root as any, () => worker.request('board.read'))
+  mount(root as any, strict(() => worker.request('board.read')))
   await settle()
   const text = root.textContent
   assert.ok(!text.includes('Reading the open items'))
@@ -227,7 +228,7 @@ test('the Board tab counts the Needs you items the board shows, and has no badge
   let items = [need(1, 'Alpha'), need(2, 'Alpha'), need(3, 'Beta', 'planned')]
   let changed: () => void = () => {}
   const root = new Node_('div')
-  mount(root as any, async (n: string) => (n === 'workers.read' ? { ok: false } : { ok: true, items, finished: [], finishedKnown: true, usage: [], usageKnown: true, bots: 2, botNames: ['Alpha', 'Beta'], hiddenBots: ['Beta'], skippedBots: 0, hidden: 0, finishedHidden: 0, fetchedAt: 1, workersRead: 0, workersTotal: 0 }), { subscribe: (_: string, f: () => void) => { changed = f } })
+  mount(root as any, strict(async (n: string) => (n === 'workers.read' ? { ok: false } : { ok: true, items, finished: [], finishedKnown: true, usage: [], usageKnown: true, bots: 2, botNames: ['Alpha', 'Beta'], hiddenBots: ['Beta'], skippedBots: 0, hidden: 0, finishedHidden: 0, fetchedAt: 1, workersRead: 0, workersTotal: 0 })), { subscribe: (_: string, f: () => void) => { changed = f } })
   await settle()
   const tab = switchOf(root, 'Board')
   assert.equal(tab.textContent, 'Board 2')
@@ -244,7 +245,7 @@ test('the Board tab counts the Needs you items the board shows, and has no badge
 test('Archive lists finished items older than the cutoff, newest first, with outcome and date', async () => {
   const worker = await mountWorker({ default: createActivate({ defaults: settingsStub, run: offline, read: () => readBoard(cli) }) }, { host: mockHost({}) })
   const root = new Node_('div')
-  mount(root as any, () => worker.request('board.read'))
+  mount(root as any, strict(() => worker.request('board.read')))
   await settle()
   assert.deepEqual(all(root, (n) => n.tag === 'button' && n.className.includes('view')).map((b) => b.textContent), ['Board 1', 'Status', 'Bots', 'Archive'])
   switchOf(root, 'Archive').click()
@@ -266,7 +267,7 @@ test('Archive lists finished items older than the cutoff, newest first, with out
 
 test('a request that never answers ends in an error with Refresh usable', async () => {
   const root = new Node_('div')
-  mount(root as any, () => new Promise(() => {}), { timeoutMs: 20 })
+  mount(root as any, strict(() => new Promise(() => {})), { timeoutMs: 20 })
   await new Promise((r) => setTimeout(r, 60))
   assert.ok(root.textContent.includes('took too long'))
   assert.ok(!root.textContent.includes('Reading the open items'))
@@ -275,12 +276,12 @@ test('a request that never answers ends in an error with Refresh usable', async 
 
 test('a rejected request and an answer that breaks rendering both end in an error', async () => {
   const a = new Node_('div')
-  mount(a as any, async () => { throw new Error('boom') })
+  mount(a as any, strict(async () => { throw new Error('boom') }))
   await settle()
   assert.ok(a.textContent.includes('could not reach'))
   const b = new Node_('div')
   const broken = { ok: true, items: [{ id: 'x', number: 1, status: 'planned', statusLabel: 'Planned', title: 't', workers: [] }], bots: 1, usage: [], finished: null, hidden: 0, fetchedAt: 1 }
-  mount(b as any, async () => broken)
+  mount(b as any, strict(async () => broken))
   await settle()
   assert.ok(b.textContent.includes('could not be shown'))
   assert.equal(refreshOf(b).disabled, false)
@@ -293,7 +294,7 @@ test('clicking a card reads that item on demand and shows its real fields, then 
   const worker = await mountWorker({ default: createActivate({ defaults: settingsStub, run: offline, read: () => readBoard(cli), readOne: (uid: string) => (asked.push(uid), readItem(uid, cli)) }) }, { host: mockHost({}) })
   const root = new Node_('div')
   const opened: string[] = []
-  mount(root as any, (name: string, input?: any) => worker.request(name, input), { openExternal: async (url: string) => (opened.push(url), { opened: true }) })
+  mount(root as any, strict((name: string, input?: any) => worker.request(name, input)), { openExternal: async (url: string) => (opened.push(url), { opened: true }) })
   await settle()
   assert.deepEqual(asked, []) // nothing is read per item up front
   buttonWith(root, 'Synthetic title 1').click()
@@ -323,7 +324,7 @@ test('an item the board did not list is refused and a failed read shows an error
   const worker = await mountWorker({ default: createActivate({ defaults: settingsStub, run: offline, read: () => readBoard(cli), readOne: async () => { throw Object.assign(new Error('x'), { code: 'cli_failed' }) } }) }, { host: mockHost({}) })
   assert.equal(((await worker.request('item.read', { uid: 'nope' })) as any).code, 'not_listed')
   const root = new Node_('div')
-  mount(root as any, (name: string, input?: any) => worker.request(name, input))
+  mount(root as any, strict((name: string, input?: any) => worker.request(name, input)))
   await settle()
   buttonWith(root, 'Synthetic title 1').click()
   await settle()
@@ -337,7 +338,7 @@ test('Show workspace appears only for a worker whose workspace resolves to a rea
   const readOne = (uid: string, _run: unknown, paths: Map<string, string>) => readItem(uid, async (a: string[]) => { const j = JSON.parse(await cli(a)); if (a[0] === 'orchestration') j.result.workspace = 'c:/a/b/ws-one/'; return JSON.stringify(j) }, paths)
   const worker = await mountWorker({ default: createActivate({ defaults: settingsStub, run: offline, read: () => readBoard(cli), readOne }) }, { host })
   const root = new Node_('div')
-  mount(root as any, (name: string, input?: any) => worker.request(name, input))
+  mount(root as any, strict((name: string, input?: any) => worker.request(name, input)))
   await settle()
   buttonWith(root, 'Synthetic title 1').click()
   await settle()
@@ -358,7 +359,7 @@ test('no Show workspace button when no listed workspace sits at the worker path'
   const host = mockHost({ results: { 'workspace.list': { workspaces: [{ id: 'z', kind: 'folder', name: 'x', path: '/elsewhere', branch: null, hostId: null }], truncated: false } } })
   const worker = await mountWorker({ default: createActivate({ defaults: settingsStub, run: offline, read: () => readBoard(cli), readOne: (uid: string, _r: unknown, paths: Map<string, string>) => readItem(uid, cli, paths) }) }, { host })
   const root = new Node_('div')
-  mount(root as any, (name: string, input?: any) => worker.request(name, input))
+  mount(root as any, strict((name: string, input?: any) => worker.request(name, input)))
   await settle()
   buttonWith(root, 'Synthetic title 1').click()
   await settle()
@@ -370,7 +371,7 @@ test('no Show workspace button when no listed workspace sits at the worker path'
 test('cards put the title first and one meta line after it, with no repeated status rows', async () => {
   const worker = await mountWorker({ default: createActivate({ defaults: settingsStub, run: offline, read: () => readBoard(cli) }) }, { host: mockHost({}) })
   const root = new Node_('div')
-  mount(root as any, () => worker.request('board.read'))
+  mount(root as any, strict(() => worker.request('board.read')))
   await settle()
   const cards = all(root, (n) => n.tag === 'article' && n.className.startsWith('card'))
   assert.equal(cards.length, 4) // open work only; finished work is the list below
@@ -409,7 +410,7 @@ test('the detail names who wrote what, sets owner entries apart, groups by day a
   const worker = await mountWorker({ default: createActivate({ defaults: settingsStub, run: offline, read: () => readBoard(cli), readOne }) }, { host: mockHost({}) })
   const root = new Node_('div')
   const opened: string[] = []
-  mount(root as any, (name: string, input?: any) => worker.request(name, input), { openExternal: async (url: string) => (opened.push(url), { opened: true }) })
+  mount(root as any, strict((name: string, input?: any) => worker.request(name, input)), { openExternal: async (url: string) => (opened.push(url), { opened: true }) })
   await settle()
   buttonWith(root, 'Synthetic title 1').click()
   await settle()
@@ -452,7 +453,7 @@ test('usage shows a trend per provider: an estimate when the readings support it
   const host = mockHost({ storage: { usageHistory: { v: 1, providers: { claude: rows } } } })
   const worker = await mountWorker({ default: createActivate({ defaults: settingsStub, run: offline, read: async () => board }) }, { host })
   const root = new Node_('div')
-  mount(root as any, () => worker.request('board.read'))
+  mount(root as any, strict(() => worker.request('board.read')))
   await settle()
   switchOf(root, 'Status').click()
   const rowsEl = all(root, (n) => n.className === 'usage-row')
@@ -488,7 +489,7 @@ const openFinished = async (links: any[], uid = 'u5') => {
   const run = proofCli(links)
   const worker = await mountWorker({ default: createActivate({ defaults: settingsStub, run: offline, read: () => readBoard(run), readOne: (id: string) => readItem(id, run) }) }, { host: mockHost({}) })
   const root = new Node_('div')
-  mount(root as any, (n: string, i: any) => worker.request(n, i))
+  mount(root as any, strict((n: string, i: any) => worker.request(n, i)))
   await settle()
   const rows = all(root, (n) => n.className === 'done-row')
   const row = rows.find((c) => c.textContent.includes('Synthetic title 5'))!
@@ -529,7 +530,7 @@ test('the Archive marks a done item without proof and leaves a cancelled one alo
   const run = async (args: string[]) => (calls.push(args.join(' ')), cli(args))
   const worker = await mountWorker({ default: createActivate({ defaults: settingsStub, run: offline, read: () => readBoard(run) }) }, { host: mockHost({}) })
   const root = new Node_('div')
-  mount(root as any, () => worker.request('board.read'))
+  mount(root as any, strict(() => worker.request('board.read')))
   await settle()
   switchOf(root, 'Archive').click()
   const rows = all(root, (n) => n.className === 'archive-item')
@@ -540,7 +541,7 @@ test('the Archive marks a done item without proof and leaves a cancelled one alo
 test('with no bots at all the board shows one next step, and it opens the Bots tab', async () => {
   const empty = { ok: true, items: [], finished: [], finishedKnown: true, usage: [], usageKnown: true, bots: 0, botNames: [], skippedBots: 0, hidden: 0, finishedHidden: 0, fetchedAt: 1, workersRead: 0, workersTotal: 0 }
   const root = new Node_('div')
-  mount(root as any, async (n: string) => (n === 'board.read' ? empty : { ok: false, message: 'Synthetic' }))
+  mount(root as any, strict(async (n: string) => (n === 'board.read' ? empty : { ok: false, message: 'Synthetic' })))
   await settle()
   assert.ok(root.textContent.includes('No bots yet') && !root.textContent.includes('Nothing planned.'))
   buttonWith(root, 'Get Shipwright').click()
@@ -559,7 +560,7 @@ test('the usage card warns only when used up, counts down while open, and keeps 
   const answer = async () => ({ ok: true, items: [], finished: [], finishedKnown: true, usage, usageKnown: true, bots: 1, botNames: ['Alpha'], skippedBots: 0, hidden: 0, finishedHidden: 0, fetchedAt: now, workersRead: 0, workersTotal: 0 })
   const ticks: Function[] = []
   const root = new Node_('div')
-  mount(root as any, answer, { now: () => now, every: ((f: Function) => { ticks.push(f) }) as any })
+  mount(root as any, strict(answer), { now: () => now, every: ((f: Function) => { ticks.push(f) }) as any })
   await settle()
   switchOf(root, 'Status').click()
   const summary = () => root.find((n) => n.className === 'usage-summary')!
@@ -619,7 +620,7 @@ test('a question item shows its context, question line and choices, with nothing
   const run = async (args: string[]) => (args.join(' ').startsWith('bot item show ') ? JSON.stringify(show) : cli(args))
   const worker = await mountWorker({ default: createActivate({ defaults: settingsStub, run: offline, read: () => readBoard(run), readOne: (uid: string, _r: any, paths: any, asked: any) => readItem(uid, run, paths, asked), run }) }, { host: mockHost({}) })
   const root = new Node_('div')
-  mount(root as any, (name: string, input?: any) => worker.request(name, input))
+  mount(root as any, strict((name: string, input?: any) => worker.request(name, input)))
   await settle()
   root.find((n) => n.tag === 'button' && String(n.attrs['aria-label']).startsWith('Open item 2'))!.click()
   await settle()
@@ -638,10 +639,10 @@ test('the panel offers the full view and says when Orca cannot open it; the edit
   }
   const full = (root: Node_) => root.find((n) => n.tag === 'button' && n.textContent === 'Full view')
   const editor = new Node_('div')
-  mount(editor as any, request, { timeoutMs: 20 })
+  mount(editor as any, strict(request), { timeoutMs: 20 })
   assert.equal(full(editor), null)
   const panel = new Node_('div')
-  mount(panel as any, request, { timeoutMs: 20, fullView: true })
+  mount(panel as any, strict(request), { timeoutMs: 20, fullView: true })
   full(panel)!.click()
   await settle()
   assert.ok(asked.includes('view.full'))
@@ -670,7 +671,7 @@ test('filters: toggle bots and projects, stay through a live update, mark a hidd
   const answer = { ok: true, botNames: ['Alpha', 'Beta'], bots: 2, projects: [{ id: 'p1', name: 'Site' }], projectsKnown: true, finished: [], finishedKnown: true, usage: [], usageKnown: true, hidden: 0, skippedBots: 0, workersRead: 0, workersTotal: 0, fetchedAt: Date.now(), items: [card(1, 'Alpha', 'planned', ['p1']), card(2, 'Beta', 'needs_you', [])] }
   let changed = () => {}
   const root = new Node_('div')
-  mount(root as any, async () => answer, { subscribe: (_: string, f: () => void) => (changed = f) })
+  mount(root as any, strict(async () => answer), { subscribe: (_: string, f: () => void) => (changed = f) })
   await settle()
   const chip = (label: string) => root.find((n) => n.tag === 'button' && n.className.startsWith('filter-chip') && n.textContent.startsWith(` ${label} `) || n.tag === 'button' && n.className.startsWith('filter-chip') && n.textContent.startsWith(`${label} `))!
   const lanes = () => root.find((n) => n.className === 'board')!.textContent
@@ -712,7 +713,7 @@ test('private and paused bots stay off the board and archive, and the Bots tab s
     finished: [done(5, 'Alpha', 'Alpha done', day, ['p1']), done(6, 'Quill', 'Quill done', day), done(7, 'Reed', 'Reed done', day), done(8, 'Quill', 'Quill old', (DONE_DAYS + 2) * day, ['p2'])]
   }
   const root = new Node_('div')
-  mount(root as any, async () => answer)
+  mount(root as any, strict(async () => answer))
   await settle()
   const text = root.textContent
   assert.ok(text.includes('Alpha planned') && text.includes('Quill question') && text.includes('Alpha done'), text)
@@ -744,7 +745,7 @@ test('a Board filter survives Archive, which still lists empty public choices an
     finished: [{ id: 'f1', number: 5, bot: 'Beta', title: 'Beta old', outcome: 'Done', closedAt: now - (DONE_DAYS + 2) * day, projects: ['p2'] }]
   }
   const root = new Node_('div')
-  mount(root as any, async () => answer)
+  mount(root as any, strict(async () => answer))
   await settle()
   const chip = (label: string) => root.find((n) => n.tag === 'button' && n.className.startsWith('filter-chip') && n.textContent.includes(label))
   const status = () => root.find((n) => n.className === 'filter-status')?.textContent ?? ''
@@ -775,7 +776,7 @@ for (const [width, first] of [[1000, 10], [400, 5]]) {
   test(`the Done list at ${width}px shows ${first} rows, then 10 more, with the tag as a chip`, async () => {
     const root = new Node_('div')
     ;(root as any).clientWidth = width
-    mount(root as any, doneBoard(finishedRows(23)))
+    mount(root as any, strict(doneBoard(finishedRows(23))))
     await settle()
     const rows = () => all(root, (n) => n.className === 'done-row')
     assert.equal(rows().length, first)
@@ -792,7 +793,7 @@ for (const [width, first] of [[1000, 10], [400, 5]]) {
 
 test('an empty Done list says so', async () => {
   const root = new Node_('div')
-  mount(root as any, doneBoard([], { items: [{ id: 'o', number: 1, bot: 'Alpha', title: 't', status: 'planned', statusLabel: 'Planned', workers: [] }] }))
+  mount(root as any, strict(doneBoard([], { items: [{ id: 'o', number: 1, bot: 'Alpha', title: 't', status: 'planned', statusLabel: 'Planned', workers: [] }] })))
   await settle()
   const list = root.find((n) => n.className === 'done')!.textContent
   assert.ok(list.includes('Nothing finished yet.') && !list.includes('Archive'))
@@ -804,7 +805,7 @@ test('a tagged title is shown without the tag, with a project pill beside the bo
   const old = { ...finishedRows(1)[0], closedAt: Date.now() - (DONE_DAYS + 1) * DAY }
   const board = await doneBoard([old], { items: [tagged, plain] })()
   const root = new Node_('div')
-  mount(root as any, async (name: string) => (name === 'board.read' ? board : { ok: true, item: { id: 'o', number: 1, bot: 'Alpha', title: '[Web] Fix it', origin: 'Chat', statusLabel: 'Planned', workers: [], reports: [], prs: [], urls: [], events: [], attached: [], eventsTotal: 0 } }))
+  mount(root as any, strict(async (name: string) => (name === 'board.read' ? board : { ok: true, item: { id: 'o', number: 1, bot: 'Alpha', title: '[Web] Fix it', origin: 'Chat', statusLabel: 'Planned', workers: [], reports: [], prs: [], urls: [], events: [], attached: [], eventsTotal: 0 } })))
   await settle()
   const pills = (n: Node_) => all(n, (x) => x.className.split(' ').includes('project-pill')).map((x) => x.textContent)
   const cards = all(root, (n) => n.tag === 'article')
@@ -829,7 +830,7 @@ test('filter menus close on Escape and outside clicks, a tag removes its choice,
   try {
     const open = (n: number, bot: string, status: string) => ({ id: `u${n}`, number: n, bot, title: `Synthetic title ${n}`, status, statusLabel: status, projects: [], workers: [] })
     const root = new Node_('div')
-    mount(root as any, doneBoard(finishedRows(2), { botNames: ['Alpha', 'Beta'], bots: 2, items: [open(1, 'Alpha', 'planned'), open(2, 'Beta', 'needs_you')] }))
+    mount(root as any, strict(doneBoard(finishedRows(2), { botNames: ['Alpha', 'Beta'], bots: 2, items: [open(1, 'Alpha', 'planned'), open(2, 'Beta', 'needs_you')] })))
     await settle()
     const byId = (id: string) => root.find((n) => n.id === id)!
     const menu = () => byId('filter-list-bots')
@@ -869,7 +870,7 @@ test('typing in the Board search narrows lanes and Done, and both show bot, proj
     items: [{ ...base, id: 'a', number: 1, bot: 'Alpha', title: 'Paint the hull' }],
     finished: [{ ...base, id: 'b', number: 2, bot: 'Alpha', title: 'Order rope', status: 'done', outcome: 'Done', closedAt: Date.now() }]
   }
-  mount(root as any, async (name: string) => (name === 'board.read' ? data : { ok: false }))
+  mount(root as any, strict(async (name: string) => (name === 'board.read' ? data : { ok: false })))
   await settle()
   const pills = (cls: string) => root.find((n) => n.className.startsWith(cls))!.find((n) => n.className === 'tags st-pills')!.children.map((c) => c.textContent)
   assert.deepEqual(pills('card'), ['Alpha', 'Site', 'Claude'])
@@ -907,7 +908,7 @@ test('a finished item read from Orca shows its provider on the Done row and is f
   assert.ok(!JSON.stringify(after).includes(chatId))
 
   const root = new Node_('div')
-  mount(root as any, async (name: string) => (name === 'board.read' ? { ok: true, fetchedAt: at, ...board } : { ok: false }))
+  mount(root as any, strict(async (name: string) => (name === 'board.read' ? { ok: true, fetchedAt: at, ...board } : { ok: false })))
   await settle()
   const rows = () => {
     const found: Node_[] = []

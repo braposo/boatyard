@@ -1,3 +1,4 @@
+import { strict } from './teststand.ts'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { createActivate } from '../worker.mjs'
 import { itemLink, openLink } from './openlink.mjs'
@@ -40,7 +41,7 @@ test('Open item on the item page opens the link for that bot and item number', a
   const opened: string[] = []
   const worker = await setup({ openUrl: async (url) => void opened.push(url) })
   const root = new Node_('div')
-  mount(root as any, (name: string, input?: any) => worker.request(name, input))
+  mount(root as any, strict((name: string, input?: any) => worker.request(name, input)))
   await settle()
   root.find((n) => n.tag === 'button' && n.textContent === 'Synthetic title')!.click()
   await settle()
@@ -88,7 +89,7 @@ test('an item page opened from a filtered board hides the filter, and Back retur
   const two = { ...board, items: [listed, other], bots: 2, botNames: ['Alpha', 'Beta'] }
   const worker = await mountWorker({ default: createActivate({ defaults: settingsStub, read: async () => two as any, readOne: async () => ({ ...detail }) as any, run, openUrl: async (url: string) => void opened.push(url) }) }, { host: mockHost({}) })
   const root = new Node_('div')
-  mount(root as any, (name: string, input?: any) => worker.request(name, input))
+  mount(root as any, strict((name: string, input?: any) => worker.request(name, input)))
   await settle()
   const bar = () => root.find((n) => n.className === 'filter-wrap')!
   const card = (title: string) => root.find((n) => n.tag === 'button' && n.textContent === title)

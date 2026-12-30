@@ -1,3 +1,4 @@
+import { strict } from './teststand.ts'
 import { assert, test } from 'orca/testing'
 import { age, createStatusView, groupRows, usageProblems } from './statusview.js'
 
@@ -34,7 +35,7 @@ const list = (over: object = {}) => ({ ok: true, fetchedAt: NOW, bots: ['Alpha',
 
 async function view(data: () => any, extra: (name: string, input: any) => any = () => ({ ok: true }), opts: object = {}) {
   const calls: [string, any][] = []
-  const v = createStatusView({ now: () => NOW, request: async (name: string, input: any) => (calls.push([name, input]), name === 'workers.read' ? data() : extra(name, input)), ...opts })
+  const v = createStatusView({ now: () => NOW, request: strict(async (name: string, input: any) => (calls.push([name, input]), name === 'workers.read' ? data() : extra(name, input))), ...opts })
   await v.load()
   return { v, root: v.node as any as N, calls }
 }

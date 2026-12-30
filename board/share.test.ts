@@ -1,3 +1,4 @@
+import { strict } from './teststand.ts'
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, readdirSync, symlinkSync, rmSync, cpSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -380,11 +381,11 @@ test('the panel’s first upload piece has no id key; later pieces carry the wor
   try {
     const sent: any[] = []
     const panel = setupsPanel({
-      request: async (name: string, input: any) => {
+      request: strict(async (name: string, input: any) => {
         if (name === 'setups.options') return { ok: true, bots: [], library: [], types: [], snapshots: [], rules: 0, ownRules: 0, kept: 20 }
         sent.push(input)
         return sent.length === 1 ? { ok: true, id: 'from-worker', done: false } : { ok: false, message: 'stop' }
-      }
+      })
     })
     await new Promise((r) => setTimeout(r, 20))
     const file = all(panel).find((n) => n.type === 'file')

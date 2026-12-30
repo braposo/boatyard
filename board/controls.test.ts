@@ -1,3 +1,4 @@
+import { strict } from './teststand.ts'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { createActivate } from '../worker.mjs'
 import { botsView } from './bots.js'
@@ -319,13 +320,13 @@ test('UI: Stop and Close confirm inside their row; Cancel runs nothing; Confirm 
   let running = [uiRow({ canStop: true, canOpenWorkspace: true })]
   const finished = [uiRow({ key: 'b', name: 'Closer', state: 'done', outcome: 'completed', terminalOpen: true, canClose: true })]
   const v = createStatusView({
-    request: async (name: string, input: any) => {
+    request: strict(async (name: string, input: any) => {
       if (name !== 'workers.read') calls.push([name, input])
       if (name === 'workers.plan') return { ok: true, token: `tok-${input.action}`, summary: `Summary of ${input.action}` }
       if (name === 'action.apply') return (running = []), { ok: true, message: 'Stopped "Runner".' }
       if (name === 'workers.openWorkspace') return { ok: true }
       return listing(running, finished)
-    }
+    })
   })
   await v.load()
   const root = v.node as any as N
@@ -355,7 +356,7 @@ test('UI: Stop and Close confirm inside their row; Cancel runs nothing; Confirm 
 
 test('UI: a confirm box goes when its row no longer offers the action; a refused plan shows why', async () => {
   let row = uiRow({ canStop: true })
-  const v = createStatusView({ request: async (name: string) => (name === 'workers.plan' ? { ok: true, token: 't', summary: 'S' } : listing([row])) })
+  const v = createStatusView({ request: strict(async (name: string) => (name === 'workers.plan' ? { ok: true, token: 't', summary: 'S' } : listing([row]))) })
   await v.load()
   const root = v.node as any as N
   buttons(root, 'Stop')[0].click()
@@ -365,7 +366,7 @@ test('UI: a confirm box goes when its row no longer offers the action; a refused
   row = uiRow({})
   await v.load()
   assert.equal(buttons(root, 'Stop worker').length, 0)
-  const bad = createStatusView({ request: async (name: string) => (name === 'workers.plan' ? { ok: false, message: 'Not now.' } : listing([uiRow({ canStop: true })])) })
+  const bad = createStatusView({ request: strict(async (name: string) => (name === 'workers.plan' ? { ok: false, message: 'Not now.' } : listing([uiRow({ canStop: true })]))) })
   await bad.load()
   buttons(bad.node as any, 'Stop')[0].click()
   await settle()
@@ -376,7 +377,7 @@ test('UI: a confirm box goes when its row no longer offers the action; a refused
 test('UI: Keep open calls once and then shows the quiet Kept open pill', async () => {
   const calls: string[] = []
   let row = uiRow({ canKeepOpen: true })
-  const v = createStatusView({ request: async (name: string) => (calls.push(name), name === 'workers.keepOpen' ? ((row = uiRow({ keptOpen: true })), { ok: true, message: 'Kept open.' }) : listing([row])) })
+  const v = createStatusView({ request: strict(async (name: string) => (calls.push(name), name === 'workers.keepOpen' ? ((row = uiRow({ keptOpen: true })), { ok: true, message: 'Kept open.' }) : listing([row]))) })
   await v.load()
   const root = v.node as any as N
   buttons(root, 'Keep open')[0].click()
@@ -389,7 +390,7 @@ test('UI: Keep open calls once and then shows the quiet Kept open pill', async (
 test('UI: each bot card has Open chat, which sends only the bot name and shows a failure in that card', async () => {
   const calls: any[] = []
   const data = { botNames: ['Alpha', 'Beta'], items: [] }
-  const root = botsView({ data, now: 1, request: async (n: string, input: any) => (n === 'bots.chat' ? (calls.push(input), input.bot === 'Beta' ? { ok: false, message: 'Orca could not open that chat.' } : { ok: true }) : {}), openExternal: async () => ({}), onOpen() {} }) as any as N
+  const root = botsView({ data, now: 1, request: strict(async (n: string, input: any) => (n === 'bots.chat' ? (calls.push(input), input.bot === 'Beta' ? { ok: false, message: 'Orca could not open that chat.' } : { ok: true }) : {})), openExternal: async () => ({}), onOpen() {} }) as any as N
   const chats = buttons(root, 'Open chat')
   assert.equal(chats.length, 2)
   assert.equal(chats[1].attrs['aria-label'], 'Open chat with Beta')

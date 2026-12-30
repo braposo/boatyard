@@ -1,3 +1,4 @@
+import { strict } from './teststand.ts'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -94,7 +95,7 @@ const data = {
     { id: 'f2', number: 3, bot: 'Other', title: 'Not mine', outcome: 'Done', createdAt: NOW - H, closedAt: NOW }
   ]
 }
-const view = (request: any, tab = 'work', onOpen = (_: any) => {}) => botPageView({ page: { bot: 'Alpha', tab, filter: 'open', cache: {} }, data, request, onOpen }) as any as N
+const view = (request: any, tab = 'work', onOpen = (_: any) => {}) => botPageView({ page: { bot: 'Alpha', tab, filter: 'open', cache: {} }, data, request: strict(request), onOpen }) as any as N
 const button = (root: N, label: string) => root.find((n) => n.tag === 'button' && n.textContent.trim().startsWith(label))!
 
 test('Work hides finished items until you ask for them', () => {

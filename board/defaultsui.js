@@ -78,7 +78,8 @@ export function defaultsPanel({ request }) {
     const send = (key, value, settingId) =>
       confirmFlow({
         request,
-        input: { kind: 'setting', key, id: settingId, value },
+        // Orca refuses a request holding an undefined value, so a setting with no id sends no id key.
+        input: { kind: 'setting', key, ...(settingId !== undefined && { id: settingId }), value },
         host,
         note,
         done: (text) => {
@@ -375,7 +376,11 @@ export function defaultsPanel({ request }) {
         i.setAttribute('aria-label', 'Minutes')
         refs.set('first-wait', i)
         form.append(i)
-        return () => Number(i.value.trim() || 'x')
+        // Not a number goes as words, which the worker refuses with its own message: Orca refuses NaN outright.
+        return () => {
+          const n = Number(i.value.trim() || 'x')
+          return Number.isFinite(n) ? n : 'x'
+        }
       }
     }))
     s.append(entry({

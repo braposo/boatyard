@@ -12,10 +12,11 @@ No new permissions.
 
 - Engineering Lead checks what else is open in a codebase when it starts code work and before asking to merge or release, and proposes one combined release when changes can share it. The two new house rules reach bots you already have, and your own changes to other rules stay.
 - The **Ask in Needs you** rule now covers anything a bot needs from you, however small, including things you do by hand. If you changed that rule, yours is kept and you do not get the new wording.
-- The Security, Marketing Lead, Writer and Growth guides and their skills are corrected after trials: how reviews are picked and reported, places that ban AI-written text, products with no users yet, and notes of a product that came out of another project.
+- The Security, Marketing Lead, Writer and Growth guides and their skills, and the Home Chats tidy-up skill, are corrected after trials: how reviews are picked and reported, places that ban AI-written text, products with no users yet, and notes of a product that came out of another project. Bots you already have read the corrected guides, but they keep the skill copies they already have, and Boatyard never overwrites them. To get the corrected text of `security-check`, `launch-plan`, `page-copy`, `social-posts`, `growth-test` or `home-chat-cleanup`, first move that folder out of the bot’s `skills` folder yourself (turning the skill off is not enough). Then, on the **Bots** tab, pick a template that lists the skill, choose the bot under **Add extra skills** and press **Add chosen skills**.
 
 ### Fixed
 
+- **Never use**, **Longest wait** and **Add a rule** on the Defaults screen can be saved. Since that screen arrived in 0.16.0, they have sent an empty value that Orca refuses, shown as "That could not be planned."
 - Restoring a backup or snapshot that holds no **Never use** list keeps yours, and the preview says so.
 - **Close all** no longer counts Home Chats or asks Orca to close them.
 - The Board's search box stays in view when you type after scrolling past it.

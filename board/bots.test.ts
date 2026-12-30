@@ -1,5 +1,6 @@
+import { strict } from './teststand.ts'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createActivate } from '../worker.mjs'
@@ -54,7 +55,7 @@ test('overview: one card per bot with the bot dot, alert pills, five-state count
     ],
     finishedKnown: true
   }
-  const root = botsView({ data: richData, now: NOW, request: async () => ({}), openExternal: async () => ({}), onOpen() {}, onBot: (b: string) => (page = b) }) as any as N
+  const root = botsView({ data: richData, now: NOW, request: strict(async () => ({})), openExternal: async () => ({}), onOpen() {}, onBot: (b: string) => (page = b) }) as any as N
   const text = root.textContent
   assert.ok(text.includes('Alpha') && text.includes('Idle'))
   assert.ok(text.includes('1 Waiting >3d'), 'non-zero stale alert is a pill')
@@ -75,14 +76,14 @@ test('overview: one card per bot with the bot dot, alert pills, five-state count
   root.find((n) => n.tag === 'button' && n.attrs['aria-label'] === 'Open the page for Alpha')!.fire('click')
   assert.equal(page, 'Alpha')
 
-  const unknownRoot = botsView({ data: { botNames: ['Alpha'], items: [], finished: [], finishedKnown: false }, now: NOW, request: async () => ({}), openExternal: async () => ({}), onOpen() {} }) as any as N
+  const unknownRoot = botsView({ data: { botNames: ['Alpha'], items: [], finished: [], finishedKnown: false }, now: NOW, request: strict(async () => ({})), openExternal: async () => ({}), onOpen() {} }) as any as N
   const unknownStates = unknownRoot.all((n) => n.className.split(' ').includes('bot-state'))
   assert.equal(unknownStates[4].textContent, 'Done –')
 })
 
 test('Add to Orca opens only the template links, on a click', async () => {
   const opened: string[] = []
-  const root = botsView({ data, now: NOW, request: async () => ({}), openExternal: async (u: string) => (opened.push(u), { opened: true }), onOpen() {} }) as any as N
+  const root = botsView({ data, now: NOW, request: strict(async () => ({})), openExternal: async (u: string) => (opened.push(u), { opened: true }), onOpen() {} }) as any as N
   assert.deepEqual(opened, [])
   btn(root, 'Add to Orca').fire('click')
   btn(root, 'View source on GitHub').fire('click')
@@ -93,7 +94,7 @@ test('Add to Orca opens only the template links, on a click', async () => {
 test('custom design: four fields, the exact command in the preview, request text on a click, nothing run', async () => {
   const calls: any[] = []
   const draft: any = {}
-  const root = botsView({ data, now: NOW, request: skillsRequest2(calls), openExternal: async () => ({}), onOpen() {}, draft }) as any as N
+  const root = botsView({ data, now: NOW, request: strict(skillsRequest2(calls)), openExternal: async () => ({}), onOpen() {}, draft }) as any as N
   await settle()
   btn(root, 'Start from scratch').fire('click')
   const vals = ['Example Bot', 'Keeps things tidy.', 'the owner', 'Never email anyone.']
@@ -110,7 +111,7 @@ test('custom design: four fields, the exact command in the preview, request text
 })
 
 test('a refused custom form shows the reason and no request text', async () => {
-  const root = botsView({ data, now: NOW, request: async (n: string) => (n === 'skills.read' ? skillsAnswer : { ok: false, message: 'Name is required.' }), openExternal: async () => ({}), onOpen() {}, draft: {} }) as any as N
+  const root = botsView({ data, now: NOW, request: strict(async (n: string) => (n === 'skills.read' ? skillsAnswer : { ok: false, message: 'Name is required.' })), openExternal: async () => ({}), onOpen() {}, draft: {} }) as any as N
   await settle()
   btn(root, 'Start from scratch').fire('click')
   btn(root, 'Get request text').fire('click')
@@ -144,7 +145,7 @@ test('the Bots tab shows the three-part switch, keeps Usage on Status only, and 
   const usage = [{ provider: 'claude', session: { usedPercent: 10, resetsAt: null }, weekly: null }]
   const answer = { ok: true, scope: {}, fetchedAt: NOW, items: data.items, finished: [], finishedKnown: true, usage, usageKnown: true, bots: 2, botNames: data.botNames, skippedBots: 0, hidden: 0, finishedHidden: 0, truncated: false, finishedTruncated: false, workersRead: 0, workersTotal: 0, countsMatch: true, finishedMatch: null }
   const root = new N('div')
-  mount(root as any, async (n: string) => (n === 'skills.read' ? skillsAnswer : answer), { openExternal: async () => ({}) })
+  mount(root as any, strict(async (n: string) => (n === 'skills.read' ? skillsAnswer : answer)), { openExternal: async () => ({}) })
   await settle()
   const switches = root.all((n) => n.tag === 'button' && n.className.includes('view'))
   assert.deepEqual(switches.map((b) => b.textContent), ['Board', 'Status', 'Bots', 'Archive'])
@@ -200,7 +201,7 @@ function skillsRequest2(calls: any[]) {
 
 test('the template picker fills the form and toggles skills, and the request text is built without writing', async () => {
   const calls: any[] = []
-  const root = botsView({ data, now: NOW, request: skillsRequest(calls), openExternal: async () => ({}), onOpen() {}, draft: {} }) as any as N
+  const root = botsView({ data, now: NOW, request: strict(skillsRequest(calls)), openExternal: async () => ({}), onOpen() {}, draft: {} }) as any as N
   await settle()
   const builder = root.find((n) => n.className === 'builder')!
   const pick = sel(root, 'tpl-pick')
@@ -233,7 +234,7 @@ test('the template picker fills the form and toggles skills, and the request tex
 
 test('Cancel changes nothing, and a handler choice is saved through the worker', async () => {
   const calls: any[] = []
-  const root = botsView({ data, now: NOW, request: skillsRequest(calls), openExternal: async () => ({}), onOpen() {}, draft: {} }) as any as N
+  const root = botsView({ data, now: NOW, request: strict(skillsRequest(calls)), openExternal: async () => ({}), onOpen() {}, draft: {} }) as any as N
   await settle()
   btn(root, 'Save as my template').fire('click')
   await settle()
@@ -250,7 +251,7 @@ test('Cancel changes nothing, and a handler choice is saved through the worker',
 test('skills sit on the bot page; Confirm and Cancel appear there; a read-only bot has no toggles', async () => {
   const calls: any[] = []
   const open = async (bot: string) => {
-    const page = botPageView({ page: { bot, tab: 'setup', filter: 'open', cache: {} }, data: { items: [], finished: [], finishedKnown: true, fetchedAt: NOW }, request: skillsRequest(calls), onOpen() {} }) as any as N
+    const page = botPageView({ page: { bot, tab: 'setup', filter: 'open', cache: {} }, data: { items: [], finished: [], finishedKnown: true, fetchedAt: NOW }, request: strict(skillsRequest(calls)), onOpen() {} }) as any as N
     await settle()
     return page
   }
@@ -288,7 +289,7 @@ test('skills sit on the bot page; Confirm and Cancel appear there; a read-only b
 test('Step 2 starts with no bot chosen: Add chosen skills stays off until one is picked, and a new template clears it', async () => {
   const calls: any[] = []
   const draft: any = {}
-  const root = botsView({ data, now: NOW, request: skillsRequest(calls), openExternal: async () => ({}), onOpen() {}, draft }) as any as N
+  const root = botsView({ data, now: NOW, request: strict(skillsRequest(calls)), openExternal: async () => ({}), onOpen() {}, draft }) as any as N
   await settle()
   const target = () => sel(root, 'tpl-target')
   assert.equal(target().value, '')
@@ -316,7 +317,7 @@ test('Step 2 starts with no bot chosen: Add chosen skills stays off until one is
 test('a chosen create-request bot is still shown after the builder is drawn again', async () => {
   const calls: any[] = []
   const fresh = JSON.parse(JSON.stringify(skillsAnswer))
-  const root = botsView({ data, now: NOW, request: async (n: string, i: any) => (n === 'skills.read' ? fresh : skillsRequest(calls)(n, i)), openExternal: async () => ({}), onOpen() {}, draft: {} }) as any as N
+  const root = botsView({ data, now: NOW, request: strict(async (n: string, i: any) => (n === 'skills.read' ? fresh : skillsRequest(calls)(n, i))), openExternal: async () => ({}), onOpen() {}, draft: {} }) as any as N
   await settle()
   const h = sel(root, 'tpl-handler')
   h.value = 'id-b'
@@ -331,7 +332,7 @@ test('a template that writes code starts with the box ticked, and a saved copy k
   const answer = JSON.parse(JSON.stringify(skillsAnswer))
   answer.templates[0].builtin = ''
   answer.templates[0].coding = true
-  const root = botsView({ data, now: NOW, request: async (n: string, i: any) => (n === 'skills.read' ? answer : skillsRequest(calls)(n, i)), openExternal: async () => ({}), onOpen() {}, draft: {} }) as any as N
+  const root = botsView({ data, now: NOW, request: strict(async (n: string, i: any) => (n === 'skills.read' ? answer : skillsRequest(calls)(n, i))), openExternal: async () => ({}), onOpen() {}, draft: {} }) as any as N
   await settle()
   const pick = sel(root, 'tpl-pick')
   pick.value = 'example:tpl'
@@ -340,6 +341,90 @@ test('a template that writes code starts with the box ticked, and a saved copy k
   btn(root, 'Save as my template').fire('click')
   await settle()
   assert.equal(calls.filter((c) => c[0] === 'action.plan').pop()[1].form.coding, true)
+})
+
+// Controls whose setting has no id. Each must reach a confirm through a stand-in that is as strict as Orca.
+async function defaultsScreen() {
+  const home = mkdtempSync(join(tmpdir(), 'bt-'))
+  const defaults = createDefaults({ home, probe: async () => false })
+  const run = async (args: string[]) => {
+    if (args[0] === 'bot') return JSON.stringify({ ok: true, result: { bots: [] } })
+    if (args[0] === 'agent') return JSON.stringify({ ok: true, result: [] })
+    if (args[0] === 'account') return JSON.stringify({ ok: true, result: {} })
+    throw new Error('unused')
+  }
+  const worker = await mountWorker({ default: createActivate({ home, defaults, run, read: async () => { throw new Error('unused') } }) }, { host: mockHost({}) })
+  const root = defaultsPanel({ request: strict((n: string, i?: any) => worker.request(n, i)) }) as any as N
+  const until = async (found: () => unknown) => {
+    for (let i = 0; i < 200 && !found(); i++) await new Promise((r) => setTimeout(r, 10))
+    assert.ok(found(), root.textContent)
+  }
+  await until(() => btn(root, 'Add a rule'))
+  const press = (label: string) => root.find((n) => n.tag === 'button' && (n.attrs['aria-label'] === label || n.textContent === label))!.fire('click')
+  const confirmed = async () => {
+    await until(() => btn(root, 'Confirm'))
+    press('Confirm')
+  }
+  const saved = async (key: string) => {
+    let value: unknown
+    await until(() => {
+      try { value = JSON.parse(readFileSync(defaults.paths.settingsFile, 'utf8'))[key] } catch {}
+      return value !== undefined
+    })
+    return value
+  }
+  const done = async () => {
+    await worker.deactivate()
+    rmSync(home, { recursive: true, force: true })
+  }
+  return { root, press, confirmed, saved, until, done }
+}
+
+test('the Chat names switch can be turned on', async () => {
+  const t = await defaultsScreen()
+  const box = t.root.find((n) => n.tag === 'input' && n.attrs.role === 'switch')!
+  ;(box as any).checked = true
+  box.fire('change')
+  await t.confirmed()
+  assert.equal(await t.saved('cleanChatNames'), true)
+  await t.done()
+})
+
+test('Never use can be saved', async () => {
+  const t = await defaultsScreen()
+  t.press('Edit Never use')
+  const add = t.root.find((n) => n.tag === 'select' && n.attrs['aria-label'] === 'Add a model')!
+  add.value = add.all((n) => n.tag === 'option' && n.value !== '')[0].value
+  const picked = add.value
+  add.fire('change')
+  t.press('Save')
+  await t.confirmed()
+  assert.deepEqual(await t.saved('avoid'), [picked])
+  await t.done()
+})
+
+test('Longest wait can be saved, and an empty box is refused in words', async () => {
+  const t = await defaultsScreen()
+  const field = () => t.root.find((n) => n.tag === 'input' && n.attrs['aria-label'] === 'Minutes')!
+  t.press('Edit Longest wait for a limit to reset')
+  field().value = ''
+  t.press('Save')
+  await t.until(() => t.root.textContent.includes('Give whole minutes from 0 to 600.'))
+  field().value = '12'
+  t.press('Save')
+  await t.confirmed()
+  assert.equal(await t.saved('waitMinutes'), 12)
+  await t.done()
+})
+
+test('Add a rule can be saved', async () => {
+  const t = await defaultsScreen()
+  t.press('Add a rule')
+  t.root.find((n) => n.tag === 'textarea' && n.attrs['aria-label'] === 'New rule')!.value = 'Invented rule.'
+  t.press('Save')
+  await t.confirmed()
+  assert.deepEqual(await t.saved('ownRules'), ['Invented rule.'])
+  await t.done()
 })
 
 test('the Defaults screen shows both new house rules for every bot', async () => {
@@ -362,7 +447,7 @@ test('the Defaults screen shows both new house rules for every bot', async () =>
   }
   let waitRead = arm('defaults.read')
   const root = defaultsPanel({
-    request: async (n: string, i: any) => {
+    request: strict(async (n: string, i: any) => {
       const out = await worker.request(n, i)
       const w = waiters.get(n)
       if (w) {
@@ -370,7 +455,7 @@ test('the Defaults screen shows both new house rules for every bot', async () =>
         setTimeout(w.resolve, 0)
       }
       return out
-    }
+    })
   }) as any as N
   await waitRead
   const heads = root.all((n) => n.className === 'default-name').map((n) => n.textContent)
@@ -437,7 +522,7 @@ test('Setups reads its lists again when shown again and on a redraw, and keeps t
     return {}
   }
   const draft: any = {}
-  const view = () => botsView({ data, now: NOW, request, openExternal: async () => ({}), onOpen() {}, draft }) as any as N
+  const view = () => botsView({ data, now: NOW, request: strict(request), openExternal: async () => ({}), onOpen() {}, draft }) as any as N
   const show = async (root: N, label: string) => {
     root.find((n) => n.tag === 'button' && n.textContent.startsWith(label))!.fire('click')
     await settle()
@@ -487,7 +572,7 @@ async function setupsPage() {
     return name === 'setups.upload' ? worker.upload(input) : {}
   }
   const draft: any = {}
-  const root = botsView({ data, now: NOW, request, openExternal: async () => ({}), onOpen() {}, draft }) as any as N
+  const root = botsView({ data, now: NOW, request: strict(request), openExternal: async () => ({}), onOpen() {}, draft }) as any as N
   root.find((n) => n.tag === 'button' && n.textContent.startsWith('Setups'))!.fire('click')
   await settle()
   const box = (label: string) => root.find((n) => n.tag === 'label' && n.textContent === label)!.find((n) => n.tag === 'input') as any
