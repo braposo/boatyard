@@ -384,3 +384,22 @@ test('the panel’s first upload piece has no id key; later pieces carry the wor
     ;(globalThis as any).document = before
   }
 })
+
+test('a list or indented line is refused with the skill, its number, its words and what to do', async () => {
+  const m = machine(['Alpha'])
+  const skills = join(m.botDir('Alpha'), 'skills')
+  const cases = [
+    ['listed', 'tags:\n- greeting\n', '- greeting', 'Put the list on one line, such as tags: \\[one, two\\]'],
+    ['nested', 'tags:\n  - manners\n', '  - manners', 'Put the list on one line, such as tags: \\[one, two\\]'],
+    ['indented', 'metadata:\n  kind: polite\n', '  kind: polite', 'Start the line at the left']
+  ]
+  for (const [name, front, line, fix] of cases) {
+    skill(skills, name, {}, front)
+    const wanted = new RegExp(`^${name} cannot be shared or imported: SKILL\\.md .*Line 5 is “${line}”\\. Boatyard cannot tell whether it would run a command\\. ${fix}\\.$`)
+    await rejects(() => m.setups.exportZip({ mode: 'shared', bots: [], skills: [`bot:alpha:${name}`] }), wanted)
+    await rejects(() => m.setups.exportZip({ mode: 'shared', bots: [], skills: [`bot:alpha:${name}`] }), /^(?!.*front matter)/i)
+  }
+  skill(skills, 'one-line', {}, 'tags: [greeting, manners]\n')
+  await exported(m, { mode: 'shared', bots: [], skills: ['bot:alpha:one-line'] })
+  m.done()
+})

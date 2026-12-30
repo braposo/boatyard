@@ -27,6 +27,14 @@ export const slugOf = (name, taken = new Set()) => {
 const FRONT_KEYS = new Set(['name', 'title', 'description', 'license', 'licence', 'version', 'author', 'source', 'homepage', 'metadata', 'tags', 'compatibility', 'disable-model-invocation', 'user-invocable', 'argument-hint', 'when_to_use', 'icon', 'color', 'modified'])
 const lines = (text) => text.replace(/^\uFEFF/, '').split(/\r\n|[\r\n\u0085\u2028\u2029]/)
 
+/** A line in the block at the top that is not `name: value`, named so its writer can change it. */
+function uncheckable(line, number) {
+  const shown = line.replace(/[\u0000-\u001f\u007f]/g, ' ').trimEnd().slice(0, 80)
+  // An indented list line is a list first: moving it left would not get it accepted.
+  const fix = /^\s*-(\s|$)/.test(line) ? 'Put the list on one line, such as tags: [one, two]' : /^\s/.test(line) ? 'Start the line at the left' : 'Write it as name: value, starting at the left'
+  return `a line Boatyard does not accept in the block at the top. Line ${number} is “${shown}”. Boatyard cannot tell whether it would run a command. ${fix}`
+}
+
 /** Why this Markdown would run a command when a skill loads, or null. */
 export function commandIn(text) {
   const all = lines(text)
@@ -34,11 +42,11 @@ export function commandIn(text) {
     // Only `---` closes it here, so a `...` line is refused below like any other line without a key.
     const end = all.findIndex((l, i) => i > 0 && /^---\s*$/.test(l))
     if (end === -1) return 'front matter that is never closed'
-    for (const line of all.slice(1, end)) {
+    for (const [i, line] of all.slice(1, end).entries()) {
       if (!line.trim() || /^\s*#/.test(line)) continue
       // Indented and list lines can nest any key, so only a plain `key: value` line passes.
       const [, key, value = ''] = /^([A-Za-z0-9_-]+):(?:\s+(.*))?$/.exec(line) ?? []
-      if (!key) return 'a front matter line Boatyard cannot check'
+      if (!key) return uncheckable(line, i + 2)
       if (!FRONT_KEYS.has(key.toLowerCase())) return `the front matter key ${key}`
       // A flow mapping, or an anchor, alias or tag that could bring one in.
       if (/^[{&*!]/.test(value) || (value.startsWith('[') && value.includes('{'))) return `a front matter value Boatyard cannot check (${key})`
