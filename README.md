@@ -142,7 +142,7 @@ For models, each type of work has its own order to try, and the model picker tak
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/status-phone-dark.png">
   <source media="(max-width: 600px)" srcset="docs/images/status-phone-light.png">
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/status-dark.png">
-  <img src="docs/images/status-light.png" alt="The Status page: usage cards for Claude and Codex, and running chats and workers grouped by bot.">
+  <img src="docs/images/status-light.png" alt="The Status page: running chats and workers grouped by bot, with a Close all button on a bot's idle chats.">
 </picture>
 
 ## Will my limits last?
@@ -153,7 +153,7 @@ Each provider has a card on the **Usage** tab showing how much of its session an
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/usage-phone-dark.png">
   <source media="(max-width: 600px)" srcset="docs/images/usage-phone-light.png">
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/usage-dark.png">
-  <img src="docs/images/usage-light.png" alt="Usage cards for Claude and Codex, showing how much of each session and week is left and when it resets. Codex has 19% of its week left and a warning that it runs out in 1 day 17 hours, before the reset.">
+  <img src="docs/images/usage-light.png" alt="Usage cards for Claude and Codex, showing how much of each session and week is used, when it resets, and its last 24 hours and 14 days. Codex has used 81% of its week, with a warning that it runs out in 1 day 17 hours, before the reset.">
 </picture>
 
 ## How does it get better?
