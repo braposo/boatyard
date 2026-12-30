@@ -427,3 +427,39 @@ test('Close all asks Orca to close only the idle chats, once confirmed, and says
   assert.equal((await req(s, 'action.apply', { token: plan.token })).ok, false, 'a token is used once')
   await s.worker.deactivate()
 })
+
+// Close all when `bot chats close` does not answer for every chat. Invented ids and names.
+const idleId = (n: number) => `77777777-7777-4777-8777-${String(n).padStart(12, '0')}`
+async function closeAll(count: number, answer: (ids: string[], call: number) => string) {
+  const ids = Array.from({ length: count }, (_, n) => idleId(n))
+  let call = 0
+  const s = await setup({
+    run: (k) => {
+      if (k === 'agent list --json') return ok({ agents: [] })
+      if (k === 'bot chats --bot Alpha Bot --all --json') return ok({ bot: 'Alpha Bot', chats: ids.map((id) => ({ id, title: 'Invented chat', home: false, closed: false })) })
+      if (k.startsWith('bot chats close ')) return answer(k.split(' ').slice(3, -3), call++)
+      return undefined
+    }
+  })
+  await s.read()
+  const plan = await req(s, 'workers.plan', { action: 'closeIdle' })
+  const done = await req(s, 'action.apply', { token: plan.token })
+  await s.worker.deactivate()
+  return done.message as string
+}
+const timedOut = (): never => { throw Object.assign(new Error('timeout'), { code: 'timeout' }) }
+const closedAll = (ids: string[]) => ok({ bot: 'Alpha Bot', chats: ids.map((chatId) => ({ chatId, status: 'closed' })) })
+
+test('Close all does not call a timed-out batch left open', async () => {
+  assert.equal(await closeAll(3, timedOut), 'Orca did not confirm 3. Refresh the list to check.')
+})
+
+test('Close all reports a chat missing from the answer as unconfirmed', async () => {
+  const message = await closeAll(3, (ids) => closedAll(ids.slice(0, 2)))
+  assert.equal(message, 'Closed 2 chats. Orca did not confirm 1. Refresh the list to check.')
+})
+
+test('Close all keeps one batch confirmed when the next times out', async () => {
+  const message = await closeAll(103, (ids, call) => (call ? timedOut() : ok({ bot: 'Alpha Bot', chats: ids.map((chatId, n) => (n ? { chatId, status: 'closed' } : { chatId, status: 'refused', reason: 'It is a Home Chat.' })) })))
+  assert.equal(message, 'Closed 99 chats. Left 1 open: It is a Home Chat (1). Orca did not confirm 3. Refresh the list to check.')
+})

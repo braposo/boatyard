@@ -684,32 +684,32 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
       let closed = 0
       let already = 0
       const reasons = []
+      // No answer for a chat is not "left open": Orca may have closed it.
+      let unconfirmed = 0
       try {
         for (const [bot, ids] of byBot) {
           for (let at = 0; at < ids.length; at += 100) {
             const batch = ids.slice(at, at + 100)
-            const unsure = 'Orca did not answer'
             let rows = []
-            let failed = unsure
             try {
-              const r = await command(['bot', 'chats', 'close', ...batch, '--bot', bot, '--json'], unsure)
+              const r = await command(['bot', 'chats', 'close', ...batch, '--bot', bot, '--json'], 'Orca did not answer')
               if (Array.isArray(r.chats)) rows = r.chats
             } catch (e) {
               orca.log(`workers.closeIdle failed: ${e && typeof e.code === 'string' ? e.code : 'error'}`)
-              failed = e.userMessage ?? unsure
             }
             for (const id of batch) {
               const row = rows.find((x) => x && x.chatId === id)
               if (row?.status === 'closed') closed += 1
               else if (row?.status === 'already-closed') already += 1
-              else reasons.push(row && typeof row.reason === 'string' ? row.reason : failed)
+              else if (row?.status === 'refused') reasons.push(typeof row.reason === 'string' ? row.reason : 'Orca gave no reason')
+              else unconfirmed += 1
             }
           }
         }
       } finally {
         forgetWorkers()
       }
-      return closeIdleResult({ closed, already, reasons }).message
+      return closeIdleResult({ closed, already, reasons, unconfirmed }).message
     }
     // A plain terminal is closed only if its agent is still there and still done at Confirm time.
     async function stillFinished(workspaceId, terminalId) {
