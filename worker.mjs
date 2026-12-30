@@ -3,10 +3,12 @@
 // finished terminal, copy or move a skill inside a bot's skills folders, save a template, or change a bot's
 // default agent, model or effort, or switch off something from your own setup (and undo it). For a bot you turned
 // "Switch model by usage" on for, and no other, it also changes that default by itself, and moves that bot's work
-// when it stops at a usage limit (stops or closes it, then creates a one-time bot run). The only things stored are
+// when it stops at a usage limit (stops or closes it, then creates a one-time bot run). For a provider past
+// the weekly line it alerts, saves what you choose, and (after a confirm) sends an open chat one message asking
+// it to hand its work over, or changes a bot's default so its Home Chat moves. The only things stored are
 // the bot you chose to handle create requests, usage history, the last version whose update check ran, and what the
 // outside check remembers (kept, already alerted, changes made) which bots have Switch model by usage on, and what was done
-// about stopped work. Nothing is logged. Reads come from an open panel or editor, a five-minute timer for usage
+// about stopped work, and your choices for a provider past the weekly line. Nothing is logged. Reads come from an open panel or editor, a five-minute timer for usage
 // limits, or Orca's own events
 // (agent status, workspace created or removed), at most once every 15 seconds, to keep the status bar
 // count and the "needs you" alerts current. Those read only the bot list and open items. The last board
@@ -33,7 +35,8 @@ import { agentName, createDefaults, signedOutAgents } from './board/defaults.mjs
 import { updateCheck } from './board/updatecheck.mjs'
 import { createFaces } from './board/avatar.mjs'
 import { TYPE_NAMES, pick, readModels, readUsage } from './bundled/pick.mjs'
-import { FOLLOW_TYPES, SWITCH_GAP } from './board/follow.mjs'
+import { FOLLOW_TYPES, SWITCH_GAP, roleType } from './board/follow.mjs'
+import { CHATS_SHOWN, chatsOn, createWeekly, holdName, holdsNow, moveMessage, paused } from './board/weekly.mjs'
 import { createFollower } from './board/followstate.mjs'
 import { createRecovery } from './board/recoverstate.mjs'
 import { BUILTIN_TEMPLATES } from './board/templates.mjs'
@@ -107,11 +110,12 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
     const recovery = createRecovery({ own, run, followed: () => follower.followed(), now, notify: (n) => void notify(n), log: (m) => orca.log(m) })
     // Switch first, so a Home Chat has already moved when the stopped work is looked at. Events come
     // often, so both are looked at no more than every four minutes.
+    const weekly = createWeekly({ own, run, now, notify: (n) => void notify(n), log: (m) => orca.log(m) })
     let limitsAt = null
     const lookAtLimits = () => {
       if (limitsAt !== null && now() - limitsAt < LIMIT_GAP_MS - 60_000) return
       limitsAt = now()
-      void follower.tick().then(() => recovery.tick())
+      void weekly.tick().then(() => follower.tick()).then(() => recovery.tick())
     }
 
     // Usage history: each board read that has usage records one snapshot per provider in the plugin's
@@ -313,6 +317,8 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
 
     // ---- Status: running chats and workers. Terminal, dispatch, chat and workspace ids never leave the worker. ----
     let keys = new Map() // opaque row key -> what the worker knows about that row, from the last workers.read
+    let holds = new Map() // key -> a provider past the weekly line or turned off, from the same read
+    let pausedRows = new Map() // opaque row key -> the open chat on it, likewise
     const keyOf = new Map() // row identity -> its key, so a key stays the same while the row is listed
     let keySeq = 0
     let workersLast = null
@@ -328,6 +334,8 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
           const built = await readStatusRows()
           if (epoch === workersEpoch) {
             keys = built.keys
+            holds = built.holds
+            pausedRows = built.pausedRows
             for (const id of [...keyOf.keys()]) if (!built.ids.has(id)) keyOf.delete(id)
           }
           result = built.result
@@ -476,9 +484,47 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
         return { ...c, key, canOpenChat, canOpenWorkspace: !canOpenChat && Boolean(workspaceId) }
       })
 
+      // Providers past the weekly line or turned off, and the open chats still on them.
+      const held = new Map()
+      const onThem = new Map()
+      const cards = []
+      let eff = null
+      let usage = {}
+      try {
+        eff = await own.read()
+        const page = JSON.parse(await run(['account', 'list', '--json']))
+        if (page?.ok === true) usage = readUsage(page.result)
+      } catch {
+        // no usage, so nothing is known to be past the line
+      }
+      const found = eff?.avoid ? holdsNow(usage, eff, now()) : []
+      const marks = found.length ? (await weekly.load())?.chats ?? {} : {}
+      const workerIds = new Set([...sessions.values()].map((s) => s.sessionId))
+      const runningIds = new Set(view.running.map((w) => sessions.get(w.dispatchId)?.sessionId).filter(Boolean))
+      const listedFor = new Set() // Orca lists no chat's model, so a provider's chats are listed once
+      for (const h of found) {
+        const again = listedFor.has(h.agent)
+        const on = paused(h) && !again ? chatsOn(h, { agents: status.agents ?? [], chatsByBot: status.chatsByBot, tree: status.tree, ownerOf, strict, hiddenBots, names, workers: workerIds, running: runningIds }) : { rows: [], omitted: 0 }
+        // Turned off and under the line is only worth saying while something still runs on it.
+        if (!h.past && !on.rows.length) continue
+        held.set(h.key, h)
+        if (on.rows.length) listedFor.add(h.agent)
+        const chats = on.rows.slice(0, CHATS_SHOWN).map(({ id, ...c }) => {
+          const key = keyFor(`p:${id}`)
+          onThem.set(key, { id, hold: h.key, kind: c.kind, bot: c.bot, title: c.title })
+          const mark = marks[id]?.until > now() ? marks[id] : null
+          return { key, title: c.title, bot: c.bot, kind: c.kind, state: c.state, mark: mark?.state ?? null, markedAt: mark?.at ?? null }
+        })
+        cards.push({ id: h.key, name: holdName(h), used: h.used === null ? null : Math.round(h.used), resetsAt: h.resetsAt, choice: h.choice, excluded: h.excluded, past: h.past, atLimit: h.used !== null && h.used >= eff.limitPercent, limit: eff.limitPercent, chats, more: on.rows.length - chats.length, omitted: on.omitted, byFamily: h.group === 'fable', anyModel: Boolean(h.group) && on.rows.length > 0, listedAbove: again && paused(h) && h.group !== 'fable' })
+      }
+
+      cards.sort((a, b) => (b.used ?? 0) - (a.used ?? 0))
+
       return {
         keys: fresh,
         ids,
+        holds: held,
+        pausedRows: onThem,
         result: {
           ok: true,
           fetchedAt: now(),
@@ -487,6 +533,7 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
           idle: live.idle,
           running,
           finished,
+          paused: cards,
           finishedHidden: older,
           omittedRunning,
           omittedFinished,
@@ -873,6 +920,86 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
       }
     }
 
+    // ---- The weekly line: allow a provider, keep it off, or deal with one open chat on it. ----
+    async function planWeekly(input) {
+      const refuse = (userMessage) => Object.assign(new Error('refused'), { code: 'refused', userMessage })
+      const done = (job) => async () => {
+        try {
+          return await job()
+        } finally {
+          forgetWorkers()
+        }
+      }
+      if (input.kind === 'weekly.allow' || input.kind === 'weekly.off') {
+        const hold = holds.get(input.hold)
+        if (!hold) throw refuse('That is not listed any more. Refresh the list.')
+        const name = holdName(hold)
+        const until = hold.resetsAt === null ? 'for seven days' : 'until its week resets'
+        if (input.kind === 'weekly.off') {
+          return {
+            summary: [`Keep ${name} off ${until}.`, 'The picker does not choose it. It is still used when you name it. No open chat is touched.'],
+            exec: done(async () => (await weekly.choose(hold, 'off'), `${name} is kept off.`))
+          }
+        }
+        if (hold.excluded) throw refuse(`You turned ${name} off under Never use, so allowing it here would change nothing.`)
+        const limit = (await own.read()).limitPercent
+        return {
+          summary: [`Allow ${name} ${until}.`, `The picker can choose it again. It still stops at ${limit}% used, and nothing under Never use comes back.`],
+          exec: done(async () => (await weekly.choose(hold, 'allow'), `${name} is allowed.`))
+        }
+      }
+      const row = pausedRows.get(input.key)
+      const hold = row ? holds.get(row.hold) : null
+      if (!hold) throw refuse('That chat is not listed any more. Refresh the list.')
+      const name = holdName(hold)
+      if (input.kind === 'weekly.finish') {
+        return {
+          summary: [`Let “${row.title}” finish on ${name}.`, 'Nothing is sent to it. It only stops being listed as waiting for your choice.'],
+          exec: done(async () => (await weekly.mark(row.id, 'finish', hold.resetsAt), 'Left to finish.'))
+        }
+      }
+      if (input.kind !== 'weekly.move' || row.kind === 'terminal') throw refuse('That is not available for this chat.')
+      const asked = async () => ['asked', 'unsure', 'moved'].includes((await weekly.load())?.chats[row.id]?.state)
+      if (await asked()) throw refuse('That chat was already asked to move. Check it in Orca before doing anything more, so the work is not done twice.')
+      const { models, usage } = await lists()
+      const eff = await own.read()
+      const to = pick({ type: (row.bot && roleType(row.bot)) || 'normal', models, usage, eff, now: now(), exclude: [hold.agent] })
+      if (!to.ok || to.waitUntil) throw refuse('No other allowed provider has room right now, so there is nowhere to move it.')
+
+      // A bot's Home Chat follows the bot's default, which Orca can change.
+      const bot = row.kind === 'home' && row.bot ? await namedBot({ bot: row.bot }) : null
+      if (bot && bot.agent === hold.agent) {
+        const p = await planDefault({ bot: bot.name, agent: to.agent, model: to.model, effort: to.effort ?? '' })
+        return {
+          summary: [...p.summary, `Its Home Chat on ${name} moves with that, on its next message.`],
+          exec: done(async () => {
+            const said = await p.exec()
+            await weekly.mark(row.id, 'moved', hold.resetsAt)
+            return said
+          })
+        }
+      }
+      if (hold.used !== null && hold.used >= eff.limitPercent) throw refuse(`${name} is at its limit, so this chat cannot write down where things stand. Let it finish after the reset, or start a new chat yourself.`)
+      const text = moveMessage({ kind: row.kind, bot: row.bot, used: hold.used, name, sessionId: row.id, agent: to.agent, model: to.model, effort: to.effort })
+      return {
+        summary: [
+          `Move “${row.title}” to ${to.agent}, ${to.model}.`,
+          row.kind === 'worker'
+            ? 'Orca cannot change the model of an open chat. Boatyard sends this worker one message: write where things stand, ask its coordinator to start a replacement there, then stop.'
+            : 'Orca cannot change the model of an open chat. Boatyard sends this one a message: write where things stand, start the chat that takes over there, then stop.',
+          `Writing that takes one more turn on ${name}. Boatyard stops and closes nothing.`
+        ],
+        exec: done(async () => {
+          if (await asked()) throw refuse('That chat was already asked to move.')
+          // Recorded first: a chat is never asked twice.
+          await weekly.mark(row.id, 'unsure', hold.resetsAt)
+          await command(['agent', 'send', `orca_session_id:${row.id}`, text, '--json'], 'Orca did not confirm the message. Check that chat before doing anything more.')
+          await weekly.mark(row.id, 'asked', hold.resetsAt)
+          return 'Asked. The chat hands its work over on this turn or the next; check it there.'
+        })
+      }
+    }
+
     // ---- Switch model by usage: off for every bot until you turn it on for one. ----
     handle('bot.follow', async (input) => {
       try {
@@ -897,7 +1024,7 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
           summary: [
             `Switch model by usage: ${bot.name}, ${TYPE_NAMES[input.type]}.`,
             `Boatyard changes this bot’s model and effort without asking, using your list for ${TYPE_NAMES[input.type]} under Defaults. It overwrites a model you set for the same provider in Orca’s settings.`,
-            `It changes provider at a limit, with a 5-hour limit nearly full, on sign-out, or when another has ${SWITCH_GAP} points more of its week left. A newer model alone changes nothing, and neither does missing usage data.`,
+            `It changes provider at a limit, at the weekly line unless you allow that provider, with a 5-hour limit nearly full, on sign-out, or when another has ${SWITCH_GAP} points more of its week left. A newer model alone changes nothing, and neither does missing usage data.`,
             'If one of its workers or task chats stops at a usage limit, Boatyard stops or closes it and starts a new chat of this bot on another provider to carry on. Never two on one task: what it cannot confirm, it leaves and tells you.',
             'A new model reaches every open chat on that provider, also ones where you chose a model. A new provider reaches only the Home Chat and new chats.',
             preview.change ? `Now: change to ${preview.agent}, ${preview.model}, because ${preview.why}.` : `Now: no change, because ${preview.note}.`,
@@ -1078,6 +1205,7 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
         const p = kind.startsWith('outside.')
           ? await check.plan(input)
           : kind.startsWith('follow.') ? await planFollow(input)
+          : kind.startsWith('weekly.') ? await planWeekly(input)
           : kind === 'bot.default' ? await planDefault(input) : kind === 'setting' ? await own.plan(input, (await listBots()).map((b) => b.name)) : await store.plan(input)
         // Marking a bot private turns its following off.
         if (kind === 'setting' && input.key === 'privateBots') {

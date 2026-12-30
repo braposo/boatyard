@@ -96,7 +96,7 @@ test('worker: workers.read merges terminals with bot work and supervised workers
   assert.equal(r.truncated, false, 'a workspace with no terminals is not a truncation')
   assert.ok(!JSON.stringify(r).includes('t1') && !JSON.stringify(r).includes('/x/'), 'no terminal ids or paths')
   assert.deepEqual(ran.filter((a) => a.join(' ') !== 'bot list --json').map((a) => a.join(' ')).sort(), [
-    'agent list --json',
+    'account list --json', 'agent list --json',
     'bot chats --bot Alpha --all --json',
     'bot work list --bot Alpha --json',
     'orchestration worker-list --json',

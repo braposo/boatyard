@@ -85,6 +85,7 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
   let notes = new Map() // row key -> a short status line after an action
   const confirms = new Map() // row key -> { action: stop | close, phase: planning | ready | applying | error, token?, summary?, message? }
   const busy = new Set() // row keys with a Keep open on its way
+  let ask = null // { id, phase: planning | ready | applying | error, token?, summary?, message? }: one paused-provider choice
   let flash = null // { ok, text }: the answer to the last Stop or Close
   let seq = 0
 
@@ -117,6 +118,9 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
         const who = r.kind === 'chat' ? 'Chat' : 'Worker'
         if (r.state !== 'waiting' && r.quietSince) list.push({ key: r.key, tone: 'warn', hollow: true, title: r.name, text: `${who} with no activity for ${age(r.quietSince, t)}`, row: r })
       }
+    }
+    for (const p of (state.phase === 'ok' && state.data.paused) || []) {
+      if (p.past && !p.choice) list.push({ key: `w:${p.id}`, tone: 'warn', title: p.name, text: `${p.used}% of its week used: allow it or keep it off` })
     }
     return [...list, ...extras.problems]
   }
@@ -528,6 +532,121 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     return sec
   }
 
+  // ---- Providers past the weekly line or turned off, and the open chats still on them ----
+  async function choose(id, input) {
+    const box = { id, phase: 'planning' }
+    ask = box
+    flash = null
+    draw()
+    let a = null
+    try {
+      a = await call('action.plan', input)
+    } catch {}
+    if (ask !== box) return
+    if (a && a.ok === true && typeof a.token === 'string') Object.assign(box, { phase: 'ready', token: a.token, summary: a.summary })
+    else Object.assign(box, { phase: 'error', message: (a && a.message) || 'That could not be prepared.' })
+    draw('ask:no')
+  }
+
+  async function apply() {
+    const box = ask
+    if (!box || box.phase !== 'ready') return
+    box.phase = 'applying'
+    draw()
+    let a = null
+    try {
+      a = await call('action.apply', { token: box.token })
+    } catch {}
+    ask = null
+    flash = { ok: Boolean(a && a.ok === true), text: (a && a.message) || 'Orca did not answer. Check the list again.' }
+    await load()
+  }
+
+  function askBox() {
+    const wrap = el('div', 'confirm st-confirm')
+    wrap.setAttribute('role', 'group')
+    wrap.setAttribute('aria-label', 'Confirm')
+    const lines = ask.phase === 'planning' ? ['Preparing…'] : ask.phase === 'error' ? [ask.message] : ask.summary
+    for (const text of [].concat(lines)) wrap.append(el('p', `confirm-line${ask.phase === 'error' ? ' st-error' : ''}`, text))
+    const actions = el('div', 'st-buttons')
+    if (ask.phase === 'ready' || ask.phase === 'applying') {
+      const yes = button(ask.phase === 'applying' ? 'Working…' : 'Confirm', 'btn btn-primary', 'ask:yes', apply)
+      yes.disabled = ask.phase === 'applying'
+      actions.append(yes)
+    }
+    if (ask.phase !== 'applying') actions.append(button('Cancel', 'btn', 'ask:no', () => ((ask = null), draw())))
+    wrap.append(actions)
+    return wrap
+  }
+
+  const askButton = (id, label, input, aria) => {
+    const b = button(label, 'btn', `ask:${id}`, () => choose(id, input), aria)
+    b.disabled = Boolean(ask)
+    return b
+  }
+
+  const KINDS = { home: 'Home Chat', chat: 'Chat', worker: 'Worker', terminal: 'Terminal' }
+  const NOW = { working: 'working', waiting: 'waiting for you', idle: 'idle' }
+  const MARKS = { finish: 'Left to finish.', asked: 'Asked to hand over', moved: 'Moved with its bot’s default.', unsure: 'Orca did not confirm the message. Check this chat.' }
+
+  function pausedChat(p, c) {
+    const row = el('li', 'st-paused-chat')
+    const text = el('div', 'st-text')
+    text.append(el('p', 'st-title', c.title), el('p', 'st-facts', [KINDS[c.kind], c.bot, NOW[c.state]].filter(Boolean).join(', ')))
+    if (c.mark) text.append(el('p', 'st-state', c.mark === 'asked' && c.markedAt ? `${MARKS.asked} at ${clock(c.markedAt)}.` : MARKS[c.mark] ?? ''))
+    const side = el('div', 'st-side')
+    if (!c.mark || c.mark === 'finish') {
+      // A chat at the limit cannot take a turn, except a Home Chat that moves with its bot's default.
+      if (c.kind === 'terminal') text.append(el('p', 'st-state', 'Move it from its terminal.'))
+      else if (!p.atLimit || c.kind === 'home') side.append(askButton(`move:${c.key}`, 'Move', { kind: 'weekly.move', key: c.key }, `Move ${c.title}`))
+      if (!c.mark) side.append(askButton(`finish:${c.key}`, 'Let it finish', { kind: 'weekly.finish', key: c.key }, `Let ${c.title} finish`))
+    }
+    row.append(text, side)
+    if (ask && (ask.id === `move:${c.key}` || ask.id === `finish:${c.key}`)) row.append(askBox())
+    return row
+  }
+
+  function pausedCard(p, t) {
+    const c = el('article', `st-card${p.past && !p.choice ? ' st-urgent' : ''}`)
+    c.setAttribute('aria-label', p.name)
+    const title = el('p', 'st-name')
+    title.append(dot(p.choice === 'allow' ? 'ok' : 'warn'), el('span', 'st-title', p.used === null ? `${p.name} is turned off` : `${p.name} is at ${p.used}% of its week`))
+    const back = p.resetsAt ? `Resets in ${age(t, p.resetsAt)}, ${new Date(p.resetsAt).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.` : 'Its reset time is not reported.'
+    const until = p.resetsAt ? 'until it resets' : 'for seven days'
+    const says = p.excluded
+      ? 'You turned it off under Never use: it is only used when you name it.'
+      : p.choice === 'allow'
+        ? `You allowed it ${until}. It still stops at ${p.limit}% used.`
+        : p.choice === 'off'
+          ? `You keep it off ${until}. It is still used when you name it.`
+          : 'Boatyard does not pick it by default. It is still used when you name it.'
+    c.append(title, el('p', 'st-facts', back), el('p', 'st-state', says))
+    const actions = el('div', 'st-buttons')
+    if (p.past && !p.excluded && p.choice !== 'allow') actions.append(askButton(`allow:${p.id}`, p.resetsAt ? 'Allow until reset' : 'Allow for 7 days', { kind: 'weekly.allow', hold: p.id }, `Allow ${p.name}`))
+    if (p.past && p.choice !== 'off') actions.append(askButton(`off:${p.id}`, 'Keep off', { kind: 'weekly.off', hold: p.id }, `Keep ${p.name} off`))
+    if (actions.children.length) c.append(actions)
+    if (ask && (ask.id === `allow:${p.id}` || ask.id === `off:${p.id}`)) c.append(askBox())
+    if (p.chats.length) {
+      c.append(el('p', 'st-facts', 'Still open on it. Nothing moves or stops unless you choose it.'))
+      if (p.anyModel) c.append(el('p', 'st-quiet', 'Orca does not say which model a chat runs, so every open chat of this provider is listed.'))
+      const list = el('ul', 'st-paused-chats')
+      list.append(...p.chats.map((x) => pausedChat(p, x)))
+      c.append(list)
+    }
+    if (p.listedAbove) c.append(el('p', 'st-quiet', 'Open chats of this provider are listed above.'))
+    if (p.byFamily) c.append(el('p', 'st-quiet', 'Orca does not say which model a chat runs, so chats on this one are not listed.'))
+    if (p.more > 0) c.append(el('p', 'st-quiet', `${plural(p.more, 'more open chat is', 'more open chats are')} not shown.`))
+    if (p.omitted > 0) c.append(el('p', 'st-quiet', `${plural(p.omitted, 'chat', 'chats')} with no known bot not shown.`))
+    return c
+  }
+
+  function pausedSection(d, t) {
+    const sec = el('section', 'st-paused')
+    sec.setAttribute('aria-label', 'Weekly limits')
+    sec.append(el('h2', 'st-head', 'Weekly limits'), ...d.paused.map((p) => pausedCard(p, t)))
+    return sec
+  }
+
   /** Redraws, and puts focus back on the control that had it (named by data-act). */
   function draw(refocus) {
     const had = refocus ?? (typeof document !== 'undefined' && document.activeElement && root.contains(document.activeElement) ? document.activeElement.dataset.act : null)
@@ -549,6 +668,7 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     }
     const d = state.data
     const t = now()
+    if (d.paused?.length) root.append(pausedSection(d, t))
     root.append(runningSection(d, t), finishedSection(d, t))
     if (had) {
       const target = [...root.querySelectorAll('[data-act]')].find((b) => b.dataset.act === had && !b.disabled)

@@ -7,7 +7,8 @@ import { effective, main, pick, readModels, readUsage, resolveRoute } from '../b
 
 // All data here is invented.
 const defaults = JSON.parse(readFileSync(new URL('../bundled/defaults.json', import.meta.url), 'utf8'))
-const eff = effective(defaults, {})
+// The pacing rules alone: several cases use weeks past 80%. The weekly line is in weekly.test.ts.
+const eff = effective(defaults, { weeklyPercent: 101 })
 const NOW = 1_800_000_000_000
 const H = 3_600_000
 const DAY = 24 * H

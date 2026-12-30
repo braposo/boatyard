@@ -146,7 +146,7 @@ test('a change Orca saved but never confirmed is taken as Boatyard’s own', asy
 })
 
 test('a provider chosen outside Boatyard is kept until it is nearly full, then left', async () => {
-  const c = computer()
+  const c = computer({ settings: { weeklyPercent: 101 } })
   c.world.used = { claude: 10, codex: 10 }
   await c.turnOn('Alpha')
   c.world.bots[0].agent = 'codex'

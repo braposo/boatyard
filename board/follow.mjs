@@ -56,15 +56,18 @@ export function decide({ type, agent, model = null, switchedAt = null, held = fa
   let mine = null
   if (!signedOut) {
     mine = standing(running, usage, eff, now)
-    if (!mine.known) return keep(`there is no current usage data for ${agent}`)
+    if (!mine.known && !mine.held) return keep(`there is no current usage data for ${agent}`)
   }
   // A wait the picker would sit out is not reason enough to move.
   const atLimit = Boolean(mine) && mine.waitMs > eff.waitMinutes * 60_000
+  const pastWeek = mine?.held ? `${mine.held.agent} is at ${Math.round(mine.held.used)}% of its week` : null
   const change = (why) => ({ change: true, agent: best.agent, model: best.model, effort: best.effort, why })
 
   if (best.agent !== agent) {
     if (signedOut) return change(`${agent} is signed out`)
     if (atLimit) return change(`${agent} is ${mine.note}`)
+    // Past the weekly line it is not a default, however little room the other has.
+    if (pastWeek) return change(pastWeek)
     if (theirs.tight) return keep(`${best.agent} is nearly full too: ${theirs.note}`)
     if (mine.tight) return change(`${agent} is nearly full: ${mine.note}`)
     if (held) return keep(`it stays on ${agent}, which was chosen by hand, until that is nearly full`)
@@ -74,6 +77,7 @@ export function decide({ type, agent, model = null, switchedAt = null, held = fa
   }
 
   // The same provider. A newer or different model alone is never a reason.
+  if (pastWeek) return change(pastWeek)
   if (held) return keep(`it stays on ${agent}, which was chosen by hand, until that is nearly full`)
   if (!model) return change(`it is the model to use for ${TYPE_NAMES[type]} right now, from your Defaults list`)
   if (best.model === model) return keep('its model is still the one for this work')

@@ -5,7 +5,8 @@ import { effective, readModels, readUsage } from '../bundled/pick.mjs'
 import { decide, privateIds, roleType } from './follow.mjs'
 
 // All data here is invented.
-const eff = effective(JSON.parse(readFileSync(new URL('../bundled/defaults.json', import.meta.url), 'utf8')), {})
+// The weekly line is off here; weekly.test.ts covers it.
+const eff = effective(JSON.parse(readFileSync(new URL('../bundled/defaults.json', import.meta.url), 'utf8')), { weeklyPercent: 101 })
 const NOW = 1_800_000_000_000
 const H = 3_600_000
 const row = (agent: string, ids: string[]) => ({ agent, error: null, models: ids.map((id, i) => ({ id, isDefault: i === 0, efforts: [{ value: 'high' }] })) })

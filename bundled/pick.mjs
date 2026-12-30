@@ -14,6 +14,8 @@ const RESERVED = ['carbon', 'orchestrator']
 const ROUTINE = ['gemini-pro-orchestrator-neon']
 const reserved = (model, family) => RESERVED.includes(family) && !ROUTINE.includes(model)
 const STALE_MS = 30 * 60 * 1000
+/** A week this used is not picked by default until the owner allows it. */
+export const WEEKLY_PERCENT = 80
 /** A short (5-hour) window this used is nearly full: parallel work can finish it within minutes. */
 const SHORT_PERCENT = 70
 const AGENT_RE = /^[a-z][a-z0-9-]{0,39}$/
@@ -63,7 +65,7 @@ export function effective(defaults, settings) {
   })
   const number = (key) => (Number.isFinite(s[key]) && s[key] >= 0 ? s[key] : defaults[key])
   const list = (key, fallback) => (Array.isArray(s[key]) ? s[key].filter((x) => typeof x === 'string') : fallback)
-  return { rules, routes, packs, setups, projects: projectNames(s), waitMinutes: number('waitMinutes'), shortPercent: number('shortPercent') ?? SHORT_PERCENT, aheadPoints: number('aheadPoints'), limitPercent: number('limitPercent'), avoid: list('avoid', defaults.avoid), privateBots: list('privateBots', []), ownRules: list('ownRules', []) }
+  return { rules, routes, packs, setups, projects: projectNames(s), waitMinutes: number('waitMinutes'), shortPercent: number('shortPercent') ?? SHORT_PERCENT, aheadPoints: number('aheadPoints'), weeklyPercent: number('weeklyPercent') ?? WEEKLY_PERCENT, limitPercent: number('limitPercent'), avoid: list('avoid', defaults.avoid), privateBots: list('privateBots', []), ownRules: list('ownRules', []) }
 }
 
 /** The house rules as the text every bot reads. */
@@ -79,7 +81,8 @@ export function renderRules(eff, pickerCommand, addCommand) {
   if (eff.ownRules.length) lines.push('', '## Your owner’s own rules', '', 'Every bot follows these too.', '', ...eff.ownRules.map((r) => `- ${r}`))
   if (eff.privateBots.length) lines.push('', '## Private bots', '', `Leave these out of any checkup: ${eff.privateBots.join(', ')}.`)
   lines.push('', '## Picking a model', '', '- Before starting a worker, run the model picker and use its agent, model and effort. Say its reason if asked.',
-    '- Never use paid overage or a manual usage reset. Change provider at most once in one task.', '', '```sh', pickerCommand, '```', '',
+    '- Never use paid overage or a manual usage reset. Change provider at most once in one task.',
+    `- A provider at ${eff.weeklyPercent ?? WEEKLY_PERCENT}% or more of its week is not a default: the picker leaves it out until your owner allows it. When your owner names that provider or one of its models, use it. By hand, leave it out too.`, '', '```sh', pickerCommand, '```', '',
     'Types: `small`, `normal`, `complex`, `hard` (a hard decision), `review` (add `--author-provider` and `--author-model`).',
     'For work already running, add `--current <agent>`, and `--switched` if it has changed provider once.',
     'If the command cannot run, apply the same order by hand: read `defaults.json` beside this file and `orca agent models`.')
@@ -180,12 +183,68 @@ const inHours = (ms) => {
   return h < 1 ? `${Math.max(1, Math.round(ms / 60_000))} min` : h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} d`
 }
 
-/** Where one model stands: ready, saved for later, at its limit, or unknown. */
+// ---- the weekly line: what the owner decided, kept by the plugin in weekly.json ----
+const HOUR = 60 * 60 * 1000
+
+/** weekly.json -> { choices: { key: { choice, until } } }. No file, or one that cannot be read, is no
+ *  choice, so a provider past the line stays held. */
+export function readChoices(path) {
+  try {
+    const value = JSON.parse(readFileSync(path, 'utf8'))
+    if (isObject(value?.choices)) return value.choices
+  } catch {}
+  return {}
+}
+
+/** One provider's week, or one of its own weeks: `codex`, `antigravity:google`, `claude:fable`. */
+export const weeklyKey = (agent, group) => (group === null || group === undefined ? agent : `${agent}:${group}`)
+
+/** The owner's choice for this window, while it lasts: until the window it was made in resets. An
+ *  early reset starts a window that ends later, so it ends the choice too. */
+export function choiceFor(choices, key, resetsAt, now) {
+  const c = choices?.[key]
+  if (!c || (c.choice !== 'allow' && c.choice !== 'off') || !Number.isFinite(c.until) || now >= c.until) return null
+  return resetsAt !== null && resetsAt > c.until + HOUR ? null : c.choice
+}
+
+/** Every week at or past the line now, whatever the owner chose. A reading older than half an hour
+ *  still counts until its reset: use only grows inside a window. */
+export function pastLine(usage, eff, now) {
+  const line = eff.weeklyPercent ?? WEEKLY_PERCENT
+  const out = []
+  for (const [agent, u] of Object.entries(usage)) {
+    const fresh = now - u.updatedAt <= STALE_MS
+    for (const w of u.windows) {
+      if (w.kind !== 'weekly' || w.used < line || (w.resetsAt === null ? !fresh : w.resetsAt <= now)) continue
+      const key = weeklyKey(agent, w.group)
+      if (out.some((x) => x.key === key)) continue
+      out.push({ key, agent, group: w.group, used: w.used, resetsAt: w.resetsAt, choice: choiceFor(eff.choices, key, w.resetsAt, now) })
+    }
+  }
+  return out
+}
+
+const appliesTo = (group, c) => (group === 'fable' ? c.family === 'fable' : group === null || (group === 'google') === (c.vendor === 'google'))
+
+/** The week that keeps this model from being picked, or null. */
+export function heldBy(candidate, usage, eff, now) {
+  const own = usage[candidate.agent]
+  if (!own) return null
+  return pastLine({ [candidate.agent]: own }, eff, now).find((h) => h.choice !== 'allow' && appliesTo(h.group, candidate)) ?? null
+}
+
+/** Where one model stands: ready, saved for later, at its limit, or unknown; and `held` when the
+ *  weekly line keeps it from being picked. */
 export function standing(candidate, usage, eff, now) {
+  const held = heldBy(candidate, usage, eff, now)
+  return { ...room(candidate, usage, eff, now), ...(held ? { held } : {}) }
+}
+
+function room(candidate, usage, eff, now) {
   const u = usage[candidate.agent]
   const fresh = u && now - u.updatedAt <= STALE_MS
   const windows = (fresh ? u.windows : [])
-    .filter((w) => (w.group === 'fable' ? candidate.family === 'fable' : w.group === null || (w.group === 'google') === (candidate.vendor === 'google')))
+    .filter((w) => appliesTo(w.group, candidate))
     .filter((w) => w.resetsAt === null || w.resetsAt > now)
   if (!windows.length) return { known: false, saved: false, waitMs: 0, note: 'no current usage data, so chosen on fit alone' }
   const full = windows.filter((w) => w.used >= eff.limitPercent)
@@ -235,7 +294,8 @@ export function pick({ type, models, usage, eff, now, author = null, current = n
   const all = routed.filter((c) => usable(c.agent) && !avoided(c, eff.avoid) && !unbacked(c, usage, now) && !seen.has(`${c.agent} ${c.model}`) && seen.add(`${c.agent} ${c.model}`))
   const rated = all.map((c, order) => ({ ...c, order, s: standing(c, usage, eff, now) }))
   const limitMs = eff.waitMinutes * 60_000
-  const open = rated.filter((c) => c.s.waitMs <= limitMs)
+  const usableNow = (c) => c.s.waitMs <= limitMs && !c.s.held
+  const open = rated.filter(usableNow)
 
   let pool = open
   let label = ''
@@ -261,7 +321,7 @@ export function pick({ type, models, usage, eff, now, author = null, current = n
       const extra = listed.filter((c) => !sameModel(c) && !rated.some((r) => r.agent === c.agent && r.model === c.model)).map((c, i) => ({ ...c, order: rated.length + i, s: standing(c, usage, eff, now) }))
       const others = [...routedSame, ...extra]
       noOther = Boolean(author.model) && !others.length && listed.every(sameModel)
-      pool = others.filter((c) => c.s.waitMs <= limitMs)
+      pool = others.filter(usableNow)
       blocked = others
       label = 'same provider as the author, a different model: no other provider is usable now'
     }
@@ -272,7 +332,7 @@ export function pick({ type, models, usage, eff, now, author = null, current = n
     else if (switched) pool = []
   }
   // Ready first, then saved for later, then a nearly full short window, then a short wait; the route order decides within each.
-  const tier = (c) => (c.s.waitMs > limitMs ? 4 : c.s.waitMs > 0 ? 3 : c.s.tight ? 2 : c.s.saved ? 1 : 0)
+  const tier = (c) => (c.s.held ? 5 : c.s.waitMs > limitMs ? 4 : c.s.waitMs > 0 ? 3 : c.s.tight ? 2 : c.s.saved ? 1 : 0)
   const ordered = [...pool].sort((a, b) => tier(a) - tier(b) || a.order - b.order)
   let best = ordered[0]
   // Nothing is ready and everything is ahead: the order alone would ignore how much each has left.
@@ -291,20 +351,23 @@ export function pick({ type, models, usage, eff, now, author = null, current = n
     // The agent's best entry: one model's own limit does not make the whole agent skipped.
     const c = rated.filter((x) => x.agent === agent).sort((a, b) => tier(a) - tier(b))[0]
     if (best && agent === best.agent) continue
-    if (c.s.waitMs > limitMs) skipped.push(`${agent}: ${c.s.note}`)
+    if (c.s.held) skipped.push(`${agent}: week ${Math.round(c.s.held.used)}% used${c.s.held.resetsAt === null ? '' : `, resets in ${inHours(c.s.held.resetsAt - now)}`}, ${c.s.held.choice === 'off' ? 'your owner keeps it off' : `past the ${eff.weeklyPercent ?? WEEKLY_PERCENT}% line until your owner allows it`}`)
+    else if (c.s.waitMs > limitMs) skipped.push(`${agent}: ${c.s.note}`)
     else if (c.s.tight) skipped.push(`${agent}: ${c.s.note}, nearly full`)
     else if (c.s.saved) skipped.push(`${agent}: ${c.s.note}, saved for later`)
   }
-  const held = routed.find((c) => usable(c.agent) && !avoided(c, eff.avoid) && unbacked(c, usage, now))
-  if (held) skipped.push(`${held.model}: Orca reports no Fable window for this account, so it could bill usage credits`)
+  const noFable = routed.find((c) => usable(c.agent) && !avoided(c, eff.avoid) && unbacked(c, usage, now))
+  if (noFable) skipped.push(`${noFable.model}: Orca reports no Fable window for this account, so it could bill usage credits`)
   for (const agent of Object.keys(usage)) if (usage[agent].signedOut && models[agent]) skipped.push(`${agent}: signed out`)
 
   if (!best) {
     if (noOther) return { ok: false, availableAt: null, reason: 'The only model listed here is the author’s own, so there is no different model to review with.' }
-    const times = blocked.filter((c) => Number.isFinite(c.s.until)).map((c) => c.s.until)
+    const freeAt = (c) => (c.s.held ? c.s.held.resetsAt : c.s.until)
+    const times = blocked.filter((c) => Number.isFinite(freeAt(c))).map(freeAt)
     const availableAt = times.length ? Math.min(...times) : null
     const atLimit = blocked.length && blocked.every((c) => c.s.waitMs > limitMs)
-    const why = current && switched ? 'This task has already changed provider once.' : atLimit ? 'Every usable model is at its limit.' : 'No installed and signed-in agent has a model to offer.'
+    const held = blocked.length && blocked.some((c) => c.s.held) && blocked.every((c) => !usableNow(c))
+    const why = current && switched ? 'This task has already changed provider once.' : held ? 'Every usable model is at its limit or held at the weekly line. Ask your owner: they can allow it on Boatyard’s Status page, or name a provider.' : atLimit ? 'Every usable model is at its limit.' : 'No installed and signed-in agent has a model to offer.'
     return { ok: false, availableAt, reason: [why, availableAt ? `Next one in ${inHours(availableAt - now)}.` : '', skipped.join('; ')].filter(Boolean).join(' ') }
   }
   const notes = [
@@ -385,7 +448,7 @@ export async function main(argv, { run = execFile, dir = dirname(fileURLToPath(i
   const defaults = readJson(join(dir, 'defaults.json'))
   if (!defaults) return { code: 2, text: 'defaults.json is missing beside the picker.' }
   const mine = readSettings(join(dir, '..', 'settings.json'))
-  const eff = effective(defaults, mine.value)
+  const eff = { ...effective(defaults, mine.value), choices: readChoices(join(dir, '..', 'weekly.json')) }
   const [listed, accounts] = await Promise.all([orcaResult(['agent', 'models', '--json'], run), orcaResult(['account', 'list', '--json'], run)])
   if (!listed) return { code: 2, text: 'Orca did not list any models, so nothing can be picked.' }
   const result = pick({ ...args, models: readModels(listed), usage: accounts ? readUsage(accounts) : {}, eff, now })
