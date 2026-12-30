@@ -106,10 +106,10 @@ export function shipwrightStart(start) {
   // With someone signed out, the new bot, or the chat you paste into, must be on another agent.
   const not = out.length ? ` (${names} ${are} signed out)` : ''
   const steps = start.made
-    ? ['Press Copy.', 'Open Shipwright’s chat and paste the text as a message. If it has not offered you a setup before, its reply offers a software factory setup, or just Shipwright.']
+    ? ['Press Copy.', 'Open Shipwright’s chat and paste the text as a message. If it has not offered you a setup before, its reply offers the setups, or just Shipwright.']
     : start.hasBot
-      ? ['Press Copy.', `Paste the text into ${out.length ? `the chat of a bot whose agent is signed in${not}` : 'any bot’s chat'}, then press Create bot on the card Orca shows.`, 'Shipwright offers a software factory setup, or just Shipwright, in its first reply. If you see none, send it any message.']
-      : ['Press Copy.', `In Orca, press New bot in the left sidebar, name it Shipwright${out.length ? `, choose under Agent one you are signed in to${start.none ? '' : not}` : ''} and press Create.${out.length ? '' : ' The name is enough.'}`, 'Paste the text as your message to Shipwright. Its reply offers a software factory setup, or just Shipwright.']
+      ? ['Press Copy.', `Paste the text into ${out.length ? `the chat of a bot whose agent is signed in${not}` : 'any bot’s chat'}, then press Create bot on the card Orca shows.`, 'Shipwright offers the setups, or just Shipwright, in its first reply. If you see none, send it any message.']
+      : ['Press Copy.', `In Orca, press New bot in the left sidebar, name it Shipwright${out.length ? `, choose under Agent one you are signed in to${start.none ? '' : not}` : ''} and press Create.${out.length ? '' : ' The name is enough.'}`, 'Paste the text as your message to Shipwright. Its reply offers the setups, or just Shipwright.']
   const list = el('ol', 'shipwright-steps')
   for (const step of steps) list.append(el('li', '', step))
   const ta = el('textarea', 'offer-text')

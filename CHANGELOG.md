@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Security joins the Software factory setup, and Marketing and growth is a second setup with Marketing Lead, Writer and Growth. Shipwright offers what you have not heard about. No new permissions.
+
 ## 0.30.0
 
 No new permissions.

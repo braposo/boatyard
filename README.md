@@ -113,7 +113,7 @@ The right team depends on what you want to do, so Shipwright offers two setups. 
   <img src="docs/images/setups-light.png" alt="Two org charts. Just Shipwright: you ask Shipwright, which designs your own bots. Software factory: you talk to Coordinator, which passes requests to Engineering Lead. Below it are Verifier, in the starter set, and Bug Fixer and Gardener, to add when you need them. Janitor and Shipwright sit beside the team.">
 </picture>
 
-With **Just Shipwright**, you add one bot at a time, and Shipwright first checks whether a skill or a bot you already have is enough. **Software factory** is a whole team for writing code. You talk to Coordinator, Engineering Lead runs the work and Verifier checks it in the real app, while Janitor reports on how the bots are doing. You can add Bug Fixer and Gardener later.
+With **Just Shipwright**, you add one bot at a time, and Shipwright first checks whether a skill or a bot you already have is enough. **Software factory** is a whole team for writing code. You talk to Coordinator, Engineering Lead runs the work, Verifier checks it in the real app and Security checks risky changes, while Janitor reports on how the bots are doing. You can add Bug Fixer and Gardener later. **Marketing and growth** is a second team for launches, words and growth: Marketing Lead, Writer and Growth, sharing your Coordinator and Janitor.
 
 You can change the chart to fit how you work. [How I work with Boatyard](docs/how-we-work.md) explains each role and follows a request from start to finish.
 

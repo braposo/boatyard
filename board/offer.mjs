@@ -46,17 +46,19 @@ export function skillList(names) {
  *  -> { text, files } */
 function fitDoes(job, lines, skills, packs) {
   const join = (parts) => parts.filter(Boolean).reduce((all, part) => (all ? andThen(all, part) : part), '')
-  let sentence = skillsLine(skills, packs)
+  const sentence = skillsLine(skills, packs)
   let text = join([job, ...lines, sentence])
   const files = []
   if (text.length <= CARD_LIMITS.does) return { text, files }
+  const list = skillList(skills)
+  // A card with no standing lines has nothing to move to a notes file: only the skill names can go.
+  if (!lines.length) return { text: join([job, skillsLine([list.token], packs)]), files: [list.file] }
   const notes = `# Notes for this bot\n\nWritten by Boatyard for its creation card. Follow all of these.\n\n${lines.map((l) => `- ${l}`).join('\n')}\n`
   const name = `card-${fingerprint(notes)}.md`
   const pointer = `Before any work, reads ~/.orca/boatyard/live/cards/${name} and follows it`
   files.push({ dir: 'cards', name, text: notes })
   text = join([job, pointer, sentence])
   if (text.length <= CARD_LIMITS.does) return { text, files }
-  const list = skillList(skills)
   files.push(list.file)
   return { text: join([job, pointer, skillsLine([list.token], packs)]), files }
 }
@@ -85,7 +87,8 @@ export function buildOffer(form, extra = null) {
 // ---- Create from a template ----
 // Same checks, more fields. name and purpose are required; the rest may be empty. `template` must
 // be one of Orca's built-in ids (see BUILTIN_TEMPLATES) or empty.
-const OPTIONAL = { watches: 200, does: 200, reports: 200 }
+// `does` takes the longest job a shipped setup card has, and still leaves room for Boatyard's lines.
+const OPTIONAL = { watches: 200, does: 230, reports: 200 }
 export const CREATE_LIMITS = { name: LIMITS.name, purpose: LIMITS.purpose, ...OPTIONAL }
 const BUILTIN_ID = /^[a-z][a-z-]{0,39}$/
 const SUGGESTED = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,100}$/
@@ -108,7 +111,8 @@ export function skillsLine(names, packs = []) {
  *  new bot adds for itself with the line saying when to use them, and where its team chart is. All of
  *  Boatyard's text goes in `does`; `watches` and `reports` keep only the form's own words. The files the
  *  card names come back as `files`, to be written before the card is used. `skillsOnCard` says whether the
- *  card has the bot add its skills. Without `extra` the form is used as it is. */
+ *  card has the bot add its skills. With `asWritten`, the form is a finished card: only the skills sentence
+ *  is added, and the name is always quoted. Without `extra` the form is used as it is. */
 export function buildCreate(form, builtinIds = null, extra = null) {
   if (!form || typeof form !== 'object') return refuse('name', 'empty', 'Fill in the form first.')
   const values = {}
@@ -147,7 +151,7 @@ export function buildCreate(form, builtinIds = null, extra = null) {
       const add = skillsLine(extra.skills, extra.packs)
       const when = typeof extra.when === 'string' ? extra.when.trim() : ''
       const usable = add && when && when.length <= 200 && !when.startsWith('-') && !BAD_TEXT.test(when)
-      const lines = [proof, RULES_LINE, extra.team, usable ? when : ''].filter(Boolean)
+      const lines = extra.asWritten ? [] : [proof, RULES_LINE, extra.team, usable ? when : ''].filter(Boolean)
       const fitted = fitDoes(does, lines, extra.skills, extra.packs)
       does = fitted.text
       files = fitted.files
@@ -164,6 +168,6 @@ export function buildCreate(form, builtinIds = null, extra = null) {
   if (watches) argv.push('--watches', watches)
   if (does) argv.push('--does', does)
   if (reports) argv.push('--reports', reports)
-  const command = `orca ${argv.map(quote).join(' ')}`
+  const command = `orca ${argv.map((a, i) => (extra?.asWritten && argv[i - 1] === '--name' ? `'${a}'` : quote(a))).join(' ')}`
   return { ok: true, values, argv, command, skillsOnCard, files }
 }

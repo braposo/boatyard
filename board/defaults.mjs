@@ -37,8 +37,8 @@ Notes that every bot shares, one folder per project. Bots write these. Boatyard 
 
 ## Index
 `
-const COPIED = ['defaults.json', 'pick.mjs', 'add-skills.mjs', 'shipwright.md', 'coordinator.md', 'verifier.md', 'checkup.md', 'handoffs.md']
-export const PACK_LABELS = { core: 'Core, every bot', coding: 'Coding', design: 'Design', review: 'Review', research: 'Research and writing' }
+const COPIED = ['defaults.json', 'pick.mjs', 'add-skills.mjs', 'shipwright.md', 'coordinator.md', 'verifier.md', 'checkup.md', 'handoffs.md', 'security.md', 'marketing-lead.md', 'writer.md', 'growth.md']
+export const PACK_LABELS = { core: 'Core, every bot', coding: 'Coding', design: 'Design', review: 'Review', research: 'Research and writing', security: 'Security', marketing: 'Marketing and growth' }
 const NAME_RE = /^[A-Za-z0-9._:/-]{1,100}$/
 const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', gemini: 'Gemini', opencode: 'OpenCode' }
 export const agentName = (id) => AGENT_NAMES[id] ?? id
@@ -68,8 +68,14 @@ export function janitorCard(packs, shipped) {
 }
 
 /** One card of a setup: the role's own template, the house rules, its skills and where the chart is.
- *  Agent, model and effort are left for Shipwright to take from the picker at the time. */
+ *  Agent, model and effort are left for Shipwright to take from the picker at the time. A template with
+ *  `cardPacks` is a finished card: it lists its own skills beside the core pack, under those pack names,
+ *  and Boatyard adds no other line to it. */
 export function setupCard(template, packs, shipped) {
+  if (template.cardPacks) {
+    const own = [...new Set([...(packs.core ?? []), ...(template.skills ?? [])])].filter((n) => shipped.includes(n))
+    return buildCreate({ ...template, template: '' }, null, { skills: own, packs: ['core', ...template.cardPacks], asWritten: true })
+  }
   const skills = [...new Set(['core', ...(template.packs ?? [])].flatMap((p) => packs[p] ?? []).concat(template.skills ?? []))].filter((n) => shipped.includes(n))
   const team = 'Reads ~/.orca/boatyard/live/setups.md for its place in the team'
   return buildCreate({ ...template, template: '' }, null, { skills, packs: ['core', ...(template.packs ?? [])], when: template.when, team })

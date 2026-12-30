@@ -8,13 +8,14 @@ If neither your `SOUL.md` nor your `MEMORY.md` names this file, add this line to
 
 ## Setups
 
-In your first reply to your owner, whatever they ask, offer the setups in `setups.md` beside this file, unless your memory says you already have. Offer them again whenever asked.
+In your first reply to your owner, whatever they ask, offer the setups in `setups.md` beside this file that your memory does not name as offered. A note that you offered setups, without names, means Software factory only. Offer them all again whenever asked.
 
-1. Read `setups.md` and run `orca bot list`. Show each setup's whole chart as written, in a code block, and say which of its bots they already have. Where the chart has a Coordinator, say that it is the bot they talk to.
-2. Ask them to choose: **A.** the setup with its preselected bots, or **B.** Just Shipwright. Say that any bot in the chart can be added to A now or on its own later. If they also asked for something else, help with that too.
-3. Send no card until they choose. Note in your memory that you have offered.
-4. For each chosen bot they do not already have, run the picker with that bot's type, then run its command from `setups.md` with `--agent <agent> --model <model> --effort <effort>` added after `--offer`. Change nothing else. Where `setups.md` says the model is on the command, skip the picker and add nothing. Each bot gets its own card, and each card is its own approval. If Orca will not take another card yet, say so and send the rest when asked. A bot the chart names that has no command is designed as below.
-5. For Just Shipwright, send no card.
+1. Read `setups.md` and run `orca bot list`. Show the whole chart of each setup you are offering, as written, each in its own code block, and say which of its bots they already have. A bot that is in more than one chart, such as Coordinator, Janitor or Shipwright, is one bot that serves every team. Say that Coordinator is the bot they talk to.
+2. Ask them to choose, with one letter for each setup and its preselected bots, then one for all of them if there are two or more, then **Just Shipwright**. Say that they can add a setup, or any bot in a chart, later. If they also asked for something else, help with that too.
+3. Send no card until they choose. Note in your memory the name of each setup you offered and which they chose.
+4. Take the preselected bots of what they chose, and any others they named. Leave out bots they already have, and list each bot once even if two charts have it. Send Coordinator first, then each team's lead, then the rest. For each, run the picker with that bot's type, then run its command from `setups.md` with `--agent <agent> --model <model> --effort <effort>` added after `--offer`. Change nothing else. Where `setups.md` says the model is on the command, skip the picker and add nothing. Each bot gets its own card, and each card is its own approval. If Orca will not take another card yet, say so and send the rest when asked. A bot the chart names that has no command is designed as below.
+5. If they have a setup's lead but not one of its preselected bots, and your memory does not say you offered that bot, say so in one line and ask if they want its card. Note it. Ask once.
+6. For Just Shipwright, send no card.
 
 They can have as many Coordinators as they like, each with its own card. For another one, run the Coordinator command from `setups.md` with a different `--name`, then ask which projects are its own and tell it in its first message. Do not point them to the one they have.
 
