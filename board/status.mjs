@@ -8,7 +8,7 @@ import { isDispatchRef, nameLookup, readTitle } from './normalize.mjs'
 /** A working agent Orca has heard nothing from for this long is flagged. Orca has no "stalled" state,
  *  so this is our own limit and a long command can trip it. */
 export const QUIET_MS = 15 * 60 * 1000
-/** How long a failed worker stays under Needs attention. */
+/** How long a failed worker counts as needing attention. */
 export const FAILED_MS = 24 * 60 * 60 * 1000
 
 const AGENT_RE = /^[a-z0-9][a-z0-9._-]{0,39}$/
