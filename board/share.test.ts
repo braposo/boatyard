@@ -7,7 +7,7 @@ import { createDefaults } from './defaults.mjs'
 import { createStore } from './skillstore.mjs'
 import { boatyardWriter, createSetups, SNAPSHOTS_KEPT, CHUNK } from './setupsstore.mjs'
 import { ZIP_LIMITS, readZip, writeZip } from './zip.mjs'
-import { commandIn, openBundle } from './share.mjs'
+import { mergeSettings, commandIn, openBundle } from './share.mjs'
 import { setupsPanel } from './shareui.js'
 
 // Everything here is synthetic: temporary "homes" with invented bots and skills.
@@ -324,13 +324,13 @@ test('a restore puts shipped settings left at their default back, and keeps what
   writeFileSync(file, JSON.stringify({ rules: { small: '', mine: 'Added.' }, routes: { normal: ['claude:opus'] }, packs: { [pack]: [] }, waitMinutes: 5, avoid: ['grok'], ownRules: [OWN.text], privateBots: ['Later'], projects: { Invented: [] } }))
   const p: any = await m.setups.plan({ kind: 'setups.restore', snapshot: m.snapshots()[0] })
   const summary = p.summary.join('\n')
-  for (const what of ['rules.small', 'routes.normal', `packs.${pack}`, 'waitMinutes', 'never-use model list']) assert.ok(summary.includes(what), summary)
+  for (const what of ['rules.small', 'routes.normal', `packs.${pack}`, 'waitMinutes', 'never-use model list, because this zip holds none']) assert.ok(summary.includes(what), summary)
   assert.ok(!summary.includes('Nothing will change'), summary)
   const shippedSmall = eff.rules.find((r: any) => r.id === 'small').text
   assert.ok(summary.includes(`(turned off) becomes “${shippedSmall}”`), summary)
   assert.ok(summary.includes(`“5” becomes “${eff.waitMinutes}”`), summary)
   await p.exec()
-  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { rules: { mine: 'Added.' }, projects: { Invented: [] }, ownRules: [OWN.text], privateBots: ['Later'] })
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { rules: { mine: 'Added.' }, projects: { Invented: [] }, avoid: ['grok'], ownRules: [OWN.text], privateBots: ['Later'] })
   m.done()
 })
 
@@ -416,4 +416,17 @@ test('a list or indented line is refused with the skill, its number, its words a
   skill(skills, 'one-line', {}, 'tags: [greeting, manners]\n')
   await exported(m, { mode: 'shared', bots: [], skills: ['bot:alpha:one-line'] })
   m.done()
+})
+
+test('a zip with no Never use list leaves the owner’s list, and one with an empty list empties it', () => {
+  const shipped = JSON.parse(readFileSync(new URL('../bundled/defaults.json', import.meta.url), 'utf8'))
+  const current = { avoid: ['grok'] }
+  const without = mergeSettings(current, {}, shipped, {})
+  assert.deepEqual(without.next, current)
+  assert.deepEqual(without.changes, [])
+  assert.ok(without.kept.includes('Your never-use model list, because this zip holds none: “grok”'), without.kept.join())
+  const emptied = mergeSettings(current, {}, shipped, { avoid: [] })
+  assert.deepEqual(emptied.next, {})
+  assert.match(emptied.changes.join(), /Empty the never-use model list/)
+  assert.deepEqual(mergeSettings({}, { avoid: ['grok'] }, shipped).next, current)
 })

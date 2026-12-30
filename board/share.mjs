@@ -166,9 +166,14 @@ export function mergeSettings(current, saved, shipped, raw = saved) {
     if (next[key] && !Object.keys(next[key]).length) delete next[key]
   }
   for (const [key, label, max] of [['ownRules', 'your rule', 30], ['avoid', 'never-use model', 40], ['privateBots', 'private bot', 200]]) {
+    // Never use keeps models out of automatic picks, so only a zip that holds the list may change it.
     if (key === 'avoid' && raw.avoid === undefined) {
-      if (current.avoid !== undefined) {
-        changes.push(`Put the never-use model list back to the shipped default: ${becomes(current.avoid, shipped.avoid)}`)
+      if (current.avoid?.length) kept.push(`Your never-use model list, because this zip holds none: ${said(current.avoid)}`)
+      continue
+    }
+    if (key === 'avoid' && Array.isArray(raw.avoid) && !raw.avoid.length) {
+      if (current.avoid?.length) {
+        changes.push(`Empty the never-use model list, as this zip holds it: ${becomes(current.avoid, [])}`)
         delete next.avoid
       }
       continue
