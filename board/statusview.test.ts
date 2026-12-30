@@ -279,4 +279,7 @@ test('a chat and a worker in the same working state have different marks', async
   assert.ok(chatMark && workerMark, 'each row has its own mark')
   assert.deepEqual(chatMark.children.map((n) => n.tag), ['path'], 'a chat is a speech bubble')
   assert.deepEqual(workerMark.children.map((n) => n.tag), ['circle', 'path'], 'a worker is a circle')
+  const titles = root.all((n) => n.attrs.role === 'img').map((n) => n.title).sort()
+  assert.deepEqual(titles, ['Chat, working', 'Worker, working'], 'each mark is named by its title, which is also its hover label')
+  assert.ok(root.all((n) => n.attrs.role === 'img').every((n) => n.attrs['aria-label'] === undefined), 'the title alone is the name, so it is not read twice')
 })

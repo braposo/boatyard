@@ -714,6 +714,8 @@ ol.model-list > .model::before { content: counter(model); flex: none; width: 14p
 .st-urgent .st-wait { color: var(--by-needs); }
 .st-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .st-name { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 13px; font-weight: 500; }
+/* Above the row's stretched title button, so the mark can take its own hover label. */
+.st-mark { position: relative; z-index: 1; display: inline-flex; flex: none; }
 .st-name .ic { margin-top: 3px; }
 .st-title { min-width: 0; overflow-wrap: anywhere; }
 .st-facts, .st-state { margin: 0; padding-left: 22px; font-size: 12px; color: var(--by-dim); overflow-wrap: anywhere; }

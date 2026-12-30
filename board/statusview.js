@@ -461,7 +461,16 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     if (chat) title = button(w.name, 'st-title st-go', `go:${w.key}`, () => openChat(w), `Open the chat ${w.name}`)
     else if (w.key && w.canOpenWorkspace) title = button(w.name, 'st-title st-go', `ws:${w.key}`, () => openWorkspace(w), `Open the workspace of ${w.name}`)
     else title = el('span', 'st-title', w.name)
-    name.append(dot(w.state === 'waiting' || w.quietSince ? 'warn' : 'run', Boolean(w.quietSince && w.state !== 'waiting'), w.kind === 'chat'), title)
+    // The mark names the row's kind and activity. Its title is the hover label and, with no other name,
+    // the screen reader name, so the text is not read twice. A click on the mark opens the row, as the title does.
+    const activity = w.state === 'waiting' ? 'waiting for you' : w.quietSince ? 'no activity' : 'working'
+    const kind = w.kind === 'chat' ? 'Chat' : 'Worker'
+    const mark = el('span', 'st-mark')
+    mark.setAttribute('role', 'img')
+    mark.title = `${kind}, ${activity}`
+    mark.addEventListener('click', () => title.click?.())
+    mark.append(dot(w.state === 'waiting' || w.quietSince ? 'warn' : 'run', Boolean(w.quietSince && w.state !== 'waiting'), w.kind === 'chat'))
+    name.append(mark, title)
     const pills = el('p', 'st-facts st-pills')
     pills.append(...facts(w).map((f) => el('span', 'st-pill', f)))
     text.append(name, pills, el('p', `st-state${line.warn ? ' st-warn' : ''}`, line.text))
