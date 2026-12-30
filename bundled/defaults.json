@@ -29,7 +29,7 @@
   "packs": {
     "core": ["unslop", "sync-memory", "home-chat-cleanup"],
     "coding": ["poteto-mode", "blast-radius", "create-verification-skill"],
-    "design": ["frontend-design"],
+    "design": ["frontend-design", "review-screen"],
     "review": ["blast-radius"],
     "research": ["grill-me", "deep-research", "last30days"],
     "security": ["security-check"],

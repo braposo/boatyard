@@ -327,7 +327,7 @@ test('a bundled skill brings what it reads, hidden, and the library lists only s
   writeFileSync(join(bot, 'bot.json'), JSON.stringify({ id: 'id-a' }))
   const store = createStore({ home, listBots: async () => [{ id: 'id-a', name: 'Alpha' }] })
   const library = (await store.readAll()).library
-  assert.deepEqual(library.filter((l: any) => l.id.startsWith('bundled:')).map((l: any) => l.name), ['blast-radius', 'create-verification-skill', 'deep-research', 'diagnosing-bugs', 'frontend-design', 'grill-me', 'growth-test', 'home-chat-cleanup', 'last30days', 'launch-plan', 'maintain-verification-skill', 'marketing-brief', 'page-copy', 'poteto-mode', 'security-check', 'social-posts', 'sync-memory', 'unslop', 'writing-for-agents'])
+  assert.deepEqual(library.filter((l: any) => l.id.startsWith('bundled:')).map((l: any) => l.name), ['blast-radius', 'create-verification-skill', 'deep-research', 'diagnosing-bugs', 'frontend-design', 'grill-me', 'growth-test', 'home-chat-cleanup', 'last30days', 'launch-plan', 'maintain-verification-skill', 'marketing-brief', 'page-copy', 'poteto-mode', 'review-screen', 'security-check', 'social-posts', 'sync-memory', 'unslop', 'writing-for-agents'])
   const p = await store.plan({ kind: 'skill.add', bot: 'alpha', source: 'bundled:poteto-mode' })
   await p.exec()
   const skills = join(bot, 'skills')
