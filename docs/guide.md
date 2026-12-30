@@ -49,6 +49,14 @@ On startup, Boatyard publishes its house rules, setups, Coordinator guide (`live
 
 Hooks and organisation policy have no button. A rule file you switch off is no longer read at all by that bot, so copy what it still needs, such as your commit rules, into the house rules first.
 
+### Setups
+
+**Bots**, then **Setups**, saves and opens zips of bots, skills, the team chart and rules.
+
+- **Share or back up:** tick what goes in, press **Preview** to read every file, then **Save zip**. A shared zip starts with private bots and your own rules unticked. A backup adds your Boatyard settings, so keep it on your own computer.
+- **Import:** open a zip and choose what to add. Paste each new bot's command into a bot's chat. Its instructions, and any rules or chart you ticked, are in a file under `~/.orca/boatyard/imports/` that the new bot reads first. Once the bot is in your list, confirm the copy of its packed skills. A bot you already have is not changed, apart from a missing skill you choose to add.
+- **Snapshots:** taken before every import and restore, and by hand, under `~/.orca/boatyard/snapshots/`. Boatyard keeps the newest 20. **Restore** shows what would change, then puts back Boatyard settings, its files and missing skills. It removes no bot, skill or rule, and changes no bot's model.
+
 ## Search on the Board
 
 The box above the filter narrows the lanes and Done as you type, by title, item number, bot, project or provider, together with the Bot and Project filters. Every word must match.

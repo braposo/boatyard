@@ -935,7 +935,7 @@ const withTimeout = (p, ms) =>
   })
 
 /** `request()` resolves with the worker's `board.read` answer; nothing else supplies data. */
-export function mount(root, request, { timeoutMs = 30000, openExternal, subscribe, fullView = false, now = Date.now, every = setInterval } = {}) {
+export function mount(root, request, { timeoutMs = 30000, openExternal, subscribe, saveAs, fullView = false, now = Date.now, every = setInterval } = {}) {
   root.classList.add('by')
   let view = 'board' // board | status | bots | archive
   let busy = false
@@ -1271,7 +1271,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       return
     }
     if (view === 'bots') {
-      botsBox.replaceChildren(botsView({ data, now: data.fetchedAt, request, openExternal, onBot: openBot, draft }))
+      botsBox.replaceChildren(botsView({ data, now: data.fetchedAt, request, openExternal, onBot: openBot, saveAs, draft }))
       botsBox.hidden = false
       return
     }

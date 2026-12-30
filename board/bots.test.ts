@@ -156,7 +156,7 @@ test('the Bots tab shows the three-part switch, keeps Usage on Status only, and 
   await settle()
   assert.equal(root.all((n) => n.className === 'usage').length, 0, 'no duplicate Usage strip on Bots')
   const seg = root.all((n) => n.tag === 'button' && n.className === 'seg-btn' && !n.textContent.includes('From') && !n.textContent.includes('scratch'))
-  assert.deepEqual(seg.map((b) => b.textContent.replace(/\s+\d+$/, '').trim()), ['Overview', 'Create bot', 'Templates', 'Defaults', 'Outside'])
+  assert.deepEqual(seg.map((b) => b.textContent.replace(/\s+\d+$/, '').trim()), ['Overview', 'Create bot', 'Templates', 'Defaults', 'Setups', 'Outside'])
   assert.ok(seg[0].textContent.includes('2') && seg[2].textContent.includes('2'), 'counts: 2 bots, 1 community + 1 example template')
   assert.ok(root.textContent.includes('Boatyard asks before it changes anything. Skills are never deleted.'))
   const panels = root.all((n) => n.className.startsWith('panel '))
@@ -423,4 +423,195 @@ test('the Defaults screen shows both new house rules for every bot', async () =>
   assert.ok(root.all((n) => n.className === 'default-value').some((n) => n.textContent === chatsRule))
   await worker.deactivate()
   rmSync(home, { recursive: true, force: true })
+})
+
+test('Setups reads its lists again when shown again and on a redraw, and keeps the preview and ticks', async () => {
+  const bot = (name: string, skills: string[]) => ({ folder: name.toLowerCase(), name, private: false, type: 'normal', skills: skills.map((s) => ({ id: `bot:${name.toLowerCase()}:${s}`, name: s, shipped: false })) })
+  let bots = [bot('Alpha', [])]
+  let snapshots: any[] = []
+  const exports: any[] = []
+  const request = async (name: string, input: any) => {
+    if (name === 'setups.options') return { ok: true, bots, library: [], chart: false, rules: 0, ownRules: 0, types: ['normal'], snapshots, kept: 20 }
+    if (name === 'setups.export') return exports.push(input), { ok: true, id: 'z', name: 'z.zip', size: 1, notes: ['A preview note.'], files: [] }
+    if (name === 'setups.zip') return { ok: true, data: 'AA==', done: true }
+    return {}
+  }
+  const draft: any = {}
+  const view = () => botsView({ data, now: NOW, request, openExternal: async () => ({}), onOpen() {}, draft }) as any as N
+  const show = async (root: N, label: string) => {
+    root.find((n) => n.tag === 'button' && n.textContent.startsWith(label))!.fire('click')
+    await settle()
+  }
+  const row = (root: N, label: string) => root.find((n) => n.tag === 'label' && n.textContent === label)
+  const box = (root: N, label: string) => row(root, label)!.find((n) => n.tag === 'input') as any
+  let root = view()
+  await show(root, 'Setups')
+  assert.ok(row(root, 'Alpha') && root.textContent.includes('No snapshots yet.'))
+  btn(root, 'Preview').fire('click')
+  await settle()
+  box(root, 'Alpha').checked = false
+
+  bots = [bot('Alpha', []), bot('Growth', ['growth-test'])]
+  snapshots = [{ name: 's1', at: NOW }]
+  await show(root, 'Overview')
+  await show(root, 'Setups')
+  assert.ok(row(root, 'Growth') && box(root, 'growth-test').checked, 'the new bot and its skill can be ticked')
+  assert.ok(!root.textContent.includes('No snapshots yet.') && btn(root, 'Restore'))
+  assert.equal(box(root, 'Alpha').checked, false)
+  assert.ok(root.textContent.includes('A preview note.'), 'the preview stays')
+  assert.ok(root.textContent.includes('Press Preview again'))
+
+  // A board refresh builds the view again around the same page.
+  bots = [bot('Growth', ['growth-test', 'later'])]
+  root = view()
+  await settle()
+  assert.ok(row(root, 'later') && !row(root, 'Alpha'))
+  btn(root, 'Preview').fire('click')
+  await settle()
+  assert.deepEqual(exports.at(-1).skills, ['bot:growth:growth-test', 'bot:growth:later'])
+})
+
+// The Setups page over a stand-in worker whose bot list, failures and export timing each test sets.
+async function setupsPage() {
+  const bot = (name: string, skills: string[], more: any = {}) => ({ folder: name.toLowerCase(), name, private: false, type: 'normal', skills: skills.map((s) => ({ id: `bot:${name.toLowerCase()}:${s}`, name: s, shipped: false })), ...more })
+  const worker: any = { bots: [bot('Alpha', ['one', 'two'])], fail: false, hold: null, exports: [], size: 1, zip: () => ({ ok: true, data: 'AA==', done: true }), upload: () => ({}) }
+  const request = async (name: string, input: any) => {
+    if (name === 'setups.options') return worker.fail ? { ok: false, message: 'Could not list bots.' } : { ok: true, bots: worker.bots, library: [], chart: false, rules: 0, ownRules: 0, types: ['normal'], snapshots: [], kept: 20 }
+    if (name === 'setups.export') {
+      worker.exports.push(input)
+      const id = `z${worker.exports.length}`
+      await worker.hold
+      return { ok: true, id, name: 'z.zip', size: worker.size, notes: ['A preview note.'], files: [] }
+    }
+    if (name === 'setups.zip') return worker.zip(input)
+    return name === 'setups.upload' ? worker.upload(input) : {}
+  }
+  const draft: any = {}
+  const root = botsView({ data, now: NOW, request, openExternal: async () => ({}), onOpen() {}, draft }) as any as N
+  root.find((n) => n.tag === 'button' && n.textContent.startsWith('Setups'))!.fire('click')
+  await settle()
+  const box = (label: string) => root.find((n) => n.tag === 'label' && n.textContent === label)!.find((n) => n.tag === 'input') as any
+  const reread = async () => {
+    draft.setupsNode.refresh()
+    await settle()
+  }
+  const press = async (label: string) => {
+    btn(root, label).fire('click')
+    await settle()
+  }
+  return { bot, worker, root, box, reread, press }
+}
+
+test('Setups ticks the skills of a bot that stops being private, and keeps your ticks otherwise', async () => {
+  const { bot, worker, box, reread } = await setupsPage()
+  box('two').checked = false
+  worker.bots = [bot('Alpha', ['one', 'two', 'three'])]
+  await reread()
+  assert.deepEqual(['one', 'two', 'three'].map((s) => box(s).checked), [true, false, true])
+  worker.bots = [bot('Alpha', ['one', 'two', 'three'], { private: true })]
+  await reread()
+  assert.deepEqual(['one', 'two', 'three'].map((s) => box(s).checked), [false, false, false])
+  worker.bots = [bot('Alpha', ['one', 'two', 'three'])]
+  await reread()
+  assert.ok(box('Alpha').checked)
+  assert.deepEqual(['one', 'two', 'three'].map((s) => box(s).checked), [true, true, true])
+})
+
+test('Setups keeps saying its list is out of date until a read succeeds', async () => {
+  const { worker, root, reread, press } = await setupsPage()
+  const warned = () => root.textContent.includes('may be out of date')
+  worker.fail = true
+  await reread()
+  assert.ok(warned())
+  await press('Back up')
+  assert.ok(warned(), 'after switching to Back up')
+  await press('Preview')
+  assert.ok(warned() && btn(root, 'Save zip'), 'beside the preview of the old list')
+  worker.fail = false
+  await reread()
+  assert.ok(!warned(), 'gone after a good read of the same list')
+})
+
+test('Setups drops a zip that was still being read when the list changed', async () => {
+  const { bot, worker, root, reread, press } = await setupsPage()
+  let answer = () => {}
+  worker.hold = new Promise<void>((r) => (answer = r))
+  await press('Preview')
+  worker.bots = [bot('Alpha', ['one', 'two', 'three'])]
+  await reread()
+  answer()
+  await settle()
+  assert.ok(!btn(root, 'Save zip') && !root.textContent.includes('A preview note.'), 'the old zip is not shown')
+  assert.ok(root.textContent.includes('Press Preview again'))
+  worker.hold = null
+  await press('Preview')
+  assert.ok(btn(root, 'Save zip'))
+})
+
+/** Answers the first request only when `answer` is called, and the later ones through `after`. */
+function holdFirst(after: (input: any) => any) {
+  const seen: any[] = []
+  let answer = (_: any) => {}
+  const first = new Promise<any>((r) => (answer = r))
+  return { seen, answer: (v: any) => answer(v), ask: (input: any) => (seen.push(input), seen.length === 1 ? first : after(input)) }
+}
+const STALE = { ok: false, message: 'Preview the zip again.' }
+
+test('a second Preview is not overwritten by the first one’s late zip answer', async () => {
+  const { worker, root, press } = await setupsPage()
+  const zip = holdFirst(() => ({ ok: true, data: 'AA==', done: true }))
+  worker.zip = zip.ask
+  await press('Preview')
+  await press('Preview')
+  zip.answer(STALE)
+  await settle()
+  assert.ok(btn(root, 'Save zip') && !root.textContent.includes(STALE.message))
+})
+
+test('a zip dropped between its parts asks for no more of it and leaves the new preview alone', async () => {
+  const { bot, worker, root, reread, press } = await setupsPage()
+  worker.size = 2
+  // As the worker does: only the newest export has a zip.
+  const part = ({ id, offset }: any) => (id === `z${worker.exports.length}` ? { ok: true, data: 'AA==', next: 1, done: offset === 1 } : STALE)
+  const zip = holdFirst(part)
+  worker.zip = zip.ask
+  await press('Preview')
+  worker.bots = [bot('Alpha', ['one', 'two', 'three'])]
+  await reread()
+  await press('Preview')
+  zip.answer({ ok: true, data: 'AA==', next: 1, done: false })
+  await settle()
+  assert.ok(btn(root, 'Save zip') && !root.textContent.includes(STALE.message))
+  assert.deepEqual(zip.seen.filter((x: any) => x.id === 'z1').map((x: any) => x.offset), [0])
+})
+
+test('a list change keeps its note when the zip then answers not ok', async () => {
+  const { bot, worker, root, reread, press } = await setupsPage()
+  const zip = holdFirst(() => STALE)
+  worker.zip = zip.ask
+  await press('Preview')
+  worker.bots = [bot('Alpha', ['one', 'two', 'three'])]
+  await reread()
+  zip.answer(STALE)
+  await settle()
+  assert.ok(root.textContent.includes('Press Preview again') && !root.textContent.includes(STALE.message))
+})
+
+test('a failed read of an earlier file does not overwrite the answer for a later one', async () => {
+  const { worker, root } = await setupsPage()
+  let fail = (_: Error) => {}
+  const first = new Promise<any>((_, reject) => (fail = reject))
+  let calls = 0
+  worker.upload = () => (++calls === 1 ? first : { ok: false, message: 'About the second file.' })
+  const input = root.find((n) => n.type === 'file') as any
+  const choose = async () => {
+    input.files = [{ size: 1, arrayBuffer: async () => new Uint8Array(1).buffer }]
+    input.fire('change')
+    await settle()
+  }
+  await choose()
+  await choose()
+  fail(new Error('late'))
+  await settle()
+  assert.ok(root.textContent.includes('About the second file.') && !root.textContent.includes('That zip could not be read.'))
 })

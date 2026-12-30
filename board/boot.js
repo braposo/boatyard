@@ -13,5 +13,7 @@ mount(document.getElementById('root'), (name, input) => orca.plugin.request(name
   // Only the sidebar panel has no document: the editor is already the full view.
   fullView: !orca.document,
   openExternal: (url) => orca.shell.openExternal(url),
-  subscribe: (event, handler) => orca.plugin.on(event, handler)
+  subscribe: (event, handler) => orca.plugin.on(event, handler),
+  // Orca's save dialog, for a Setups zip. It needs the click that asked for it.
+  saveAs: orca.files ? (options) => orca.files.saveAs(options) : undefined
 })

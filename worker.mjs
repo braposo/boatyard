@@ -21,6 +21,7 @@ import { MAX_FINISHED, liveWorkers, mergeFinished } from './board/ledger.mjs'
 import { closeIdleResult, closeIdleSummary, closeSummary, controlsFor, keepResult, pickChat, releaseResult, stopResult, stopSummary } from './board/controls.mjs'
 import { normalizeBots, normalizeUsage } from './board/normalize.mjs'
 import { createStore } from './board/skillstore.mjs'
+import { createSetups } from './board/setupsstore.mjs'
 import { createOutside } from './board/outsidecheck.mjs'
 import { alertNotice } from './board/outside.mjs'
 import { itemLink, openableFile, openLink } from './board/openlink.mjs'
@@ -1162,6 +1163,23 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
       return card.ok ? { ok: true, command: card.command } : card
     })
 
+    // ---- Setups: export, import, backup and snapshots (board/setupsstore.mjs). ----
+    const setups = createSetups({ home: home ?? homedir(), store, own, listBots, suggest, now })
+    const setupsAsk = (name, answer) =>
+      handle(name, async (input) => {
+        try {
+          return await answer(input ?? {})
+        } catch (e) {
+          return fail(name, e)
+        }
+      })
+    setupsAsk('setups.options', () => setups.options())
+    setupsAsk('setups.export', (input) => setups.exportZip(input))
+    setupsAsk('setups.zip', (input) => setups.zipPart(input))
+    setupsAsk('setups.file', (input) => setups.file(input))
+    setupsAsk('setups.upload', (input) => setups.receive(input))
+    setupsAsk('setups.skills', (input) => setups.waiting(input))
+
     // Skills, templates and the handler bot: one read for the whole Bots tab.
     handle('skills.read', async () => {
       try {
@@ -1253,7 +1271,9 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
     handle('action.plan', async (input) => {
       try {
         const kind = input && typeof input.kind === 'string' ? input.kind : ''
-        const p = kind.startsWith('outside.')
+        const p = kind.startsWith('setups.')
+          ? await setups.plan(input)
+          : kind.startsWith('outside.')
           ? await check.plan(input)
           : kind.startsWith('follow.') ? await planFollow(input)
           : kind.startsWith('weekly.') ? await planWeekly(input)
@@ -1287,7 +1307,8 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
       if (typeof token === 'string') pending.delete(token)
       if (!p || now() - p.at > TOKEN_MS) return { ok: false, message: 'That confirmation expired. Start again.' }
       try {
-        return { ok: true, message: await p.exec() }
+        const said = await p.exec()
+        return said && typeof said === 'object' ? { ok: true, ...said } : { ok: true, message: said }
       } catch (e) {
         return fail('action.apply', e)
       }

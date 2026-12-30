@@ -9,6 +9,10 @@ No new permissions.
 - A provider at 80% or more of its week is no longer picked by default, by the model picker or by Switch model by usage. A desktop alert and a card on **Status** say how much is used and when it resets, and you choose **Allow until reset** or **Keep off**. It is still used when you name it, the 98% limit still applies, and nothing under **Never use** comes back. `weeklyPercent` in `settings.json` moves the line.
 - The card lists the open chats and workers on a provider past the line or turned off, and for each you choose **Move** or **Let it finish**. Orca cannot change an open chat's provider, so Move asks the chat to write where things stand and start the one that takes over; a Home Chat moves with its bot's default. Nothing moves without your **Confirm**. Switch model by usage leaves a bot with an open chat on that provider where it is, up to the 98% limit, where it switches as before.
 - The Board has a search that narrows the lanes and Done as you type, by title, item number, bot, project or provider, and cards and Done show the bot, project and provider as tags. **Close all** on Status closes the idle chats after one **Confirm**, then says how many closed and why Orca left any open. No new permissions.
+- **Bots**, **Setups**: save bots, skills, the team chart and rules as one zip to share, or back this computer up. You see every file first. Chats, memory, items, project notes, sign-ins, connectors, tools and automations are never in it, and private bots and your own rules start unticked in a shared zip.
+- Open a zip and choose what to add. Each new bot becomes an `orca bot create --offer` command for you to paste. Nothing that exists is overwritten, and a bot already in your list gets no second card.
+- Skills Boatyard ships travel by name. Other skills travel as their `.md` and `.txt` files and are copied in after you confirm. A skill with a script or command front matter is refused.
+- Snapshots: one is taken before every import and restore, and by hand. Boatyard keeps the newest 20. A restore shows what would change and removes no bot, skill or rule.
 
 ### Fixed
 

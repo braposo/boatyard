@@ -797,3 +797,10 @@ ol.model-list > .model::before { content: counter(model); flex: none; width: 14p
 .search { box-sizing: border-box; width: 100%; min-height: 30px; padding: 0 10px; border: 1px solid var(--by-line); border-radius: var(--by-radius); background: var(--by-raise); color: inherit; font: inherit; font-size: 13px; }
 .search[hidden] { display: none; }
 .by .st-pills { column-gap: 4px; }
+
+/* Bots, Setups. */
+.setups, .setup-body, .setup-preview, .setup-files, .setup-step, .setup-bot, .setup-results { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.setup-name, .setups summary { overflow-wrap: anywhere; font-size: 12px; }
+.setups summary { cursor: pointer; }
+.setups [hidden] { display: none; }
+.setup-text { margin: 4px 0 0; max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
