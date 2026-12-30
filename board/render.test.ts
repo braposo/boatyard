@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createActivate } from '../worker.mjs'
-import { readBoard, readItem } from './read.mjs'
+import { readBoard, readDone, readItem } from './read.mjs'
 import { DONE_DAYS, mount, until } from './render.js'
 
 // These mounts must not read the settings file in the real home folder.
@@ -334,7 +334,7 @@ test('cards put the title first and one meta line after it, with no repeated sta
   assert.ok(rows.some((r) => r.textContent.includes('Cancelled')))
   assert.ok(cards.some((c) => c.className.includes('card-action'))) // the question stands out
   // Every card carries a bot tag.
-  const tags = all(root, (n) => n.className === 'bot')
+  const tags = all(root, (n) => n.className === 'st-pill bot-pill')
   assert.ok(tags.length >= 6)
   // Usage meters are real meters with a value.
   switchOf(root, 'Status').click()
@@ -727,7 +727,7 @@ for (const [width, first] of [[1000, 10], [400, 5]]) {
     const rows = () => all(root, (n) => n.className === 'done-row')
     assert.equal(rows().length, first)
     assert.equal(rows()[0].find((n) => n.className === 'done-title')!.textContent, 'Row 1') // the tag is not repeated in the title
-    assert.deepEqual(rows()[0].find((n) => n.className === 'tags')!.children.map((c) => c.className), ['bot', 'project-pill'])
+    assert.deepEqual(rows()[0].find((n) => n.className === 'tags st-pills')!.children.map((c) => c.className), ['st-pill bot-pill', 'st-pill project-pill'])
     assert.equal(root.find((n) => n.id === 'done-head')!.textContent, 'Done 23')
     root.find((n) => n.id === 'done-more')!.click()
     assert.equal(rows().length, first + 10)
@@ -753,7 +753,7 @@ test('a tagged title is shown without the tag, with a project pill beside the bo
   const root = new Node_('div')
   mount(root as any, async (name: string) => (name === 'board.read' ? board : { ok: true, item: { id: 'o', number: 1, bot: 'Alpha', title: '[Web] Fix it', origin: 'Chat', statusLabel: 'Planned', workers: [], reports: [], prs: [], urls: [], events: [], attached: [], eventsTotal: 0 } }))
   await settle()
-  const pills = (n: Node_) => all(n, (x) => x.className === 'project-pill').map((x) => x.textContent)
+  const pills = (n: Node_) => all(n, (x) => x.className.split(' ').includes('project-pill')).map((x) => x.textContent)
   const cards = all(root, (n) => n.tag === 'article')
   assert.deepEqual(cards.map(pills), [['Web'], []])
   assert.ok(cards[0].textContent.includes('Fix it') && !cards[0].textContent.includes('[Web]'))
@@ -806,4 +806,65 @@ test('filter menus close on Escape and outside clicks, a tag removes its choice,
   } finally {
     delete doc.addEventListener
   }
+})
+
+test('typing in the Board search narrows lanes and Done, and both show bot, project and provider tags', async () => {
+  const root = new Node_('div')
+  const base = { status: 'planned', links: [], workers: [], projects: ['p1'], pills: ['Site'], providers: ['claude'] }
+  const data = {
+    ok: true, finishedKnown: true, usage: [], usageKnown: true, bots: 1, botNames: ['Alpha'], fetchedAt: Date.now(),
+    items: [{ ...base, id: 'a', number: 1, bot: 'Alpha', title: 'Paint the hull' }],
+    finished: [{ ...base, id: 'b', number: 2, bot: 'Alpha', title: 'Order rope', status: 'done', outcome: 'Done', closedAt: Date.now() }]
+  }
+  mount(root as any, async (name: string) => (name === 'board.read' ? data : { ok: false }))
+  await settle()
+  const pills = (cls: string) => root.find((n) => n.className.startsWith(cls))!.find((n) => n.className === 'tags st-pills')!.children.map((c) => c.textContent)
+  assert.deepEqual(pills('card'), ['Alpha', 'Site', 'Claude'])
+  assert.deepEqual(pills('done-row'), ['Alpha', 'Site', 'Claude'])
+  const search = root.find((n) => n.id === 'board-search')! as any
+  const type = (value: string) => { search.value = value; for (const f of search.handlers.input) f() }
+  type('rope')
+  assert.equal(search.hidden, false)
+  assert.equal(root.find((n) => n.className.startsWith('card')), null)
+  assert.ok(root.find((n) => n.className === 'done-row'))
+  type('hull')
+  assert.ok(root.find((n) => n.className.startsWith('card')))
+  assert.equal(root.find((n) => n.className === 'done-row'), null)
+})
+
+test('a finished item read from Orca shows its provider on the Done row and is found by it', async () => {
+  const at = Date.now()
+  const chatId = '66666666-6666-4666-8666-666666666666'
+  const shut = (n: number, over: object) => ({ uid: `u${n}`, number: n, title: `Synthetic title ${n}`, status: 'done', closedAt: at - n, links: [], ...over })
+  const run = async (args: string[]) => {
+    const k = args.join(' ')
+    const answer = (result: object) => JSON.stringify({ ok: true, result })
+    if (k === 'bot list --json') return answer({ bots: [{ id: 'b1', name: 'Alpha' }] })
+    if (k === 'agent list --json') return answer({ agents: [{ orcaSessionId: chatId, kind: 'chat', agent: 'claude' }] })
+    if (k.includes('--status done,canceled')) return answer({ botId: 'b1', botName: 'Alpha', counts: {}, items: [shut(1, { links: [link('ctx_1', 'codex')], chat: { id: chatId, kind: 'home' } }), shut(2, { chat: { id: chatId, kind: 'home' } })] })
+    if (k.startsWith('bot item list')) return answer({ botId: 'b1', botName: 'Alpha', counts: {}, items: [] })
+    if (k === 'account list --json') return answer({ rateLimits: {} })
+    throw new Error('not faked')
+  }
+  const board = await readBoard(run)
+  assert.deepEqual(board.finished.map((i: any) => i.providers), [['codex'], ['claude']])
+  assert.ok(!JSON.stringify(board).includes(chatId), 'the chat id never reaches the board')
+  const after = await readDone(run, ['Alpha'])
+  assert.deepEqual(after.finished.map((i: any) => i.providers), [['codex'], ['claude']])
+  assert.ok(!JSON.stringify(after).includes(chatId))
+
+  const root = new Node_('div')
+  mount(root as any, async (name: string) => (name === 'board.read' ? { ok: true, fetchedAt: at, ...board } : { ok: false }))
+  await settle()
+  const rows = () => {
+    const found: Node_[] = []
+    const walk = (n: Node_) => { if (n.className === 'done-row') found.push(n); n.children.forEach(walk) }
+    walk(root)
+    return found.map((r) => r.find((n) => n.className === 'st-pill provider-pill')!.textContent)
+  }
+  assert.deepEqual(rows(), ['Codex', 'Claude'])
+  const search = root.find((n) => n.id === 'board-search')! as any
+  search.value = 'codex'
+  for (const f of search.handlers.input) f()
+  assert.deepEqual(rows(), ['Codex'])
 })

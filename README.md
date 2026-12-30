@@ -136,7 +136,7 @@ For models, each type of work has its own order to try, and the model picker tak
 
 ## What is running right now?
 
-**Status** lists what needs you first: chats and workers waiting for you, workers that failed, ones with no activity for 15 minutes, and providers near their limit. Under that are your usage cards and every chat and worker running now, grouped by bot, project or AI provider. Open a chat, or stop a worker, read the last 20 lines of its terminal or go to it. Finished workers are at the bottom. Stop and Close ask you to confirm. Private and paused bots stay off this page.
+**Status** lists what needs you first: chats and workers waiting for you, workers that failed, ones with no activity for 15 minutes, and providers near their limit. Under that are your usage cards and every chat and worker running now, grouped by bot, project or AI provider. Close the idle chats with **Close all**, open a chat, or stop a worker, read the last 20 lines of its terminal or go to it. Finished workers are at the bottom. Stop and Close ask you to confirm. Private and paused bots stay off this page.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/status-phone-dark.png">

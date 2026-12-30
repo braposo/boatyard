@@ -29,6 +29,9 @@ export function runCli(args) {
       { shell: false, cwd: tmpdir(), windowsHide: true, timeout: 20000, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8', env: cleanEnv() },
       (error, stdout) => {
         if (!error) return resolve(stdout)
+        // `bot chats close` exits 1 when it leaves a chat open, with its answer still on stdout.
+        const answer = typeof error.code === 'number' && args[0] === 'bot' && args[1] === 'chats' && args[2] === 'close' ? stdout : ''
+        if (answer) return resolve(answer)
         const code = error.code === 'ENOENT' ? 'cli_missing' : error.killed ? 'timeout' : 'cli_failed'
         // `detail` is only a system error code or exit status, never CLI output.
         const detail = typeof error.code === 'string' && /^[A-Z0-9_]{1,40}$/.test(error.code) ? error.code : typeof error.code === 'number' ? `exit ${error.code}` : error.signal ? `signal ${error.signal}` : 'none'
@@ -235,7 +238,11 @@ export async function readDone(run = runCli, only = [], names = {}) {
   const { bots } = normalizeBots(await getJson(run, botListArgs()))
   const read = await readFinished(run, bots.filter((b) => only.includes(b.name)))
   applyProjects(read.finished, null, undefined, names)
-  for (const it of read.finished) delete it.retries
+  await chatProviders(run, read.finished)
+  for (const it of read.finished) {
+    delete it.retries
+    delete it.chatId
+  }
   return read
 }
 
@@ -263,7 +270,8 @@ export async function readBoard(run = runCli, names = {}, privateNames = [], cha
   workerLinks.length = 0
   workerLinks.push(...linked.filter((l) => l.tag))
   for (const it of every) delete it.retries
-  await chatProviders(run, items)
+  await chatProviders(run, every)
+  for (const it of fin.finished) delete it.chatId
   chatProjects.clear()
   for (const it of items) {
     if (it.chatId && it.pills.length) chatProjects.set(it.chatId, it.pills[0])
@@ -275,7 +283,7 @@ export async function readBoard(run = runCli, names = {}, privateNames = [], cha
 /** An item with no worker shows its chat's provider, unless it is still only planned. One call, and
  *  only when some item needs it. A chat Orca does not list gets no pill: a bot's default could be wrong. */
 async function chatProviders(run, items) {
-  const lacking = items.filter((i) => !i.workers.length && i.chatId && i.status !== 'planned')
+  const lacking = items.filter((i) => !i.workers?.length && i.chatId && i.status !== 'planned')
   if (!lacking.length) return
   const agents = await getJson(run, agentListArgs()).then(normalizeAgents, () => null)
   if (!agents) return

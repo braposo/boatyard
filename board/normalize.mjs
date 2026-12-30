@@ -94,7 +94,7 @@ export function normalizeItem(raw, botName) {
 /** Each provider an item's workers ran on, once: running workers first, then the latest. */
 function providersOf(links) {
   const rank = (l) => (RUNNING.has(l.state) ? 1 : 0)
-  const sorted = links.filter((l) => l && typeof l === 'object' && l.kind === 'dispatch' && str(l.agent, AGENT_RE)).sort((a, b) => rank(b) - rank(a) || (time(b.startedAt) ?? 0) - (time(a.startedAt) ?? 0))
+  const sorted = (Array.isArray(links) ? links : []).filter((l) => l && typeof l === 'object' && l.kind === 'dispatch' && str(l.agent, AGENT_RE)).sort((a, b) => rank(b) - rank(a) || (time(b.startedAt) ?? 0) - (time(a.startedAt) ?? 0))
   return [...new Set(sorted.map((l) => l.agent))]
 }
 
@@ -108,6 +108,11 @@ export function normalizeFinished(raw, botName) {
   const closedAt = Number.isFinite(raw.closedAt) && raw.closedAt > 0 ? raw.closedAt : null
   const outcome = Object.hasOwn(CLOSED, raw.status) ? raw.status : null
   const item = { id, number, bot: botName, title: raw.title, createdAt: time(raw.createdAt), outcome: outcome && CLOSED[outcome], closedAt: outcome ? closedAt : null }
+  const providers = providersOf(raw.links)
+  if (providers.length) item.providers = providers
+  // With no worker, the chat names the provider. Only for the board read, which removes it.
+  const worked = Array.isArray(raw.links) && raw.links.some((l) => l && l.kind === 'dispatch')
+  if (!worked && CHAT_ID_RE.test(raw.chat?.id ?? '')) item.chatId = raw.chat.id
   // Only to find the item's projects; the board read removes it again.
   const refs = dispatchRefs(raw.links)
   if (refs.length) item.refs = refs

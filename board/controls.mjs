@@ -52,6 +52,26 @@ export function stopResult(r, name) {
   return { ok: true, message: text }
 }
 
+export const closeIdleSummary = (n) => `Close ${n} idle ${n === 1 ? 'chat' : 'chats'}? History stays, and a closed chat can be opened again. Orca leaves some open, such as a Home Chat or one with open items.`
+
+/** One line: how many closed, how many Orca said it left open with its own reason for each group, and
+ *  how many it did not answer for, which may or may not have closed. */
+export function closeIdleResult({ closed, already, reasons, unconfirmed }) {
+  const why = new Map()
+  for (const r of reasons) {
+    const said = r.replace(/\s+/g, ' ').trim().replace(/\.+$/, '')
+    why.set(said, (why.get(said) ?? 0) + 1)
+  }
+  const said = []
+  // With nothing confirmed closed, "Closed 0" would claim the unanswered ones stayed open.
+  if (closed || !unconfirmed) said.push(`Closed ${closed} ${closed === 1 ? 'chat' : 'chats'}.`)
+  if (already) said.push(`${already} already closed.`)
+  if (reasons.length) said.push(`Left ${reasons.length} open: ${[...why].map(([r, n]) => `${r} (${n})`).join('; ')}.`)
+  if (unconfirmed) said.push(`Orca did not confirm ${unconfirmed}. Refresh the list to check.`)
+  else if (!reasons.length) said.push('None left open.')
+  return { ok: true, message: said.join(' ') }
+}
+
 export function releaseResult(r) {
   if (r.state === 'released' || r.state === 'already_released') return { ok: true, message: 'Terminal closed.' }
   if (r.state === 'release_pending') return { ok: true, message: 'Orca is still closing that terminal.' }

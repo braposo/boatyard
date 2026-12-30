@@ -399,3 +399,67 @@ test('UI: each bot card has Open chat, which sends only the bot name and shows a
   const notes = root.all((n) => n.className.includes('chat-status')).map((n) => n.textContent)
   assert.deepEqual(notes, ['', 'Orca could not open that chat.'])
 })
+
+test('Close all asks Orca to close only the idle chats, once confirmed, and says why the rest stayed', async () => {
+  const IDLE = '33333333-3333-4333-8333-333333333333'
+  const BUSY = '44444444-4444-4444-8444-444444444444'
+  const WAITING = '55555555-5555-4555-8555-555555555555'
+  const agent = (id: string, state: string) => ({ orcaSessionId: id, kind: 'chat', agent: 'claude', state, title: 'Invented chat' })
+  const chat = (id: string, home = false) => ({ id, title: 'Invented chat', home, closed: false })
+  const s = await setup({
+    run: (k) => {
+      if (k === 'agent list --json') return ok({ agents: [agent(IDLE, 'done'), agent(BUSY, 'working'), agent(WAITING, 'waiting')] })
+      if (k === 'bot chats --bot Alpha Bot --all --json') return ok({ bot: 'Alpha Bot', chats: [chat(IDLE), chat(BUSY), chat(WAITING), chat(CHAT_HOME, true)] })
+      if (k.startsWith('bot chats close ')) return ok({ bot: 'Alpha Bot', chats: [{ chatId: IDLE, status: 'closed' }, { chatId: CHAT_HOME, status: 'refused', reason: 'It is a Home Chat.' }] })
+      return undefined
+    }
+  })
+  const r = await s.read()
+  assert.equal(r.idleClosable, 2)
+  assert.ok(!JSON.stringify(r).includes(IDLE), 'idle chat ids stay in the worker')
+  const closes = () => s.ran.filter((a) => a[1] === 'chats' && a[2] === 'close')
+  const plan = await req(s, 'workers.plan', { action: 'closeIdle' })
+  assert.match(plan.summary, /^Close 2 idle chats\?/)
+  assert.deepEqual(closes(), [], 'planning closes nothing')
+  const done = await req(s, 'action.apply', { token: plan.token })
+  assert.deepEqual(closes(), [['bot', 'chats', 'close', IDLE, CHAT_HOME, '--bot', 'Alpha Bot', '--json']])
+  assert.deepEqual(done, { ok: true, message: 'Closed 1 chat. Left 1 open: It is a Home Chat (1).' })
+  assert.equal((await req(s, 'action.apply', { token: plan.token })).ok, false, 'a token is used once')
+  await s.worker.deactivate()
+})
+
+// Close all when `bot chats close` does not answer for every chat. Invented ids and names.
+const idleId = (n: number) => `77777777-7777-4777-8777-${String(n).padStart(12, '0')}`
+async function closeAll(count: number, answer: (ids: string[], call: number) => string) {
+  const ids = Array.from({ length: count }, (_, n) => idleId(n))
+  let call = 0
+  const s = await setup({
+    run: (k) => {
+      if (k === 'agent list --json') return ok({ agents: [] })
+      if (k === 'bot chats --bot Alpha Bot --all --json') return ok({ bot: 'Alpha Bot', chats: ids.map((id) => ({ id, title: 'Invented chat', home: false, closed: false })) })
+      if (k.startsWith('bot chats close ')) return answer(k.split(' ').slice(3, -3), call++)
+      return undefined
+    }
+  })
+  await s.read()
+  const plan = await req(s, 'workers.plan', { action: 'closeIdle' })
+  const done = await req(s, 'action.apply', { token: plan.token })
+  await s.worker.deactivate()
+  return done.message as string
+}
+const timedOut = (): never => { throw Object.assign(new Error('timeout'), { code: 'timeout' }) }
+const closedAll = (ids: string[]) => ok({ bot: 'Alpha Bot', chats: ids.map((chatId) => ({ chatId, status: 'closed' })) })
+
+test('Close all does not call a timed-out batch left open', async () => {
+  assert.equal(await closeAll(3, timedOut), 'Orca did not confirm 3. Refresh the list to check.')
+})
+
+test('Close all reports a chat missing from the answer as unconfirmed', async () => {
+  const message = await closeAll(3, (ids) => closedAll(ids.slice(0, 2)))
+  assert.equal(message, 'Closed 2 chats. Orca did not confirm 1. Refresh the list to check.')
+})
+
+test('Close all keeps one batch confirmed when the next times out', async () => {
+  const message = await closeAll(103, (ids, call) => (call ? timedOut() : ok({ bot: 'Alpha Bot', chats: ids.map((chatId, n) => (n ? { chatId, status: 'closed' } : { chatId, status: 'refused', reason: 'It is a Home Chat.' })) })))
+  assert.equal(message, 'Closed 99 chats. Left 1 open: It is a Home Chat (1). Orca did not confirm 3. Refresh the list to check.')
+})
