@@ -6,6 +6,10 @@ No new permissions.
 
 ### Changed
 
+- On the Board, a card’s bot tag carries the bot’s picture and a question waiting for you is marked with an icon. **Done** holds the last 24 hours; older items are in the Archive.
+- The header no longer shows the Boatyard name and boat.
+- **Close all** on Status is now on each column’s idle chats line, and closes only that column’s idle chats after **Confirm**. A group with only idle chats has a column too.
+- A running chat has a speech-bubble mark and a worker keeps its circle. The mark says **Chat** or **Worker** and what it is doing, on hover and to screen readers.
 - Usage has its own **Usage** tab beside Status. It holds the provider cards, their warning count and **Weekly limits**; Status keeps the chats and workers.
 - Each card shows both histories without a click: **Last 24 hours** of the session limit and **Last 14 days** of the week, with window resets, gaps where nothing was read, the highest reading and how many hours or days have one. A provider with no session window, such as Grok, says so.
 
