@@ -367,7 +367,7 @@ export function pick({ type, models, usage, eff, now, author = null, current = n
     const availableAt = times.length ? Math.min(...times) : null
     const atLimit = blocked.length && blocked.every((c) => c.s.waitMs > limitMs)
     const held = blocked.length && blocked.some((c) => c.s.held) && blocked.every((c) => !usableNow(c))
-    const why = current && switched ? 'This task has already changed provider once.' : held ? 'Every usable model is at its limit or held at the weekly line. Ask your owner: they can allow it on Boatyard’s Status page, or name a provider.' : atLimit ? 'Every usable model is at its limit.' : 'No installed and signed-in agent has a model to offer.'
+    const why = current && switched ? 'This task has already changed provider once.' : held ? 'Every usable model is at its limit or held at the weekly line. Ask your owner: they can allow it on Boatyard’s Usage page, or name a provider.' : atLimit ? 'Every usable model is at its limit.' : 'No installed and signed-in agent has a model to offer.'
     return { ok: false, availableAt, reason: [why, availableAt ? `Next one in ${inHours(availableAt - now)}.` : '', skipped.join('; ')].filter(Boolean).join(' ') }
   }
   const notes = [

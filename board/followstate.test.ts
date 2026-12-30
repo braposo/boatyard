@@ -178,7 +178,7 @@ test('past the weekly line a bot with an open Home Chat is not changed until the
   c.world.used = { claude: 10, codex: 10, [agent]: 85 }
   await c.later()
   assert.equal(c.sets().length, count)
-  assert.match(c.state().b1.note, /stays until you choose on Status/)
+  assert.match(c.state().b1.note, /stays until you choose on Usage/)
   c.world.used = { claude: 10, codex: 10, [agent]: 99 }
   await c.later()
   assert.equal(c.sets().length, count + 1)

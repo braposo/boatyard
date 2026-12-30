@@ -16,6 +16,7 @@ const SHAPES = {
   question: [circle(12, 12, 9), path('M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 16.8v.01')],
   board: [rect(3, 4, 5, 16, 1.5), rect(10, 4, 5, 10, 1.5), rect(17, 4, 4, 13, 1.5)],
   status: [path('M3 12h4l3-8 4 16 3-8h4')],
+  usage: [path('M4 20h16M7 16v-5M12 16V5M17 16v-8')],
   bots: [rect(4, 8, 16, 12, 3), path('M12 8V4M9 13v2M15 13v2')],
   archive: [rect(3, 4, 18, 5, 1.5), path('M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4')],
   refresh: [path('M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7')],

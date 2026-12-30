@@ -64,10 +64,10 @@ export function decide({ type, agent, model = null, switchedAt = null, held = fa
   const pastWeek = mine?.held ? `${mine.held.agent} is at ${Math.round(mine.held.used)}% of its week` : null
   const change = (why) => ({ change: true, agent: best.agent, model: best.model, effort: best.effort, why })
   // Past the weekly line or turned off, short of the hard limit: a change must not move an open chat,
-  // which is the owner's choice on Status. A new provider reaches the Home Chat; a new model, every one.
+  // which is the owner's choice on Usage. A new provider reaches the Home Chat; a new model, every one.
   const paused = pastWeek ?? (eff.avoid.includes(agent) ? `${agent} is turned off` : null)
   if (paused && !signedOut && !atLimit && open[best.agent === agent ? 'any' : 'home']) {
-    return { ...keep(`${paused}, and it has an open chat there, so it stays until you choose on Status`), waits: true }
+    return { ...keep(`${paused}, and it has an open chat there, so it stays until you choose on Usage`), waits: true }
   }
 
   if (best.agent !== agent) {

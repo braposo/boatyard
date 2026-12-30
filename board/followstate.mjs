@@ -276,7 +276,7 @@ export function createFollower({ own, home, run, now = () => Date.now(), notify 
         const entry = state?.bots[id]
         if (entry) {
           delete entry.pending
-          applied(entry, { at: now(), ...to, why: 'you moved it on Status' })
+          applied(entry, { at: now(), ...to, why: 'you moved it on Usage' })
           await save(state)
         }
         return said

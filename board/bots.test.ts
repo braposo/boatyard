@@ -141,19 +141,22 @@ test('the worker answers offer.build, starts no process and stores nothing', asy
   }
 })
 
-test('the Bots tab shows the three-part switch, keeps Usage on Status only, and switches panels', async () => {
+test('the Bots tab shows the three-part switch, keeps Usage on its own page, and switches panels', async () => {
   const usage = [{ provider: 'claude', session: { usedPercent: 10, resetsAt: null }, weekly: null }]
   const answer = { ok: true, scope: {}, fetchedAt: NOW, items: data.items, finished: [], finishedKnown: true, usage, usageKnown: true, bots: 2, botNames: data.botNames, skippedBots: 0, hidden: 0, finishedHidden: 0, truncated: false, finishedTruncated: false, workersRead: 0, workersTotal: 0, countsMatch: true, finishedMatch: null }
   const root = new N('div')
   mount(root as any, strict(async (n: string) => (n === 'skills.read' ? skillsAnswer : answer)), { openExternal: async () => ({}) })
   await settle()
   const switches = root.all((n) => n.tag === 'button' && n.className.includes('view'))
-  assert.deepEqual(switches.map((b) => b.textContent), ['Board', 'Status', 'Bots', 'Archive'])
+  assert.deepEqual(switches.map((b) => b.textContent), ['Board', 'Status', 'Usage', 'Bots', 'Archive'])
   assert.equal(root.all((n) => n.className === 'usage').length, 0, 'no Usage on the Board')
   switches[1].fire('click')
   await settle()
-  assert.equal(root.all((n) => n.className === 'usage').length, 1, 'Usage is on Status')
+  assert.equal(root.all((n) => n.className === 'usage').length, 0, 'no Usage on Status')
   switches[2].fire('click')
+  await settle()
+  assert.equal(root.all((n) => n.className === 'usage').length, 1, 'Usage has its own page')
+  switches[3].fire('click')
   await settle()
   assert.equal(root.all((n) => n.className === 'usage').length, 0, 'no duplicate Usage strip on Bots')
   const seg = root.all((n) => n.tag === 'button' && n.className === 'seg-btn' && !n.textContent.includes('From') && !n.textContent.includes('scratch'))

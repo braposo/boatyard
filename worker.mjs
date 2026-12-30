@@ -129,9 +129,8 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
     async function usageTrend(usage, at) {
       try {
         let raw = null
-        try {
-          raw = await orca.storage.get(HISTORY_KEY)
-        } catch {}
+        // A read that failed is not an empty history: saving over it would drop 14 days.
+        raw = await orca.storage.get(HISTORY_KEY)
         const history = addSnapshot(sanitize(raw), usage, at)
         try {
           await orca.storage.set(HISTORY_KEY, toStored(history))
@@ -1106,7 +1105,7 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
           summary: [
             `Switch model by usage: ${bot.name}, ${TYPE_NAMES[input.type]}.`,
             `Boatyard changes this bot’s model and effort without asking, using your list for ${TYPE_NAMES[input.type]} under Defaults. It overwrites a model you set for the same provider in Orca’s settings.`,
-            `It changes provider at a limit, at the weekly line unless you allow that provider or it has an open chat there (you choose that on Status), with a 5-hour limit nearly full, on sign-out, or when another has ${SWITCH_GAP} points more of its week left. A newer model alone changes nothing, and neither does missing usage data.`,
+            `It changes provider at a limit, at the weekly line unless you allow that provider or it has an open chat there (you choose that on Usage), with a 5-hour limit nearly full, on sign-out, or when another has ${SWITCH_GAP} points more of its week left. A newer model alone changes nothing, and neither does missing usage data.`,
             'If one of its workers or task chats stops at a usage limit, Boatyard stops or closes it and starts a new chat of this bot on another provider to carry on. Never two on one task: what it cannot confirm, it leaves and tells you.',
             'A new model reaches every open chat on that provider, also ones where you chose a model. A new provider reaches only the Home Chat and new chats.',
             preview.change ? `Now: change to ${preview.agent}, ${preview.model}, because ${preview.why}.` : `Now: no change, because ${preview.note}.`,

@@ -142,13 +142,14 @@ test('no attention panel: waiting and quiet rows keep their warning, and the cou
       finished: [fin({ outcome: 'failed' }), fin({ key: 'f2', name: 'Long ago', outcome: 'failed', since: NOW - 30 * 60 * M })]
     })
   )
-  v.setUsage({ node: null, providers: [], problems: [{ key: 'u', tone: 'bad', title: 'Codex', text: 'Week used up' }] })
+  v.setUsage({ problems: [{ key: 'u', tone: 'bad', title: 'Codex', text: 'Week used up' }] })
   v.draw()
   assert.equal(cls(root, 'st-attention').length, 0)
   assert.equal(cls(root, 'st-problem').length, 0)
   assert.ok(root.textContent.includes('Waiting for you'))
   assert.ok(root.textContent.includes('No activity for 20m'))
-  assert.equal(v.attention(), 4)
+  assert.equal(v.attention(), 3)
+  assert.equal(v.usageAttention(), 1) // usage is counted on the Usage tab
 })
 
 test('finished workers are closed by default; opened they offer Close, More and the PR link', async () => {

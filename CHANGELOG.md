@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+No new permissions.
+
+### Changed
+
+- Usage has its own **Usage** tab beside Status. It holds the provider cards, their warning count and **Weekly limits**; Status keeps the chats and workers.
+- Each card shows both histories without a click: **Last 24 hours** of the session limit and **Last 14 days** of the week, with window resets, gaps where nothing was read, the highest reading and how many hours or days have one. A provider with no session window, such as Grok, says so.
+
+### Fixed
+
+- Usage history now lasts the 14 days it says. Steady use could keep only a few days, because Orca caps what a plugin stores; older readings are now thinned, keeping each reset and the highest readings.
+- Usage that Orca has not fetched again is no longer recorded as a new reading, and a history that cannot be read is no longer saved over.
+
 ## 0.33.0
 
 No new permissions.

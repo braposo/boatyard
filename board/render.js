@@ -35,6 +35,8 @@ const el = (tag, cls, text) => {
 
 const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 const countLine = (n, b, at) => `Updated ${clock(at)} · ${n} open · ${b} ${b === 1 ? 'bot' : 'bots'}`
+// The two pages drawn from the Status read, which they keep current while open.
+const readsStatus = (view) => view === 'status' || view === 'usage'
 /** What on screen is old or still on its way, for the end of the status line. */
 function freshness(data) {
   const said = []
@@ -46,6 +48,7 @@ function freshness(data) {
 }
 /** The status line. Board and Archive count what they show; the Bots tab still counts every bot. */
 function headline(data, view) {
+  if (view === 'usage' && data.usageKnown) return `Limits read ${clock(data.detailsAt ?? data.fetchedAt)}${freshness(data)}`
   const src = view === 'board' || view === 'archive' ? forBoard(data) : data
   return countLine(src.items.length, src.bots, data.fetchedAt) + freshness(data)
 }
@@ -164,59 +167,70 @@ export function until(at, now) {
   return d < 2 && h % 24 ? `in ${d}d ${h % 24}h` : `in ${d}d`
 }
 
-/** Small bars for one window's recent readings (latest per hour or day; a gap is a stub), then the pace.
- *  With too little data it says so; it never guesses. */
-function trendBlock(name, label, t, perDay) {
-  const box = el('div', 'trend')
-  const readings = t && Array.isArray(t.bars) ? t.bars : []
-  const real = readings.filter((b) => b !== null).length
+const HISTORY = {
+  session: { label: 'Last 24 hours', unit: '% of session limit', window: 'session window', span: '24-hour', ago: '24h ago', last: '24 hours', bucket: 'h', buckets: 'hours', per: 'an hour', times: 1 },
+  weekly: { label: 'Last 14 days', unit: '% of week limit', window: 'weekly window', span: '14-day', ago: '14d ago', last: '14 days', bucket: 'd', buckets: 'days', per: 'a day', times: 24 }
+}
+
+function pace(t, h) {
+  if (t.verdict === 'full') return 'Used up.'
+  if (!['steady', 'runs-out', 'lasts'].includes(t.verdict)) return 'Not enough data for a pace.'
+  const rate = t.pace * h.times
+  return `${rate < 1 ? 'Under 1' : `About ${Math.round(rate)}`}% ${h.per}.`
+}
+
+/** One window's history: a bar per hour or day holding its last reading, a hatched slot where there is
+ *  none, and a line where the window reset. With nothing to draw it says why; it never guesses. */
+function historyBlock(provider, key, has, t) {
+  const h = HISTORY[key]
+  const box = el('section', 'hist')
+  const head = el('div', 'hist-head')
+  head.append(el('h4', 'hist-label', h.label), el('span', 'hist-unit', h.unit))
+  box.append(head)
+  const say = (text) => (box.append(el('p', 'hist-empty', text)), box)
+  if (!has) return say(`${providerName(provider)} reports no ${h.window}, so there is no ${h.span} history here.`)
+  if (!t) return say('History could not be read. Current limits are still shown.')
+  if (!t.readings) return say(`No readings in the last ${h.last}. That does not mean nothing was used.`)
+  if (t.only) return say(`One reading so far (${t.only.percent}% used, ${exact(t.only.at)}). Two are needed to draw a history.`)
+  const n = t.bars.length
   const spark = el('div', 'spark')
-  if (real < 2) spark.className = 'spark spark-empty'
-  else {
-    spark.setAttribute('role', 'img')
-    spark.setAttribute('aria-label', `${name} ${label.toLowerCase()} used, ${t.label.toLowerCase()}: ${readings.map((b) => (b === null ? 'no reading' : `${b}%`)).join(', ')}`)
-    for (const b of readings) {
-      const bar = el('span', b === null ? 'spark-bar spark-gap' : 'spark-bar')
-      bar.style.setProperty('--h', String(b === null ? 0 : Math.max(2, b)))
-      spark.append(bar)
-    }
-  }
-  let line = 'Not enough data yet.'
-  if (t && t.verdict === 'full') line = 'Used up.'
-  else if (t && ['steady', 'runs-out', 'lasts'].includes(t.verdict)) {
-    const rate = perDay ? t.pace * 24 : t.pace
-    line = `${rate < 1 ? 'Under 1' : `About ${Math.round(rate)}`}% ${perDay ? 'a day' : 'an hour'}.`
-  }
-  // The label and bar space are always there, so the two windows line up.
-  box.append(el('p', 'trend-label', (t && t.label) || (perDay ? 'Last 14 days' : 'Last 24 hours')), spark, el('p', 'trend-text', line))
+  spark.setAttribute('role', 'img')
+  spark.setAttribute('aria-label', `${provider} ${key} used, ${h.label.toLowerCase()}: ${t.bars.map((b) => (b === null ? 'no reading' : `${b}%`)).join(', ')}`)
+  t.bars.forEach((b, i) => {
+    const slot = el('span', `slot${b === null ? ' slot-gap' : ''}${t.resets?.includes(i) ? ' slot-reset' : ''}`)
+    const ago = n - 1 - i
+    slot.title = `${ago ? `${ago}${h.bucket} ago` : 'Latest'}: ${b === null ? 'no reading' : `${b}% used`}`
+    const bar = el('span', 'spark-bar')
+    if (b !== null) bar.style.setProperty('--h', String(b))
+    slot.append(bar)
+    spark.append(slot)
+  })
+  const scale = el('div', 'hist-scale')
+  scale.setAttribute('aria-hidden', 'true')
+  scale.append(el('span', null, '100%'), el('span', null, '0'))
+  const plot = el('div', 'hist-plot')
+  plot.append(spark, scale)
+  const axis = el('div', 'hist-axis')
+  axis.setAttribute('aria-hidden', 'true')
+  axis.append(el('span', null, h.ago), el('span', null, 'now'))
+  box.append(plot, axis, el('p', 'hist-stats', `Highest reading ${t.peak}% · read in ${t.readings} of ${n} ${h.buckets}. ${pace(t, h)}`))
   return box
 }
 
-/** One provider's card: a line per window with how much is used and when it resets, and a warning only
- *  when a window is used up or will run out first. The whole card opens its history. `ticks` collects
- *  the functions that rewrite the relative times. */
-function usageCard(u, tr, open, ticks, now) {
-  const details = el('details', 'usage-more')
-  details.open = open.has(u.provider)
-  details.addEventListener('toggle', () => (details.open ? open.add(u.provider) : open.delete(u.provider)))
-  const summary = el('summary', 'usage-summary')
-  summary.id = `usage-${u.provider}`
-  const name = el('span', 'usage-name', u.provider)
-  const chev = el('span', 'usage-chev')
-  chev.setAttribute('aria-hidden', 'true')
-  const top = el('span', 'usage-top')
-  top.append(name, chev)
-  summary.append(top)
-  const said = [] // the screen reader label, one part per line and warning
+/** One provider's card: a line per window with how much is used and when it resets, a warning only
+ *  when a window is used up or will run out first, and both histories. `ticks` collects the functions
+ *  that rewrite the relative times. */
+function usageCard(u, tr, ticks, now) {
+  const top = el('div', 'usage-top')
+  top.append(el('h3', 'usage-name', u.provider))
   const alerts = []
-  const trends = el('div', 'trends')
   for (const [key, label, w] of [['session', 'Session', u.session], ['weekly', 'Week', u.weekly]]) {
     if (!w) continue
     const t = tr ? tr[key] : null
     const used = percent(w)
     const out = used === 100
     const runsOut = !out && t && t.verdict === 'runs-out' && t.runsOutAt ? t.runsOutAt : null
-    const row = el('span', `usage-line${out ? ' is-out' : runsOut ? ' is-warn' : ''}`)
+    const row = el('div', `usage-line${out ? ' is-out' : runsOut ? ' is-warn' : ''}`)
     const track = el('span', 'meter-track')
     track.setAttribute('role', 'meter')
     track.setAttribute('aria-label', `${u.provider} ${label.toLowerCase()} used`)
@@ -228,7 +242,7 @@ function usageCard(u, tr, open, ticks, now) {
     track.append(fill)
     const reset = el('span', 'usage-reset')
     row.append(el('span', 'usage-window', label), track, el('span', 'usage-used', `${used}%`), reset)
-    summary.append(row)
+    top.append(row)
     if (w.resetsAt) {
       reset.title = `Resets ${exact(w.resetsAt)}`
       const icon = el('span', null, '↻ ')
@@ -237,9 +251,8 @@ function usageCard(u, tr, open, ticks, now) {
       reset.append(icon, el('span', 'sr-only', 'resets '), time)
       ticks.push(() => (time.textContent = until(w.resetsAt, now())))
     }
-    said.push(() => `${label} ${used}% used${w.resetsAt ? `, resets ${until(w.resetsAt, now())}, ${exact(w.resetsAt)}` : ''}`)
     if (out || runsOut) {
-      const alert = el('span', `usage-alert${out ? ' is-out' : ''}`)
+      const alert = el('p', `usage-alert${out ? ' is-out' : ''}`)
       const at = out ? w.resetsAt : runsOut
       if (at) alert.title = out ? `Resets ${exact(at)}` : `Runs out around ${exact(at)}, resets ${exact(t.resetsAt)}`
       const words = () => {
@@ -247,22 +260,18 @@ function usageCard(u, tr, open, ticks, now) {
         return at > now() ? `${label} runs out ${until(at, now())}, before reset` : `${label} may have run out`
       }
       ticks.push(() => (alert.textContent = `${out ? '✕' : '⚠'} ${words()}`))
-      said.push(() => `${words()}${at ? `, ${exact(at)}` : ''}`)
       alerts.push(alert)
     }
-    trends.append(trendBlock(u.provider, key === 'session' ? 'Session' : 'Weekly', t, key === 'weekly'))
   }
-  summary.append(...alerts)
-  ticks.push(() => summary.setAttribute('aria-label', `${[u.provider, ...said.map((f) => f())].join('. ')}. History`))
-  details.append(summary, trends)
+  top.append(...alerts)
   const li = el('li', 'usage-row')
-  li.append(details)
+  li.append(top, historyBlock(u.provider, 'session', Boolean(u.session), tr?.session), historyBlock(u.provider, 'weekly', Boolean(u.weekly), tr?.weekly))
   return li
 }
 
-/** A column with one card per provider Orca reports; not tied to any item. `open` holds the providers
- *  whose history is showing, so it survives redraws. `tick()` brings the relative times up to date. */
-function usageSection(usage, trend = [], open, now) {
+/** One card per provider Orca reports; not tied to any item. `tick()` brings the relative times up
+ *  to date. */
+function usageSection(usage, trend, now) {
   const sec = el('section', 'usage')
   sec.setAttribute('aria-labelledby', 'usage-head')
   const h = el('h2', 'section-head', 'Usage')
@@ -273,8 +282,17 @@ function usageSection(usage, trend = [], open, now) {
   head.append(h, key)
   const list = el('ul', 'usage-list')
   const ticks = []
-  for (const u of usage) list.append(usageCard(u, Array.isArray(trend) ? trend.find((x) => x && x.provider === u.provider) : null, open, ticks, now))
-  sec.append(head, list)
+  for (const u of usage) list.append(usageCard(u, Array.isArray(trend) ? trend.find((x) => x && x.provider === u.provider) : null, ticks, now))
+  const legend = el('p', 'usage-legend')
+  for (const [cls, text] of [['lg-bar', 'Last reading in that hour or day'], ['lg-gap', 'No reading (not zero)'], ['lg-reset', 'Window reset']]) {
+    const item = el('span')
+    const swatch = el('i', `lg ${cls}`)
+    swatch.setAttribute('aria-hidden', 'true')
+    item.append(swatch, el('span', null, text))
+    legend.append(item)
+  }
+  legend.append(el('span', null, 'History is how full a limit was, not how much was used in total. Do not add bars or compare providers.'))
+  sec.append(head, list, legend)
   const tick = () => ticks.forEach((f) => f())
   tick()
   return { node: sec, tick }
@@ -943,13 +961,12 @@ const withTimeout = (p, ms) =>
 /** `request()` resolves with the worker's `board.read` answer; nothing else supplies data. */
 export function mount(root, request, { timeoutMs = 30000, openExternal, subscribe, saveAs, fullView = false, now = Date.now, every = setInterval } = {}) {
   root.classList.add('by')
-  let view = 'board' // board | status | bots | archive
+  let view = 'board' // board | status | usage | bots | archive
   let busy = false
   let detail = null // { item, phase: loading | ok | error, data?, message?, note? } while one item is open
   let botPage = null // { bot, tab, filter, cache } while one bot's page is open, under any open item
   let state = { phase: 'loading' } // loading | ok | error
   const draft = {} // Design a bot form text, kept in memory between redraws
-  const usageOpen = new Set() // providers whose usage history is showing
   let usageTick = null
   // Which bots and projects the board and Archive show. Memory only, so it survives live updates.
   const selection = createSelection()
@@ -980,7 +997,9 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   attention.hidden = true
   const needsCount = el('span', 'count count-warn')
   needsCount.hidden = true
-  for (const [id, label] of [['board', 'Board'], ['status', 'Status'], ['bots', 'Bots'], ['archive', 'Archive']]) {
+  const limitCount = el('span', 'count count-warn')
+  limitCount.hidden = true
+  for (const [id, label] of [['board', 'Board'], ['status', 'Status'], ['usage', 'Usage'], ['bots', 'Bots'], ['archive', 'Archive']]) {
     const b = el('button', 'view')
     b.type = 'button'
     b.addEventListener('click', () => {
@@ -991,11 +1010,12 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       detailSeq += 1
       botPage = null
       if (state.phase === 'ok') draw()
-      if (id === 'status') readStatusPage()
+      if (readsStatus(id)) readStatusPage()
     })
     b.append(icon(id, 15, 'view-icon'), el('span', null, label))
     if (id === 'board') b.append(needsCount)
     if (id === 'status') b.append(attention)
+    if (id === 'usage') b.append(limitCount)
     viewButtons[id] = b
     views.append(b)
   }
@@ -1053,7 +1073,12 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   detailBox.hidden = true
   const statusView = createStatusView({ request, openExternal, timeoutMs, now, onChange: () => showStatus() })
   statusView.node.hidden = true
-  root.append(head, fullNote, back, message, search, filterBox, board, done, archive, botsBox, statusView.node, detailBox)
+  // The cards are drawn from the board read; Weekly limits under them keeps its own node, and focus.
+  const usageWrap = el('div', 'usage-wrap')
+  usageWrap.hidden = true
+  const usageCards = el('div', 'usage-cards')
+  usageWrap.append(usageCards, statusView.limitsNode)
+  root.append(head, fullNote, back, message, search, filterBox, board, done, archive, botsBox, statusView.node, usageWrap, detailBox)
 
   /** The Board tab's count: the Needs you items the board shows, whatever the filter. */
   function showNeeds() {
@@ -1064,13 +1089,18 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     else viewButtons.board.removeAttribute?.('aria-label')
   }
 
-  /** The tab's problem count, and the header line while the Status page is open. */
+  /** The two tabs' problem counts, and the header line while the Status page is open. */
   function showStatus() {
     const n = statusView.attention()
     attention.hidden = !n
     attention.textContent = n ? String(n) : ''
     if (n === null) viewButtons.status.removeAttribute?.('aria-label')
     else viewButtons.status.setAttribute('aria-label', n ? `Status, ${n} need attention` : 'Status')
+    const limits = statusView.usageAttention()
+    limitCount.hidden = !limits
+    limitCount.textContent = limits ? String(limits) : ''
+    if (limits) viewButtons.usage.setAttribute('aria-label', `Usage, ${limits} need attention`)
+    else viewButtons.usage.removeAttribute?.('aria-label')
     if (view === 'status' && !detail && state.phase === 'ok' && statusView.headline()) fresh.textContent = statusView.headline()
   }
 
@@ -1157,13 +1187,13 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('blur', closeMenu)
 
   function drawDetail() {
-    board.hidden = done.hidden = archive.hidden = botsBox.hidden = search.hidden = filterBox.hidden = statusView.node.hidden = true
+    board.hidden = done.hidden = archive.hidden = botsBox.hidden = search.hidden = filterBox.hidden = statusView.node.hidden = usageWrap.hidden = true
     views.hidden = false
     for (const id of Object.keys(viewButtons)) viewButtons[id].setAttribute('aria-pressed', String(view === id))
     notice.hidden = true
     message.hidden = true
     back.hidden = false
-    back.textContent = detail.prev ? `← Back to #${detail.prev.item.number}` : `← Back to ${botPage ? botPage.bot : view === 'archive' ? 'Archive' : view === 'bots' ? 'Bots' : view === 'status' ? 'Status' : 'Board'}`
+    back.textContent = detail.prev ? `← Back to #${detail.prev.item.number}` : `← Back to ${botPage ? botPage.bot : view === 'archive' ? 'Archive' : view === 'bots' ? 'Bots' : view === 'status' ? 'Status' : view === 'usage' ? 'Usage' : 'Board'}`
     detailBox.hidden = false
     const { item, phase } = detail
     if (phase === 'loading') return void detailBox.replaceChildren(el('p', 'info', `Reading item #${item.number}…`))
@@ -1207,7 +1237,8 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     archive.replaceChildren()
     botsBox.replaceChildren()
     filterBox.replaceChildren()
-    board.hidden = done.hidden = archive.hidden = botsBox.hidden = filterBox.hidden = statusView.node.hidden = true
+    usageCards.replaceChildren()
+    board.hidden = done.hidden = archive.hidden = botsBox.hidden = filterBox.hidden = statusView.node.hidden = usageWrap.hidden = true
     // Hiding the search box, even for a moment, takes its focus, so a Board redraw leaves it shown.
     if (state.phase !== 'ok' || view !== 'board' || botPage) search.hidden = true
     views.hidden = state.phase !== 'ok'
@@ -1234,19 +1265,25 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     doneUntil = recent.reduce((at, i) => Math.min(at, i.closedAt + DONE_MS), Infinity)
     fresh.textContent = headline(data, view)
     showNeeds()
-    const section = data.usage.length ? usageSection(data.usage, data.usageTrend, usageOpen, now) : null
+    const section = data.usage.length ? usageSection(data.usage, data.usageTrend, now) : null
     usageTick = section?.tick ?? null
-    statusView.setUsage({ node: view === 'status' ? section?.node ?? null : null, problems: usageProblems(data.usage, data.usageTrend, now(), until) })
-    // Drawn even while hidden, so the usage panel is only ever on the page you are looking at.
+    statusView.setUsage({ problems: usageProblems(data.usage, data.usageTrend, now(), until) })
+    // Drawn even while hidden, so both tabs have their counts.
     statusView.draw()
     showStatus()
     if (view === 'status') {
       statusView.node.hidden = false
+      return
+    }
+    if (view === 'usage') {
+      usageWrap.hidden = false
+      if (section) usageCards.replaceChildren(section.node)
+      else if (data.usageKnown) usageCards.replaceChildren(el('p', 'info', 'Orca reports no provider limits.'))
       if (data.detailsPending) {
         notice.textContent = 'Reading usage…'
         notice.hidden = false
       }
-      // The Status line is this page's own, so old usage is dated here.
+      // Usage comes with the slower part of the board read, so old numbers are dated here.
       else if (data.detailsAt && data.fetchedAt - data.detailsAt >= 60000) {
         notice.textContent = `Usage as of ${clock(data.detailsAt)}.`
         notice.hidden = false
@@ -1255,7 +1292,6 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
         notice.textContent = data.detailsFailed ? 'Workers, projects, usage and Done could not be read.' : 'Usage could not be read.'
         notice.hidden = false
       }
-      showStatus()
       return
     }
     const warnings = []
@@ -1463,7 +1499,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       load({ silent: true })
       // Before the lanes are up, Status waits for them.
       if (state.phase === 'loading') return
-      if (!detail && (view === 'status' || now() - statusReadAt >= STATUS_EVERY_MS)) readStatusPage()
+      if (!detail && (readsStatus(view) || now() - statusReadAt >= STATUS_EVERY_MS)) readStatusPage()
       else statusStale = true
     })
   }
@@ -1472,7 +1508,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   if (typeof document.addEventListener === 'function') document.addEventListener('visibilitychange', () => usageTick?.())
   every(() => {
     if (detail || (typeof document !== 'undefined' && document.hidden)) return
-    if (view === 'status') {
+    if (readsStatus(view)) {
       readStatusPage()
       load({ silent: true })
     } else {

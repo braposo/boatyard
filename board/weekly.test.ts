@@ -120,7 +120,7 @@ test('an open chat stays where it is past the line or turned off; the hard limit
   for (const [u, e] of [[{ claude: 82, codex: 10 }, eff()], [{ claude: 50, codex: 10 }, eff({ avoid: ['claude'] })]] as const) {
     const d: any = decide({ ...base, usage: usage(u), eff: e })
     assert.equal(d.change, false)
-    assert.match(d.note, /stays until you choose on Status/)
+    assert.match(d.note, /stays until you choose on Usage/)
   }
   const hard: any = decide({ ...base, usage: usage({ claude: 99, codex: 10 }), eff: eff() })
   assert.equal(hard.change, true)

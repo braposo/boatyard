@@ -32,7 +32,8 @@ test('samples older than 14 days are pruned, and a provider with none left disap
 })
 
 test('the per-provider list is capped', () => {
-  const rows = Array.from({ length: MAX_SAMPLES + 50 }, (_, i) => ({ t: T0 + i * 60000, s: 1, sr: T0 + HOUR_MS, w: null, wr: null }))
+  // A new window at every reading, which thinning has to keep, so only the ceiling is left.
+  const rows = Array.from({ length: MAX_SAMPLES + 50 }, (_, i) => ({ t: T0 + i * 60000, s: i % 2 ? 1 : 50, sr: T0 + i * HOUR_MS, w: null, wr: null }))
   const h = addSnapshot({ claude: rows }, [use([2, T0 + HOUR_MS], null)], T0 + (MAX_SAMPLES + 50) * 60000)
   assert.equal(h.claude.length, MAX_SAMPLES)
   assert.equal(h.claude[MAX_SAMPLES - 1].s, 2)
@@ -199,4 +200,90 @@ test('nothing is recorded when usage is empty, and corrupt stored history is rep
 
 test('toStored wraps the history with a version', () => {
   assert.deepEqual(toStored({}), { v: 1, providers: {} })
+})
+
+// Four providers read every minute, the fastest a sample is kept, for 14 days and a little more.
+test('14 days of four providers at the fastest cadence fit both caps and keep what the cards show', () => {
+  const MINUTE = 60000
+  const names = ['claude', 'codex', 'grok', 'antigravity']
+  const start = T0 - (T0 % DAY_MS)
+  const minutes = 14 * 24 * 60 + 90
+  // A session fills over 5 hours and a week over 7 days; Antigravity starts idle at 0%, and Codex is
+  // not read for two days.
+  const session = (i: number) => (i < 300 ? 0 : Math.min(100, ((i % 300) / 300) * 80 + (i % 997 === 0 ? 15 : 0)))
+  const week = (i: number) => ((i % 10080) / 10080) * 90
+  const sessionReset = (i: number) => start + (Math.floor(i / 300) + 1) * 5 * HOUR_MS
+  const weekReset = (i: number) => start + (Math.floor(i / 10080) + 1) * 7 * DAY_MS
+  const away = (name: string, i: number) => name === 'codex' && i >= 5 * 1440 && i < 7 * 1440
+  let h: any = {}
+  const truth: Record<string, any[]> = Object.fromEntries(names.map((n) => [n, []]))
+  for (let i = 0; i <= minutes; i += 1) {
+    const t = start + i * MINUTE
+    const usage = names.filter((n) => !away(n, i)).map((n) => use(n === 'grok' ? null : [session(i), sessionReset(i)], [week(i), weekReset(i)], n))
+    h = addSnapshot(h, usage, t)
+    for (const u of usage) truth[u.provider].push({ t, s: u.session ? u.session.usedPercent : null, sr: u.session ? u.session.resetsAt : null, w: u.weekly!.usedPercent, wr: u.weekly!.resetsAt })
+  }
+  const now = start + minutes * MINUTE
+  assert.ok(new TextEncoder().encode(JSON.stringify(toStored(h))).length <= 262144 - 1024)
+  for (const n of names) {
+    const rows = h[n]
+    assert.ok(rows.length <= MAX_SAMPLES, n)
+    assert.ok(now - rows[0].t > 13.9 * DAY_MS, `${n} keeps 14 days`)
+    const real = new Map(truth[n].map((r) => [r.t, r]))
+    assert.ok(rows.every((r: any) => JSON.stringify(r) === JSON.stringify(real.get(r.t))), `${n}: every kept reading was taken`)
+    for (const key of ['session', 'weekly'] as const) {
+      if (n === 'grok' && key === 'session') continue
+      const got: any = analyzeWindow(rows, key, now)
+      const want: any = analyzeWindow(truth[n].filter((r) => r.t > now - KEEP_MS), key, now)
+      assert.deepEqual(got.bars.map((b: any) => b === null), want.bars.map((b: any) => b === null), `${n} ${key} gaps`)
+      assert.equal(got.readings, want.readings, `${n} ${key} readings`)
+      assert.equal(got.peak, want.peak, `${n} ${key} highest`)
+      assert.deepEqual(got.resets, want.resets, `${n} ${key} resets`)
+      assert.deepEqual([got.verdict, got.percent], [want.verdict, want.percent], `${n} ${key} verdict`)
+      // A thinned bucket's last reading is at most an hour older than the true one.
+      const slack = key === 'weekly' ? 2 : 3
+      got.bars.forEach((b: any, i: number) => b === null || Math.abs(b - want.bars[i]) <= slack || (session(0) === 0 && key === 'session') || assert.fail(`${n} ${key} bar ${i}: ${b} for ${want.bars[i]}`))
+    }
+  }
+  assert.equal(analyzeWindow(h.codex, 'weekly', now).bars.filter((b) => b === null).length > 0, true)
+})
+
+test('stored history from before thinning is thinned, not refilled', () => {
+  const rows = Array.from({ length: 1500 }, (_, i) => ({ t: T0 + i * 5 * 60000, s: null, sr: null, w: 10, wr: T0 + 9 * DAY_MS }))
+  const now = T0 + 1500 * 5 * 60000
+  const next = addSnapshot({ claude: rows }, [], now)
+  assert.ok(next.claude.length < 400)
+  assert.equal(next.claude[0].t, T0 + 11 * 5 * 60000) // the last reading of the first hour, not a made one
+  assert.ok(next.claude.every((r: any) => rows.includes(r)))
+})
+
+test('a reset is marked when the old window ended or the percent fell, not when the reset time drifts', () => {
+  const at = (i: number, s: number, sr: number) => ({ t: T0 + i * HOUR_MS, s, sr, w: null, wr: null })
+  const drift = [at(0, 0, T0 + 5 * HOUR_MS), at(1, 0, T0 + 6 * HOUR_MS)]
+  assert.deepEqual(analyzeWindow(drift, 'session', T0 + HOUR_MS).resets, [])
+  const early = [at(0, 60, T0 + 5 * HOUR_MS), at(1, 2, T0 + 6 * HOUR_MS)]
+  assert.deepEqual(analyzeWindow(early, 'session', T0 + HOUR_MS).resets, [23])
+  const ended = [at(0, 0, T0 + HOUR_MS / 2), at(2, 0, T0 + 7 * HOUR_MS)]
+  assert.deepEqual(analyzeWindow(ended, 'session', T0 + 2 * HOUR_MS).resets, [23])
+})
+
+test('a reading Orca has not fetched again adds nothing, and a fetched one is stamped when it was read', () => {
+  const fetched = (at: number) => [{ ...use([10, T0 + HOUR_MS], null), updatedAt: at }]
+  let h = addSnapshot({}, fetched(T0 - 5000), T0)
+  assert.equal(h.claude[0].t, T0 - 5000)
+  h = addSnapshot(h, fetched(T0 - 5000), T0 + HOUR_MS)
+  assert.equal(h.claude.length, 1)
+  h = addSnapshot(h, fetched(T0 + HOUR_MS), T0 + HOUR_MS)
+  assert.equal(h.claude.length, 2)
+  assert.deepEqual(addSnapshot({}, fetched(T0 - KEEP_MS), T0), {})
+})
+
+test('a history that could not be read is not saved over', async () => {
+  const host = mockHost({ results: { 'storage.get': () => { throw new Error('busy') } } })
+  const worker = await mountWorker({ default: createActivate({ defaults: settingsStub, read: async () => board, now: () => T0 }) }, { host })
+  const out: any = await worker.request('board.read')
+  assert.equal(out.ok, true)
+  assert.equal(out.usageTrend, null)
+  assert.ok(!host.data().storage[HISTORY_KEY])
+  await worker.deactivate()
 })

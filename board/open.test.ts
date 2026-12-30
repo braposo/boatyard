@@ -298,12 +298,12 @@ test('usage history is still sampled from events, one command at most every five
   await p.worker.deactivate()
 })
 
-test('the Status tab says how old the usage it shows is', async () => {
+test('the Usage tab says how old the usage it shows is', async () => {
   const root = new Node_('div')
   const old = { ...partial, detailsPending: undefined, fetchedAt: 10 * 60000, detailsAt: 60000, finishedKnown: true, usageKnown: true, usage: [{ provider: 'claude', session: { usedPercent: 40, resetsAt: 9e9 }, weekly: null }] }
   mount(root as any, strict(async (n: string) => (n === 'board.read' ? old : { ok: false })))
   await tick()
-  root.find((n) => n.tag === 'button' && n.textContent === 'Status')!.click()
+  root.find((n) => n.tag === 'button' && n.textContent === 'Usage')!.click()
   await tick()
   assert.match(root.textContent, /Usage as of /)
 })

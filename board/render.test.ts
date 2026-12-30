@@ -210,9 +210,9 @@ test('the real worker answer renders four lanes, the Done list and usage, with n
   assert.equal(root.find((n) => n.id === 'tab-done'), null)
   // Every column is on the page at both widths, in this order; there is no tab switcher.
   assert.deepEqual(all(root, (n) => n.className === 'lane').map((n) => n.dataset.lane), ['planned', 'in_progress', 'waiting', 'needs_you'])
-  // Usage is on the Status page, not the board: one card per provider Orca reports, tied to no item.
+  // Usage is on its own page, not the board: one card per provider Orca reports, tied to no item.
   assert.equal(root.find((n) => n.className === 'usage'), null)
-  switchOf(root, 'Status').click()
+  switchOf(root, 'Usage').click()
   const usage = root.find((n) => n.className === 'usage')!.textContent
   assert.ok(usage.includes('claude') && usage.includes('Session 36%') && usage.includes('Week 51%') && usage.includes('codex') && usage.includes('Session 100%') && usage.includes('resets'))
   assert.ok(!usage.includes('gemini'))
@@ -248,7 +248,7 @@ test('Archive lists finished items older than the cutoff, newest first, with out
   const root = new Node_('div')
   mount(root as any, strict(() => worker.request('board.read')))
   await settle()
-  assert.deepEqual(all(root, (n) => n.tag === 'button' && n.className.includes('view')).map((b) => b.textContent), ['Board 1', 'Status', 'Bots', 'Archive'])
+  assert.deepEqual(all(root, (n) => n.tag === 'button' && n.className.includes('view')).map((b) => b.textContent), ['Board 1', 'Status', 'Usage 1', 'Bots', 'Archive'])
   switchOf(root, 'Archive').click()
   const rows = root.find((n) => n.className === 'archive')!
   const list: Node_[] = []
@@ -392,7 +392,7 @@ test('cards put the title first and one meta line after it, with no repeated sta
   const tags = all(root, (n) => n.className === 'st-pill bot-pill')
   assert.ok(tags.length >= 6)
   // Usage meters are real meters with a value.
-  switchOf(root, 'Status').click()
+  switchOf(root, 'Usage').click()
   const meters = all(root, (n) => n.attrs.role === 'meter')
   assert.ok(meters.length >= 4 && meters.every((m) => m.attrs['aria-valuenow'] !== undefined))
   await worker.deactivate()
@@ -441,7 +441,7 @@ test('the detail names who wrote what, sets owner entries apart, groups by day a
   await worker.deactivate()
 })
 
-test('usage shows a trend per provider: an estimate when the readings support it, "not enough data yet" otherwise', async () => {
+test('usage shows both histories per provider: stats from the readings, and why when there are none', async () => {
   const now = Date.now()
   const H = 3600000
   const rows = Array.from({ length: 7 }, (_, i) => ({ t: now - 3600000 + i * 600000 - 1000, s: 20 + i * 2, sr: now + 6 * H, w: 10, wr: now + 2 * DAY }))
@@ -456,17 +456,20 @@ test('usage shows a trend per provider: an estimate when the readings support it
   const root = new Node_('div')
   mount(root as any, strict(() => worker.request('board.read')))
   await settle()
-  switchOf(root, 'Status').click()
+  switchOf(root, 'Usage').click()
   const rowsEl = all(root, (n) => n.className === 'usage-row')
   assert.equal(rowsEl.length, 2)
   const claude = rowsEl[0].textContent
   assert.ok(claude.includes('Session runs out in 5h 40m, before reset') && claude.includes('About 12% an hour'), claude)
-  assert.ok(claude.includes('Not enough data yet.')) // the weekly window has only an hour of readings
+  assert.ok(claude.includes('Highest reading 90% · read in 3 of 24 hours') || claude.includes('Highest reading 90% · read in 2 of 24 hours'), claude)
+  assert.ok(claude.includes('Highest reading 10% · read in 1 of 14 days. Not enough data for a pace.'), claude) // only an hour of weekly readings
   const codex = rowsEl[1].textContent
-  assert.ok(codex.includes('Not enough data yet.'), codex)
+  // One reading in the session, and no weekly window at all: neither is drawn, and neither borrows the other.
+  assert.ok(codex.includes('One reading so far (5% used'), codex)
+  assert.ok(codex.includes('Codex reports no weekly window, so there is no 14-day history here.'), codex)
   assert.ok(!codex.includes('runs out'))
   const sparks = all(root, (n) => n.attrs.role === 'img')
-  assert.ok(sparks.length === 1 && sparks.every((s) => /used/.test(s.attrs['aria-label'])))
+  assert.ok(sparks.length === 2 && sparks.every((s) => /used/.test(s.attrs['aria-label'])))
   await worker.deactivate()
 })
 
@@ -554,7 +557,7 @@ test('relative times are short: minutes, hours, then days, and "now" once passed
   assert.deepEqual([0, -M, 30000, 45 * M, 190 * M, 180 * M, 30 * 60 * M, 48 * 60 * M, 101 * 60 * M].map((ms) => until(ms, 0)), ['now', 'now', 'in 1m', 'in 45m', 'in 3h 10m', 'in 3h', 'in 1d 6h', 'in 2d', 'in 4d'])
 })
 
-test('the usage card warns only when used up, counts down while open, and keeps history open across refreshes', async () => {
+test('the usage card warns only when used up, counts down while open, and both histories stay on the card', async () => {
   const M = 60000
   let now = Date.now()
   const usage = [{ provider: 'codex', session: { usedPercent: 92, resetsAt: now + 190 * M }, weekly: { usedPercent: 100, resetsAt: now + 101 * 60 * M } }]
@@ -563,8 +566,8 @@ test('the usage card warns only when used up, counts down while open, and keeps 
   const root = new Node_('div')
   mount(root as any, strict(answer), { now: () => now, every: ((f: Function) => { ticks.push(f) }) as any })
   await settle()
-  switchOf(root, 'Status').click()
-  const summary = () => root.find((n) => n.className === 'usage-summary')!
+  switchOf(root, 'Usage').click()
+  const summary = () => root.find((n) => n.className === 'usage-row')!
   const alerts = () => all(root, (n) => n.className.startsWith('usage-alert')).map((n) => n.textContent)
   // 92% used is not a warning by itself; 100% is.
   assert.deepEqual(alerts(), ['✕ Week used up, back in 4d'])
@@ -574,20 +577,75 @@ test('the usage card warns only when used up, counts down while open, and keeps 
   assert.deepEqual(texts('usage-used').map((n) => n.textContent), ['92%', '100%'])
   assert.equal(root.find((n) => n.className === 'usage-key')!.textContent, '% used · ↻ resets')
   assert.deepEqual(texts('meter-track').map((n) => [n.attrs['aria-label'], n.attrs['aria-valuenow']]), [['codex session used', '92'], ['codex week used', '100']])
-  assert.ok(summary().attrs['aria-label'].includes('Week 100% used, resets '))
-  assert.ok(summary().attrs['aria-label'].startsWith('codex. Session 92% used, resets in 3h 10m, '))
   assert.ok(all(root, (n) => n.title.startsWith('Resets ')).length === 3) // two times and the warning carry the date
   now += 11 * M
   ticks.forEach((f) => f())
-  assert.ok(summary().textContent.includes('in 2h 59m') && summary().attrs['aria-label'].includes('in 2h 59m'))
-  const more = () => root.find((n) => n.className === 'usage-more')! as any
-  assert.equal(more().open, false)
-  more().open = true
-  for (const f of more().handlers.toggle) f()
+  assert.ok(summary().textContent.includes('in 2h 59m'))
   refreshOf(root).click()
   await settle()
-  assert.equal(more().open, true)
-  assert.equal(summary().id, 'usage-codex') // an event refresh finds it again to put focus back
+  assert.equal(all(root, (n) => n.className === 'hist').length, 2)
+  assert.equal(root.find((n) => n.tag === 'details' || n.tag === 'summary'), null)
+})
+
+test('Usage holds four provider cards, the warnings count and Weekly limits, and Status holds none of it', async () => {
+  const H = 3600000
+  const now = Date.now()
+  const win = (p: number, at: number) => ({ usedPercent: p, resetsAt: at })
+  const usage = [
+    { provider: 'claude', session: win(20, now + H), weekly: win(30, now + 40 * H) },
+    { provider: 'codex', session: win(100, now + H), weekly: win(30, now + 40 * H) },
+    { provider: 'grok', session: null, weekly: win(91, now + 40 * H) },
+    { provider: 'antigravity', session: win(0, now + H), weekly: win(88, now + 40 * H) }
+  ]
+  const trend = usage.map((u) => ({ provider: u.provider, session: u.session ? { bars: [...Array(22).fill(null), 0, 0], readings: 2, peak: 0, samples: 2, only: null, resets: [23], verdict: null } : null, weekly: { bars: Array(14).fill(null), readings: 0, peak: null, samples: 0, only: null, resets: [], verdict: null } }))
+  const board = { ok: true, items: [], finished: [], finishedKnown: true, usage, usageTrend: trend, usageKnown: true, bots: 1, botNames: ['Alpha'], skippedBots: 0, hidden: 0, finishedHidden: 0, fetchedAt: now, workersRead: 0, workersTotal: 0 }
+  const paused = [{ id: 'grok', name: 'Grok', used: 91, resetsAt: now + 40 * H, choice: null, excluded: false, past: true, atLimit: false, limit: 98, chats: [], more: 0, omitted: 0, byFamily: false, anyModel: false, listedAbove: false }]
+  let workerReads = 0
+  const asked: any[] = []
+  const answers = async (n: string, i?: any) => {
+    if (n === 'board.read') return board
+    if (n === 'workers.read') return (workerReads += 1), { ok: true, fetchedAt: now, chats: [], running: [], finished: [], paused, bots: ['Alpha'], idle: [] }
+    asked.push([n, i])
+    return n === 'action.plan' ? { ok: true, token: 't1', summary: ['Allow Grok.'] } : { ok: true, message: 'Allowed.' }
+  }
+  const root = new Node_('div')
+  const ticks: [Function, number][] = []
+  mount(root as any, strict(answers), { every: ((f: Function, ms: number) => { ticks.push([f, ms]) }) as any })
+  await settle()
+  // A node that is hidden reads as empty, so each page is judged by what it shows.
+  const tab = switchOf(root, 'Usage')
+  assert.equal(tab.textContent, 'Usage 2') // Codex used up, and Grok's week to decide
+  assert.equal(tab.attrs['aria-label'], 'Usage, 2 need attention')
+  assert.equal(switchOf(root, 'Status').textContent, 'Status')
+  switchOf(root, 'Status').click()
+  await settle()
+  assert.ok(!root.textContent.includes('Weekly limits') && !root.textContent.includes('% used'))
+  const before = workerReads
+  tab.click()
+  await settle()
+  assert.equal(workerReads, before + 1, 'opening Usage reads Weekly limits again')
+  const cards = all(root, (n) => n.className === 'usage-row')
+  assert.equal(cards.length, 4)
+  assert.ok(cards[2].textContent.includes('Grok reports no session window, so there is no 24-hour history here.'))
+  assert.equal(all(cards[2], (n) => n.attrs.role === 'img').length, 0, 'no weekly fallback')
+  // A zero reading is a bar; no reading is a gap; a window with none says so.
+  assert.ok(cards[3].textContent.includes('Highest reading 0% · read in 2 of 24 hours.') && cards[3].textContent.includes('No readings in the last 14 days.'))
+  assert.equal(all(cards[3], (n) => n.className === 'slot slot-gap').length, 22)
+  assert.equal(all(cards[3], (n) => n.className === 'slot slot-reset').length, 1)
+  assert.ok(root.textContent.includes('Weekly limits') && root.textContent.includes('Grok is at 91% of its week'))
+  const press = async (label: string) => (buttonWith(root, label).click(), await settle())
+  await press('Allow until reset')
+  assert.ok(root.textContent.includes('Allow Grok.'))
+  await press('Confirm')
+  assert.deepEqual(asked, [['action.plan', { kind: 'weekly.allow', hold: 'grok' }], ['action.apply', { token: 't1' }]])
+  assert.ok(root.textContent.includes('Allowed.'))
+  // The timer and Refresh keep the page current.
+  const at = workerReads
+  ticks.find(([, ms]) => ms === 60000)![0]()
+  refreshOf(root).click()
+  await settle()
+  assert.ok(workerReads > at)
+  assert.ok(root.textContent.includes('Weekly limits'))
 })
 
 test('Open chat on a question opens the chat that asked, and no chat id reaches the panel', async () => {

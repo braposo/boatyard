@@ -1,5 +1,5 @@
-// The Status page: provider usage, the chats and workers running now (grouped by bot,
-// project or provider), and the finished workers. A terminal's output is read only when you press
+// The Status page: the chats and workers running now (grouped by bot, project or provider) and
+// the finished workers. It also draws the Usage page's Weekly limits, from the same read. A terminal's output is read only when you press
 // Output. A running row, Open chat, Go to terminal, Workspace and Keep open act on a click; Stop and
 // Close ask you to confirm inside the row first. Nothing is sent to a terminal, and nothing is kept: the output
 // lives in this view's memory.
@@ -76,8 +76,9 @@ export function groupRows({ chats, running, idle, mode }) {
  */
 export function createStatusView({ request, openExternal, onChange, timeoutMs = 30000, now = Date.now }) {
   const root = el('div', 'status')
+  const limits = el('div', 'st-limits') // placed on the Usage page
   let state = { phase: 'idle' } // idle | loading | ok | error
-  let extras = { node: null, problems: [] } // the usage panel node and the providers' problems
+  let extras = { problems: [] } // the providers' problems
   let group = 'bot'
   let finishedOpen = false
   const more = new Set() // row keys whose More panel is open
@@ -87,6 +88,7 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
   const busy = new Set() // row keys with a Keep open on its way
   let ask = null // { id, phase: planning | ready | applying | error, token?, summary?, message? }: one paused-provider choice
   let flash = null // { ok, text }: the answer to the last Stop or Close
+  let limitsFlash = null // the same for the last weekly limits choice
   let all = null // the Close all confirm: { phase: planning | ready | applying | error, group, token?, summary?, message? }; `group` is one column's { mode, label }
   let seq = 0
 
@@ -101,7 +103,7 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
   const rowsOf = (d) => [...d.chats, ...d.running, ...d.finished]
   const changed = () => onChange && onChange()
 
-  /** Everything that needs a person, worst first within the order: waiting, failed, quiet, usage. */
+  /** The rows that need a person, worst first within the order: waiting, failed, quiet. */
   function problems() {
     const list = []
     if (state.phase === 'ok') {
@@ -120,11 +122,11 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
         if (r.state !== 'waiting' && r.quietSince) list.push({ key: r.key, tone: 'warn', hollow: true, title: r.name, text: `${who} with no activity for ${age(r.quietSince, t)}`, row: r })
       }
     }
-    for (const p of (state.phase === 'ok' && state.data.paused) || []) {
-      if (p.past && !p.choice) list.push({ key: `w:${p.id}`, tone: 'warn', title: p.name, text: `${p.used}% of its week used: allow it or keep it off` })
-    }
-    return [...list, ...extras.problems]
+    return list
   }
+
+  /** The Usage page's count: providers used up or running out, and weekly limits still to decide. */
+  const usageCount = () => extras.problems.length + ((state.phase === 'ok' && state.data.paused) || []).filter((p) => p.past && !p.choice).length
 
   const headline = () => {
     if (state.phase !== 'ok') return null
@@ -624,7 +626,7 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
   async function choose(id, input) {
     const box = { id, phase: 'planning' }
     ask = box
-    flash = null
+    limitsFlash = null
     draw()
     let a = null
     try {
@@ -646,7 +648,7 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
       a = await call('action.apply', { token: box.token })
     } catch {}
     ask = null
-    flash = { ok: Boolean(a && a.ok === true), text: (a && a.message) || 'Orca did not answer. Check the list again.' }
+    limitsFlash = { ok: Boolean(a && a.ok === true), text: (a && a.message) || 'Orca did not answer. Check the list again.' }
     await load()
   }
 
@@ -710,6 +712,7 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
           ? `You keep it off ${until}. It is still used when you name it.`
           : 'Boatyard does not pick it by default. It is still used when you name it.'
     c.append(title, el('p', 'st-facts', back), el('p', 'st-state', says))
+    if (p.id.includes(':')) c.append(el('p', 'st-quiet', 'The history above follows the provider’s main week, not each separate week.'))
     const actions = el('div', 'st-buttons')
     if (p.past && !p.excluded && p.choice !== 'allow') actions.append(askButton(`allow:${p.id}`, p.resetsAt ? 'Allow until reset' : 'Allow for 7 days', { kind: 'weekly.allow', hold: p.id }, `Allow ${p.name}`))
     if (p.past && p.choice !== 'off') actions.append(askButton(`off:${p.id}`, 'Keep off', { kind: 'weekly.off', hold: p.id }, `Keep ${p.name} off`))
@@ -722,7 +725,7 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
       list.append(...p.chats.map((x) => pausedChat(p, x)))
       c.append(list)
     }
-    if (p.listedAbove) c.append(el('p', 'st-quiet', 'Open chats of this provider are listed above.'))
+    if (p.listedAbove) c.append(el('p', 'st-quiet', 'Open chats of this provider are listed under its other week.'))
     if (p.byFamily) c.append(el('p', 'st-quiet', 'Orca does not say which model a chat runs, so chats on this one are not listed.'))
     if (p.more > 0) c.append(el('p', 'st-quiet', `${plural(p.more, 'more open chat is', 'more open chats are')} not shown.`))
     if (p.omitted > 0) c.append(el('p', 'st-quiet', `${plural(p.omitted, 'chat', 'chats')} with no known bot not shown.`))
@@ -738,13 +741,26 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
 
   /** Redraws, and puts focus back on the control that had it (named by data-act). */
   function draw(refocus) {
-    const had = refocus ?? (typeof document !== 'undefined' && document.activeElement && root.contains(document.activeElement) ? document.activeElement.dataset.act : null)
+    const at = typeof document !== 'undefined' ? document.activeElement : null
+    const had = refocus ?? (at && (root.contains(at) || limits.contains?.(at)) ? at.dataset.act : null)
     root.replaceChildren()
-    if (extras.node) {
-      const slot = el('div', 'st-usage')
-      slot.append(extras.node)
-      root.append(slot)
+    limits.replaceChildren()
+    drawLimits()
+    drawRows()
+    if (had) {
+      const target = [root, limits].flatMap((n) => [...(n.querySelectorAll?.('[data-act]') ?? [])]).find((b) => b.dataset.act === had && !b.disabled)
+      if (target && typeof target.focus === 'function') target.focus()
     }
+  }
+
+  function drawLimits() {
+    if (state.phase === 'loading') limits.append(el('p', 'info', 'Reading weekly limits…'))
+    if (state.phase === 'error') limits.append(note('Weekly limits could not be read.', ' st-error'), button('Try again', 'refresh', 'retry-limits', load))
+    if (limitsFlash) limits.append(note(limitsFlash.text, limitsFlash.ok ? '' : ' st-error'))
+    if (state.phase === 'ok' && state.data.paused?.length) limits.append(pausedSection(state.data, now()))
+  }
+
+  function drawRows() {
     if (state.phase === 'loading' || state.phase === 'idle') {
       root.append(el('p', 'info', 'Reading the running agents…'))
       return
@@ -757,22 +773,19 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     }
     const d = state.data
     const t = now()
-    if (d.paused?.length) root.append(pausedSection(d, t))
     root.append(runningSection(d, t), finishedSection(d, t))
-    if (had) {
-      const target = [...root.querySelectorAll('[data-act]')].find((b) => b.dataset.act === had && !b.disabled)
-      if (target && typeof target.focus === 'function') target.focus()
-    }
   }
 
   return {
     node: root,
+    limitsNode: limits,
     load,
     draw,
     headline,
     /** How many things need a person, or null before the first read. */
     attention: () => (state.phase === 'ok' ? problems().length : null),
-    /** The usage panel to place, and the providers' problems. */
+    usageAttention: usageCount,
+    /** The providers' problems. */
     setUsage(next) {
       extras = next
     }

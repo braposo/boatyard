@@ -395,7 +395,9 @@ export function normalizeUsage(page) {
     const provider = str(l.provider, PROVIDER_RE) ?? str(key, PROVIDER_RE)
     const session = window(l.session)
     const weekly = window(l.weekly)
-    if (provider && (session || weekly)) out.push({ provider, session, weekly })
+    // When Orca fetched these numbers; a cached answer keeps the older time.
+    const fetched = Number.isFinite(l.updatedAt) && l.updatedAt > 0 ? { updatedAt: l.updatedAt } : {}
+    if (provider && (session || weekly)) out.push({ provider, session, weekly, ...fetched })
   }
   return out
 }
