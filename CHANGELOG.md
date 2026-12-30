@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+No new permissions.
+
+### Added
+
+- **Bots**, **Setups**: save bots, skills, the team chart and rules as one zip to share, or back this computer up. You see every file first. Chats, memory, items, project notes, sign-ins, connectors, tools and automations are never in it, and private bots and your own rules start unticked in a shared zip.
+- Open a zip and choose what to add. Each new bot becomes an `orca bot create --offer` command for you to paste. Nothing that exists is overwritten, and a bot already in your list gets no second card.
+- Skills Boatyard ships travel by name. Other skills travel as their `.md` and `.txt` files and are copied in after you confirm. A skill with a script or command front matter is refused.
+- Snapshots: one is taken before every import and restore, and by hand. Boatyard keeps the newest 20. A restore shows what would change and removes no bot, skill or rule.
+
 ## 0.30.0
 
 No new permissions.

@@ -90,6 +90,8 @@ export function createStore({ home = homedir(), examples = EXAMPLES, bundled = B
   const readPacks = packs ?? (async () => (await json('defaults.json')).packs ?? {})
   const botsRoot = join(home, '.orca', 'bots')
   const templatesRoot = join(home, '.orca', 'boatyard', 'templates')
+  // Skills from an imported zip or a snapshot, written there after a confirm and copied from there.
+  const stagingRoot = join(home, '.orca', 'boatyard', 'staging')
   const userRoots = { 'user-claude': join(home, '.claude', 'skills'), 'user-agents': join(home, '.agents', 'skills') }
 
   async function subdirs(dir, { follow = false } = {}) {
@@ -298,6 +300,9 @@ export function createStore({ home = homedir(), examples = EXAMPLES, bundled = B
     } else if (p[0] === 'bot' && p.length === 3 && isName(p[1])) {
       name = p[2]
       dir = join(botsRoot, p[1], 'skills', name)
+    } else if (p[0] === 'staged' && p.length === 3 && isName(p[1])) {
+      name = p[2]
+      dir = join(stagingRoot, p[1], name)
     } else if (p[0] === 'template' && p.length === 4 && isName(p[2])) {
       name = p[3]
       const root = await templateRoot(p[1], p[2])
@@ -306,7 +311,7 @@ export function createStore({ home = homedir(), examples = EXAMPLES, bundled = B
     } else throw refuse('bad_source', 'That skill could not be found.')
     if (!isName(name)) throw refuse('bad_name', 'That skill name is not allowed.')
     // A linked skill may point anywhere inside the user skill folders or another bot's skills; nothing else.
-    for (const r of [...Object.values(userRoots), bundled, examples, templatesRoot]) allowed.push(await real(r))
+    for (const r of [...Object.values(userRoots), bundled, examples, templatesRoot, stagingRoot]) allowed.push(await real(r))
     for (const b of await subdirs(botsRoot)) allowed.push(await real(join(botsRoot, b, 'skills')))
     const rp = await real(dir)
     if (!rp || !allowed.some((a) => a && inside(rp, a))) throw refuse('outside', 'That skill is outside the folders Boatyard may read.')

@@ -6,6 +6,7 @@ import { checkup, CHECKUP_DAYS } from './checkup.mjs'
 import { TEMPLATES, isTemplateLink } from './templates.mjs'
 import { createBuilder, shipwrightStart } from './skillsui.js'
 import { defaultsPanel } from './defaultsui.js'
+import { setupsPanel } from './shareui.js'
 import { outsidePanel } from './outsideui.js'
 import { face } from './face.js'
 import { statusIcon } from './icons.js'
@@ -28,6 +29,7 @@ const SUBS = [
   ['create', 'Create bot'],
   ['templates', 'Templates'],
   ['defaults', 'Defaults'],
+  ['setups', 'Setups'],
   ['outside', 'Outside']
 ]
 
@@ -146,7 +148,7 @@ function templatesPanel({ openExternal, skills, onUse }) {
 }
 
 /** `draft` holds the form text and the chosen part between redraws (Refresh, switching views); memory only. */
-export function botsView({ data, now, request, openExternal, onBot, draft = {} }) {
+export function botsView({ data, now, request, openExternal, onBot, saveAs, draft = {} }) {
   const wrap = el('div', 'bots')
   const rows = checkup(data.items, data.botNames ?? [], now, data.finished ?? [], data.finishedKnown !== false)
   let skills = null // set once skills.read answers
@@ -163,7 +165,7 @@ export function botsView({ data, now, request, openExternal, onBot, draft = {} }
     const b = el('button', 'seg-btn')
     b.type = 'button'
     b.append(el('span', 'seg-label', label))
-    if (id !== 'create' && id !== 'defaults' && id !== 'outside') {
+    if (id !== 'create' && id !== 'defaults' && id !== 'setups' && id !== 'outside') {
       counts[id] = el('span', 'count', '0')
       b.append(counts[id])
     }
@@ -172,8 +174,8 @@ export function botsView({ data, now, request, openExternal, onBot, draft = {} }
     seg.append(b)
   }
   bar.append(seg, el('p', 'bots-note', 'Boatyard asks before it changes anything. Skills are never deleted.'))
-  const panels = { overview: el('div', 'panel panel-overview'), create: el('div', 'panel panel-create'), templates: el('div', 'panel panel-templates'), defaults: el('div', 'panel panel-defaults'), outside: el('div', 'panel panel-outside') }
-  wrap.append(bar, panels.overview, panels.create, panels.templates, panels.defaults, panels.outside)
+  const panels = { overview: el('div', 'panel panel-overview'), create: el('div', 'panel panel-create'), templates: el('div', 'panel panel-templates'), defaults: el('div', 'panel panel-defaults'), setups: el('div', 'panel panel-setups'), outside: el('div', 'panel panel-outside') }
+  wrap.append(bar, panels.overview, panels.create, panels.templates, panels.defaults, panels.setups, panels.outside)
   const sub = () => (Object.hasOwn(panels, draft.sub) ? draft.sub : 'overview')
   function setSub(id) {
     draft.sub = id
@@ -181,6 +183,8 @@ export function botsView({ data, now, request, openExternal, onBot, draft = {} }
     for (const [k, p] of Object.entries(panels)) p.hidden = k !== id
     // Read only when you open it.
     if (id === 'defaults') panels.defaults.replaceChildren(defaultsPanel({ request }))
+    // Kept between redraws, so a preview or an opened zip is not lost.
+    if (id === 'setups') panels.setups.replaceChildren((draft.setupsNode ??= setupsPanel({ request, saveAs })))
     if (id === 'outside') panels.outside.replaceChildren(outsidePanel({ request }))
   }
 

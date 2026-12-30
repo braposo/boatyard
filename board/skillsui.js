@@ -53,7 +53,7 @@ export function confirmFlow({ request, input, host, note, done }) {
             (r) => {
               host.replaceChildren()
               say(note, (r && r.message) || 'That did not work.', !(r && r.ok))
-              if (r && r.ok && done) done((r && r.message) || '')
+              if (r && r.ok && done) done((r && r.message) || '', r)
             },
             () => {
               host.replaceChildren()
@@ -73,7 +73,7 @@ export function confirmFlow({ request, input, host, note, done }) {
 }
 
 /** Copies a text box's whole text, inside the click. Orca refuses navigator.clipboard in a plugin panel. */
-function copyBox(ta) {
+export function copyBox(ta) {
   try {
     const top = ta.scrollTop
     ta.focus()

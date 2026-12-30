@@ -455,5 +455,15 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
     }
   }
 
-  return { earlierShipwrights, publish, keep, view, plan, read, settingsBroken: () => settings().broken, projects: () => projectNames(settings().value), skillNames, paths: { root, live, settingsFile } }
+  /** One confirmed change to settings.json as it is at that moment, then the live files again. */
+  const change = (fn) =>
+    inTurn(root, async () => {
+      await mkdir(root, { recursive: true })
+      const now = settings()
+      if (now.broken) throw refuse(BROKEN)
+      await put(settingsFile, JSON.stringify(fn(structuredClone(now.value)), null, 2) + '\n')
+      await write()
+    })
+
+  return { change, earlierShipwrights, publish, keep, view, plan, read, settingsBroken: () => settings().broken, projects: () => projectNames(settings().value), skillNames, paths: { root, live, settingsFile } }
 }
