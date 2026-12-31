@@ -88,7 +88,9 @@ test('two changes planned before either is confirmed are both kept', async () =>
     await one.plan({ key: 'waitMinutes', value: 10 }, bots)
   ]
   for (const p of plans) await p.exec()
-  assert.deepEqual(JSON.parse(readText(one.paths.settingsFile)), { rules: { ask: 'My ask rule.', chats: 'My chats rule.' }, privateBots: ['Alpha', 'Beta'], waitMinutes: 10 })
+  const { ruleSeen, ...stored } = JSON.parse(readText(one.paths.settingsFile))
+  assert.deepEqual(Object.keys(ruleSeen).sort(), ['ask', 'chats'])
+  assert.deepEqual(stored, { rules: { ask: 'My ask rule.', chats: 'My chats rule.' }, privateBots: ['Alpha', 'Beta'], waitMinutes: 10 })
   await (await two.plan({ key: 'privateBots', id: 'Alpha', value: false }, bots)).exec()
   assert.deepEqual(JSON.parse(readText(one.paths.settingsFile)).privateBots, ['Beta'])
   rmSync(home, { recursive: true, force: true })

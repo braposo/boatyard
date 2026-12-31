@@ -21,8 +21,8 @@ export const BUNDLED = fileURLToPath(new URL('../bundled', import.meta.url))
 export const EXAMPLES = fileURLToPath(new URL('../templates/examples', import.meta.url))
 const BOARD = fileURLToPath(new URL('.', import.meta.url))
 /** The Janitor's scripts and what they import, published in this layout so the imports still resolve. */
-const JANITOR_BOARD = ['collectread.mjs', 'collect.mjs', 'digest.mjs', 'janitorledger.mjs', 'janitormemory.mjs', 'janitorstore.mjs', 'patterns.mjs', 'savecheck.mjs', 'skillloads.mjs', 'summaries.mjs', 'attachments.mjs', 'botstats.mjs', 'checkup.mjs', 'cleanapply.mjs', 'cleanchats.mjs', 'cleanfind.mjs', 'cleanread.mjs', 'cleansave.mjs', 'cleanstate.mjs', 'cleanup.mjs', 'controls.mjs', 'ledger.mjs', 'normalize.mjs', 'orcapath.mjs', 'read.mjs', 'status.mjs', 'write.mjs']
-const JANITOR_COMMANDS = [['janitor-collect', 'collectread.mjs', '--since <start> --self "<your bot name>"', 'Collector'], ['janitor-digest', 'digest.mjs', '--since <start> --self "<your bot name>"', 'Digest (read the file, then run it again with --delete "<file>")'], ['janitor-clean-find', 'cleanfind.mjs', '--self "<your bot name>"', 'Cleanup finder (removes nothing)'], ['janitor-clean-apply', 'cleanapply.mjs', '--self "<your bot name>" --item <number>', 'Cleanup apply (only for a cleanup item your owner has answered)'], ['janitor-ledger', 'janitorledger.mjs', '<command> --self "<your bot name>"', 'Pattern ledger (see Patterns and action items)'], ['janitor-memory', 'janitormemory.mjs', '<command> --self "<your bot name>"', 'Summaries and the report check (see Summaries)']]
+const JANITOR_BOARD = ['collectread.mjs', 'collect.mjs', 'digest.mjs', 'janitorledger.mjs', 'janitormemory.mjs', 'janitorstore.mjs', 'itemcheck.mjs', 'itemcheckread.mjs', 'patterns.mjs', 'savecheck.mjs', 'skillloads.mjs', 'summaries.mjs', 'attachments.mjs', 'botstats.mjs', 'checkup.mjs', 'cleanapply.mjs', 'cleanchats.mjs', 'cleanfind.mjs', 'cleanread.mjs', 'cleansave.mjs', 'cleanstate.mjs', 'cleanup.mjs', 'controls.mjs', 'ledger.mjs', 'normalize.mjs', 'orcapath.mjs', 'read.mjs', 'status.mjs', 'write.mjs']
+const JANITOR_COMMANDS = [['janitor-collect', 'collectread.mjs', '--since <start> --self "<your bot name>"', 'Collector'], ['janitor-digest', 'digest.mjs', '--since <start> --self "<your bot name>"', 'Digest (read the file, then run it again with --delete "<file>")'], ['janitor-items', 'itemcheckread.mjs', '--self "<your bot name>"', 'Item check (asks bots about out-of-date items; does nothing unless your owner turned it on)'], ['janitor-clean-find', 'cleanfind.mjs', '--self "<your bot name>"', 'Cleanup finder (removes nothing)'], ['janitor-clean-apply', 'cleanapply.mjs', '--self "<your bot name>" --item <number>', 'Cleanup apply (only for a cleanup item your owner has answered)'], ['janitor-ledger', 'janitorledger.mjs', '<command> --self "<your bot name>"', 'Pattern ledger (see Patterns and action items)'], ['janitor-memory', 'janitormemory.mjs', '<command> --self "<your bot name>"', 'Summaries and the report check (see Summaries)']]
 const CHART_MAX = 2000
 export const RULE_MAX = 400
 const OWN_RULE_MAX = 300
@@ -60,7 +60,7 @@ export function janitorCard(packs, shipped) {
     name: 'Janitor',
     purpose: 'Aims to make my bots the best system: quality work, fast and cheap. Reviews how they are doing and suggests changes',
     watches: 'Bot items, runs, usage and the messages I type to active items',
-    does: 'Before any work, reads ~/.orca/boatyard/live/janitor.md and follows it. My standing yes can cover only the morning project notes tidy in that guide. Ask before any other change',
+    does: 'Before any work, reads ~/.orca/boatyard/live/janitor.md and follows it. My standing yes can cover only the morning project notes tidy and, when turned on in Boatyard, the item check in that guide. Ask before any other change',
     reports: 'One daily report and at most three action items a day'
   }
   const skills = (packs.core ?? []).filter((n) => shipped.includes(n))
@@ -325,6 +325,11 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
     return [...out].filter(isRoute)
   }
 
+  /** The rules the owner changed whose shipped wording they have not seen. */
+  async function newWording() {
+    return effective(await shipped(), settings().value).rules.filter((r) => r.shippedNow).map((r) => ({ id: r.id, shipped: r.shippedNow, moved: r.shippedMoved }))
+  }
+
   /** Everything the Defaults view shows: each default, its value now, and whether you changed it. */
   async function view({ models = null, usage = {}, signedOut = [], now = Date.now() } = {}) {
     const d = await shipped()
@@ -335,14 +340,15 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
       packs: Object.entries(eff.packs).map(([id, list]) => ({ id, label: PACK_LABELS[id] ?? id, list, changed: !sameList(list, d.packs[id]) })),
       skillNames: await skillNames(),
       setups: eff.setups.map((x) => ({ id: x.id, name: x.name, chart: x.chart, changed: x.changed })),
-      rules: eff.rules.map((r) => ({ id: r.id, text: r.text, coding: r.coding === true, changed: r.changed, fallback: d.rules.find((x) => x.id === r.id).text })),
+      rules: eff.rules.map((r) => ({ id: r.id, text: r.text, coding: r.coding === true, changed: r.changed, fallback: d.rules.find((x) => x.id === r.id).text, ...(r.shippedNow ? { shippedNow: r.shippedNow, shippedMoved: r.shippedMoved } : {}) })),
       ownRules: eff.ownRules,
       routes: TYPES.map((t) => ({ type: t, list: eff.routes[t], changed: !sameList(eff.routes[t], d.routes[t]), ...standingOf(t, eff, models, usage, now, signedOut) })),
       choices: choicesOf(d, models),
       waitMinutes: { value: eff.waitMinutes, changed: eff.waitMinutes !== d.waitMinutes },
       avoid: { list: eff.avoid, changed: !sameList(eff.avoid, d.avoid) },
       privateBots: eff.privateBots,
-      cleanChatNames: eff.cleanChatNames
+      cleanChatNames: eff.cleanChatNames,
+      itemCheck: eff.itemCheck
     }
   }
 
@@ -373,8 +379,17 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
       what = `the rule “${rule.text.slice(0, 60)}”`
       const v = back ? rule.text : typeof value === 'string' ? value.trim() : null
       if (v === null || v.length > RULE_MAX || /[\u0000-\u001f]/.test(v)) throw refuse(`A rule is one line of at most ${RULE_MAX} characters. Leave it empty to turn it off.`)
-      apply = (next) => inside(next, 'rules', id, v, v === rule.text)
+      apply = (next) => {
+        inside(next, 'rules', id, v, v === rule.text)
+        inside(next, 'ruleSeen', id, rule.text, v === rule.text)
+      }
       text = v || '(turned off)'
+    } else if (key === 'ruleSeen') {
+      const rule = d.rules.find((r) => r.id === id)
+      if (!rule || typeof settings().value?.rules?.[id] !== 'string') throw refuse('You have not changed that rule.')
+      what = `nothing in your wording of the rule “${rule.text.slice(0, 60)}”`
+      apply = (next) => inside(next, 'ruleSeen', id, rule.text, false)
+      text = 'Yours stays. Boatyard stops pointing out its current wording until that changes again.'
     } else if (key === 'ownRule') {
       // `id` is the rule as it reads now (none to add one), so a change never lands on another rule.
       const old = typeof id === 'string' ? id : null
@@ -452,6 +467,12 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
       what = on ? 'clean chat names to on' : 'clean chat names to off'
       apply = (next) => set(next, 'cleanChatNames', on, false)
       text = on ? 'Boatyard takes the asking bot’s name off the front of new chat names by itself. Private bots’ chats and names you typed stay.' : 'Chat names stay as Orca makes them.'
+    } else if (key === 'itemCheck') {
+      if (!back && typeof value !== 'boolean') throw refuse('Choose on or off.')
+      const on = value === true
+      what = on ? 'the daily item check to on' : 'the daily item check to off'
+      apply = (next) => set(next, 'itemCheck', on, false)
+      text = on ? 'Janitor’s daily run asks each bot to close or update its own out-of-date items, without asking you first.' : 'Janitor asks no bot about its items.'
     } else throw refuse('That setting does not exist.')
     return {
       summary: [`${back && key !== 'ownRule' ? 'Put back' : 'Change'} ${what}:`, `  ${text}`, 'Saved on this computer only, in your Boatyard settings.'],
@@ -479,5 +500,5 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
       await write()
     })
 
-  return { change, earlierShipwrights, publish, keep, view, plan, read, settingsBroken: () => settings().broken, projects: () => projectNames(settings().value), skillNames, paths: { root, live, settingsFile } }
+  return { change, earlierShipwrights, publish, keep, view, plan, read, newWording, settingsBroken: () => settings().broken, projects: () => projectNames(settings().value), skillNames, paths: { root, live, settingsFile } }
 }

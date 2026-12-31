@@ -10,6 +10,8 @@ orca orchestration send --to bot:<name> --type handoff --chat new --subject '<sh
 
 Keep the message id it prints. `Sent <id>` does not mean anyone has the request: a send to a closed chat prints it too.
 
+The work has one item, on the bot doing it. Do not open one of your own for it: the wake below is what you keep. If you already have an item for this work alone, close it and say which bot carries it on.
+
 ## Set the wake
 
 Right after, from the same chat. Take the time and its offset from `date`.

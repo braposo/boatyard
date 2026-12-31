@@ -11,7 +11,7 @@ const el = (tag, cls, text) => {
 }
 
 // ---- names people know ----
-const RULE_NAMES = { override: 'Rules come first', small: 'Small choices', restate: 'Restate the goal', done: 'Prove it works', unslop: 'Plain writing', ask: 'Ask first', needsYou: 'Ask in Needs you', nextStep: 'Next step before closing', pushPreview: 'Push preview and open a PR', proof: 'Prove coding work', combine: 'Combine releases', combineYes: 'Combined release approvals', workers: 'How many workers', review: 'Review before a release', media: 'Audio, video and PDF', chats: 'Short, quiet chats', newChat: 'New chat for a forwarded request', saySent: 'Say only sent', fiveMinutes: 'Check after 5 minutes', context: "Context isn't a task", memory: 'Memory and project notes', sync: 'Memory sync', role: 'Stick to your role', confirmedWording: 'Confirmed wording', removals: 'Report removals first', homeCleanup: 'Home Chat cleanup' }
+const RULE_NAMES = { override: 'Rules come first', small: 'Small choices', restate: 'Restate the goal', done: 'Prove it works', unslop: 'Plain writing', ask: 'Ask first', needsYou: 'Ask in Needs you', nextStep: 'Next step before closing', upkeep: 'Keep items current', pushPreview: 'Push preview and open a PR', proof: 'Prove coding work', combine: 'Combine releases', combineYes: 'Combined release approvals', workers: 'How many workers', review: 'Review before a release', media: 'Audio, video and PDF', chats: 'Short, quiet chats', newChat: 'New chat for a forwarded request', saySent: 'Say only sent', fiveMinutes: 'Check after 5 minutes', context: "Context isn't a task", memory: 'Memory and project notes', sync: 'Memory sync', role: 'Stick to your role', confirmedWording: 'Confirmed wording', removals: 'Report removals first', homeCleanup: 'Home Chat cleanup' }
 const TYPE_LABELS = { small: 'Small work', normal: 'Normal work', complex: 'Complex work', hard: 'Hard decisions', review: 'Review' }
 const AGENTS = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', cursor: 'Cursor', grok: 'Grok' }
 // family -> [maker's name for it, the agent that is that maker's own]
@@ -94,7 +94,7 @@ export function defaultsPanel({ request }) {
   }
 
   /** One entry: name, Default or Changed, its value as text, and Edit; or its editor. */
-  function entry({ id, label, changed, key, settingId, view, editor, start }) {
+  function entry({ id, label, changed, key, settingId, view, editor, start, news }) {
     const box = el('div', 'default-item')
     const head = el('div', 'default-head')
     const side = el('div', 'default-side')
@@ -117,6 +117,10 @@ export function defaultsPanel({ request }) {
       }, { cls: 'link-btn default-edit', aria: `Edit ${label}` }))
     }
     if (changed) row.append(button('Put back the default', null, () => send(key, null, settingId), { cls: 'btn btn-quiet', aria: `Put back the default for ${label}` }))
+    if (news && editing !== id) {
+      box.append(el('p', 'field-hint', news.moved ? 'Boatyard has new wording for this rule. Yours is kept.' : 'Boatyard’s wording for this rule is not the same as yours. Yours is kept.'), textValue(news.text))
+      row.append(button('Keep mine', null, () => send('ruleSeen', true, settingId), { cls: 'btn btn-quiet', aria: `Keep your wording of ${label}` }))
+    }
     box.append(row, host, note)
     return box
   }
@@ -183,6 +187,7 @@ export function defaultsPanel({ request }) {
       s.append(entry({
         id, label: r.coding ? `${label} (bots that write code)` : label, changed: r.changed, key: 'rule', settingId: r.id,
         view: () => textValue(r.text, 'Turned off'),
+        news: r.shippedNow ? { text: r.shippedNow, moved: r.shippedMoved } : null,
         editor: (form) => {
           const t = el('textarea', 'field-input')
           t.rows = 4
@@ -362,6 +367,24 @@ export function defaultsPanel({ request }) {
     return s
   }
 
+  function itemCheckCard() {
+    const s = card('Item check', 'Janitor’s daily run finds items waiting for something already done, and second items for the same work.')
+    const { host, note, send } = change('item-check')
+    const lab = el('label', 'skill-label')
+    const box = el('input', 'skill-check')
+    box.type = 'checkbox'
+    box.setAttribute('role', 'switch')
+    box.checked = data.itemCheck === true
+    box.addEventListener('change', () => {
+      const on = box.checked
+      box.checked = data.itemCheck === true // it moves once the change is confirmed
+      send('itemCheck', on)
+    })
+    lab.append(el('span', 'skill-name', 'Ask bots to check their own'), box)
+    s.append(lab, host, note)
+    return s
+  }
+
   function lessUsedCard() {
     const s = card('Less used')
     s.append(entry({
@@ -400,7 +423,7 @@ export function defaultsPanel({ request }) {
       w.setAttribute('role', 'alert')
       wrap.append(w)
     }
-    wrap.append(rulesCard(), ownRulesCard(), setupsCard(), packsCard(), modelsCard(), privateCard(), chatNamesCard(), lessUsedCard())
+    wrap.append(rulesCard(), ownRulesCard(), setupsCard(), packsCard(), modelsCard(), privateCard(), chatNamesCard(), itemCheckCard(), lessUsedCard())
     refs.get(focusId)?.focus?.()
     focusId = null
   }

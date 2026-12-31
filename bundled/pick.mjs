@@ -30,7 +30,7 @@ export const isRoute = (s) => typeof s === 'string' && ROUTE_RE.test(s)
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 /** settings.json as it was parsed: usable only as an object whose known entries have the right shape. */
 export const isSettings = (s) =>
-  isObject(s) && ['rules', 'routes', 'packs', 'charts', 'projects'].every((k) => s[k] === undefined || isObject(s[k])) && ['avoid', 'privateBots', 'ownRules'].every((k) => s[k] === undefined || Array.isArray(s[k]))
+  isObject(s) && ['rules', 'ruleSeen', 'routes', 'packs', 'charts', 'projects'].every((k) => s[k] === undefined || isObject(s[k])) && ['avoid', 'privateBots', 'ownRules'].every((k) => s[k] === undefined || Array.isArray(s[k]))
 export const SETTINGS_WARNING = 'your settings.json could not be read, so the defaults were used. Fix or remove that file'
 
 /** The owner's project names, each with its other spellings, from their settings. */
@@ -47,7 +47,11 @@ export function effective(defaults, settings) {
   const s = settings && typeof settings === 'object' ? settings : {}
   const rules = defaults.rules.map((r) => {
     const mine = s.rules?.[r.id]
-    return typeof mine === 'string' ? { ...r, text: mine, changed: true } : { ...r, changed: false }
+    if (typeof mine !== 'string') return { ...r, changed: false }
+    // `ruleSeen` is the shipped text the owner last had in front of them for a rule they changed. Without
+    // it (changed before it was kept) all that can be said is that the two differ.
+    const seen = s.ruleSeen?.[r.id]
+    return { ...r, text: mine, changed: true, ...(seen === r.text || mine === r.text ? {} : { shippedNow: r.text, shippedMoved: typeof seen === 'string' }) }
   })
   const routes = {}
   for (const t of TYPES) {
@@ -65,7 +69,7 @@ export function effective(defaults, settings) {
   })
   const number = (key) => (Number.isFinite(s[key]) && s[key] >= 0 ? s[key] : defaults[key])
   const list = (key, fallback) => (Array.isArray(s[key]) ? s[key].filter((x) => typeof x === 'string') : fallback)
-  return { rules, routes, packs, setups, projects: projectNames(s), waitMinutes: number('waitMinutes'), shortPercent: number('shortPercent') ?? SHORT_PERCENT, aheadPoints: number('aheadPoints'), weeklyPercent: number('weeklyPercent') ?? WEEKLY_PERCENT, limitPercent: number('limitPercent'), avoid: list('avoid', defaults.avoid), privateBots: list('privateBots', []), ownRules: list('ownRules', []), cleanChatNames: s.cleanChatNames === true }
+  return { rules, routes, packs, setups, projects: projectNames(s), waitMinutes: number('waitMinutes'), shortPercent: number('shortPercent') ?? SHORT_PERCENT, aheadPoints: number('aheadPoints'), weeklyPercent: number('weeklyPercent') ?? WEEKLY_PERCENT, limitPercent: number('limitPercent'), avoid: list('avoid', defaults.avoid), privateBots: list('privateBots', []), ownRules: list('ownRules', []), cleanChatNames: s.cleanChatNames === true, itemCheck: s.itemCheck === true }
 }
 
 /** The house rules as the text every bot reads. */

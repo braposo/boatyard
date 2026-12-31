@@ -72,7 +72,9 @@ test('a changed default survives a plugin update, and an unchanged one takes the
   await (await before.plan({ key: 'rule', id: 'memory', value: 'My own memory rule.' })).exec()
   await (await before.plan({ key: 'route', id: 'small', value: ['claude:haiku'] })).exec()
   const settings = readText(before.paths.settingsFile)
-  assert.deepEqual(JSON.parse(settings), { rules: { chats: 'My own chat rule.', memory: 'My own memory rule.' }, routes: { small: ['claude:haiku'] } })
+  const { ruleSeen, ...stored } = JSON.parse(settings)
+  assert.deepEqual(Object.keys(ruleSeen).sort(), ['chats', 'memory'])
+  assert.deepEqual(stored, { rules: { chats: 'My own chat rule.', memory: 'My own memory rule.' }, routes: { small: ['claude:haiku'] } })
 
   // The update: new text for two rules and two orders.
   const next = JSON.parse(updated)
@@ -524,5 +526,37 @@ test('an upgraded Shipwright with no setup mark keeps its text one press away, u
   assert.match(kept.shipwright.text, /^Read ~\/\.orca\/boatyard\/live\/shipwright\.md/)
   writeFileSync(join(botHome, 'MEMORY.md'), 'Read ~/.orca/boatyard/live/shipwright.md before every request.')
   assert.equal(((await worker.request('skills.read')) as any).shipwright, null)
+  rmSync(home, { recursive: true, force: true })
+})
+
+test('an owner who changed a rule is shown Boatyard\u2019s differing wording until they keep theirs or it matches', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'wording-test-'))
+  const shipped = join(home, 'shipped')
+  cpSync(BUNDLED, shipped, { recursive: true })
+  const reword = (text: string) => {
+    const next = JSON.parse(readText(join(BUNDLED, 'defaults.json')))
+    next.rules.find((r: any) => r.id === 'role').text = text
+    writeFileSync(join(shipped, 'defaults.json'), JSON.stringify(next))
+  }
+  const d = createDefaults({ home, bundled: shipped, probe: async () => true })
+  const confirm = async (input: any) => ((await d.plan(input)) as any).exec()
+  const role = async () => (await d.view()).rules.find((r: any) => r.id === 'role') as any
+  reword('Old shipped.')
+  await confirm({ key: 'rule', id: 'role', value: 'Mine.' })
+  assert.deepEqual(await d.newWording(), [])
+
+  reword('New shipped.')
+  assert.deepEqual(await d.newWording(), [{ id: 'role', shipped: 'New shipped.', moved: true }])
+  assert.equal((await role()).text, 'Mine.')
+  await confirm({ key: 'ruleSeen', id: 'role', value: true })
+  assert.deepEqual(await d.newWording(), [])
+  assert.equal((await role()).text, 'Mine.')
+
+  // A rule changed before the seen wording was kept: all that is known is that they differ.
+  writeFileSync(d.paths.settingsFile, JSON.stringify({ rules: { role: 'Mine.' } }))
+  assert.deepEqual(await d.newWording(), [{ id: 'role', shipped: 'New shipped.', moved: false }])
+  await confirm({ key: 'rule', id: 'role', value: null })
+  assert.deepEqual(await d.newWording(), [])
+  await assert.rejects(confirm({ key: 'ruleSeen', id: 'role', value: true }), (e: any) => typeof e.userMessage === 'string')
   rmSync(home, { recursive: true, force: true })
 })

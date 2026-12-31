@@ -82,6 +82,16 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
     const publish = () => own.publish().catch((e) => orca.log(`defaults.publish failed: ${e && typeof e.code === 'string' ? e.code : 'error'}`))
     // Only after the live files are written, so the check an update starts reads the new ones.
     if (defaults) void publish().then((live) => live && updateCheck(orca, run))
+    if (defaults) void sayNewWording().catch(() => orca.log('rule wording notice failed'))
+    // An owner who changed a rule keeps their text, so they are told once when Boatyard's own differs.
+    async function sayNewWording() {
+      const rules = await own.newWording()
+      const told = (await orca.storage.get('ruleWordingTold')) ?? {}
+      const fresh = rules.filter((r) => told[r.id] !== r.shipped)
+      if (!fresh.length) return
+      await orca.host.call('notifications.show', { title: 'Boatyard’s rule wording differs from yours', body: `${fresh.length === 1 ? 'One rule you changed has' : `${fresh.length} rules you changed have`} other wording in Boatyard now. Yours is kept. Compare them in Bots, Defaults.` })
+      await orca.storage.set('ruleWordingTold', { ...told, ...Object.fromEntries(fresh.map((r) => [r.id, r.shipped])) })
+    }
     let last = null // { at, result } of what board.read would answer, held in memory only
     const openable = new Map() // `${uid} ${ref}` -> workspace id, from the last item.read; memory only
     const askChats = new Map() // uid -> the chat a held question was asked from; memory only
