@@ -11,33 +11,35 @@ permissions:
 jobs:
   checks:
     name: checks
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Windows, as the owner runs it: some tests are about Windows paths and links.
+    runs-on: windows-latest
+    timeout-minutes: 30
     env:
       ORCA_VERSION: 1.4.323
-      # sha512 from that release's latest-linux.yml
-      ORCA_SHA512: r5n4fLBaw+I8pdzwi82DaJ0S/tzA80TQ+xJND6++BHCIPCW9O2WFv2gPhvc5hAI2HrLb16eWma3h58BNtl2B2w==
+      # sha512 from that release's latest.yml
+      ORCA_SHA512: /le/+DzM+yNCQiympWBSuWtbWhEJUcCsmkqKnOBcGQOgJ03VWZswOqjJovtM+p9Dj9X/vPjhwoMM0Bi8DbFFDg==
     steps:
       # The pull request's own head commit, not GitHub's trial merge: the release script
-      # lands exactly the commit these checks ran on.
+      # lands exactly the commit these checks ran on. Some tests read older commits.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 24
-      - name: Install Orca's command line
+      - name: Install Orca
+        shell: pwsh
         run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP"
-          curl -fsSL -o orca.AppImage "https://github.com/stablyai/orca/releases/download/v$ORCA_VERSION/orca-linux.AppImage"
-          test "$(sha512sum orca.AppImage | cut -d' ' -f1 | xxd -r -p | base64 -w0)" = "$ORCA_SHA512"
-          chmod +x orca.AppImage
-          ./orca.AppImage --appimage-extract > /dev/null
-          echo "$RUNNER_TEMP/squashfs-root/resources/bin" >> "$GITHUB_PATH"
+          $ErrorActionPreference = 'Stop'
+          $setup = "$env:RUNNER_TEMP\orca-setup.exe"
+          curl.exe -fsSL -o $setup "https://github.com/stablyai/orca/releases/download/v$env:ORCA_VERSION/orca-windows-setup.exe"
+          if ($LASTEXITCODE) { throw 'Orca could not be downloaded.' }
+          $hash = [Convert]::ToBase64String([Convert]::FromHexString((Get-FileHash $setup -Algorithm SHA512).Hash))
+          if ($hash -cne $env:ORCA_SHA512) { throw 'The Orca download does not match its checksum.' }
+          Start-Process $setup -ArgumentList '/S', "/D=$env:RUNNER_TEMP\orca" -Wait
+          Add-Content $env:GITHUB_PATH "$env:RUNNER_TEMP\orca\resources\bin"
       # Tests, manifest and panels: the same command as on the owner's computer.
       - name: Checks
         run: node scripts/check.mjs
-        env:
-          ORCA_CLI: orca-ide
