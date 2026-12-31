@@ -85,7 +85,8 @@ test('the worker keeps the place in the plugin storage, so it survives a restart
 test('the panel opens where you left it: tab, filter and search', async () => {
   const { root } = panel(saved({ view: 'archive' }))
   await settle()
-  assert.equal(tab(root, 'Archive').attrs['aria-pressed'], 'true')
+  assert.equal(tab(root, 'Board').attrs['aria-pressed'], 'true')
+  assert.ok(root.find((n) => n.className === 'archive'), 'the Archive comes back')
   assert.equal(search(root).value, 'colour')
 })
 
@@ -102,7 +103,8 @@ test('the open item and Back come back, and the order you flipped to', async () 
 test('a saved item that is gone leaves you on its tab, with no error', async () => {
   const { root } = panel(saved({ view: 'archive', items: [{ id: 'gone', from: 0 }] }))
   await settle()
-  assert.equal(tab(root, 'Archive').attrs['aria-pressed'], 'true')
+  assert.equal(tab(root, 'Board').attrs['aria-pressed'], 'true')
+  assert.ok(root.find((n) => n.className === 'archive'), 'the Archive comes back')
   assert.equal(root.textContent.includes('Back to'), false)
 })
 

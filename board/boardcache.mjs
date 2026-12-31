@@ -23,7 +23,7 @@ export const CATCH_UP_GAP_MS = 5000
 
 /** What a title is called, knowing the names a full read learned from Orca's project list. */
 const named = (it, board) => readTitle(it.title, new Map((board.projects ?? []).map((p) => [p.id, p.name]))).name
-const titled = (was) => ({ title: was.title, project: was.project, pills: was.pills, projects: was.projects })
+const titled = (was) => ({ title: was.title, project: was.project, ...(was.version ? { version: was.version } : {}), pills: was.pills, projects: was.projects })
 
 /** The newer items, keeping what only the full read of the same item can say. */
 function carry(items, board) {
@@ -35,7 +35,7 @@ function carry(items, board) {
     const out = { ...it, workers: it.workers.map((w) => ({ ...w, model: refs.get(w.ref)?.model ?? w.model, workspace: refs.get(w.ref)?.workspace ?? w.workspace })) }
     if (!out.providers && was?.providers && same) out.providers = was.providers
     if (same) out.failedAt = was.failedAt
-    if (was && (was.name === it.name || named(it, board) === was.name)) Object.assign(out, { name: was.name, ...titled(was) })
+    if (was && was.version === it.version && (was.name === it.name || named(it, board) === was.name)) Object.assign(out, { name: was.name, ...titled(was) })
     else if (board.projectsKnown) out.projects = (out.pills ?? []).map((p) => p.toLowerCase())
     return out
   })
@@ -51,7 +51,7 @@ function redone(done, read, bots, board) {
     const was = old.get(it.id) ?? open.get(it.id)
     // A chat Orca no longer lists does not take away the provider already shown.
     const read = !it.providers && was?.providers ? { ...it, providers: was.providers } : it
-    if (was && (was.name === it.name || named(it, board) === was.name)) return { ...read, name: was.name, ...titled(was) }
+    if (was && was.version === it.version && (was.name === it.name || named(it, board) === was.name)) return { ...read, name: was.name, ...titled(was) }
     return board.projectsKnown ? { ...read, projects: (it.pills ?? []).map((p) => p.toLowerCase()) } : read
   })
   const finished = [...done.finished.filter((i) => !bots.has(i.bot)), ...fresh].sort((a, b) => b.closedAt - a.closedAt || a.bot.localeCompare(b.bot) || b.number - a.number)

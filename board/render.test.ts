@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { createActivate } from '../worker.mjs'
 import { readBoard, readDone, readItem } from './read.mjs'
 import { DONE_MS, mount, until } from './render.js'
+import { readTitle } from './normalize.mjs'
 
 // These mounts must not read the settings file in the real home folder.
 const settingsStub = { read: async () => ({ privateBots: [] as string[], packs: {} }), publish: async () => false, projects: () => ({}) }
@@ -98,7 +99,7 @@ test('Board refresh keeps the scroll position at each redraw while applying new 
     assert.equal(page.scrollTop, 440)
     assert.ok(board.textContent.includes('After'))
 
-    switchOf(root, 'Archive').click()
+    archiveOf(root).click()
     assert.equal(page.scrollTop, 0)
     refreshOf(root).click()
     await settle()
@@ -135,7 +136,7 @@ test('typing in the Board search never hides the box, and keeps the page where i
     }
     assert.equal(hides.length, 0)
     assert.equal(page.scrollTop, 40)
-    switchOf(root, 'Archive').click()
+    archiveOf(root).click()
     assert.equal(search.hidden, true)
   } finally {
     delete doc.scrollingElement
@@ -182,7 +183,7 @@ test('off the Status tab, board changes read Status at most once a minute, and t
   tick()
   await settle()
   assert.equal(reads, 2, 'nothing changed since')
-  switchOf(root, 'Status').click()
+  switchOf(root, 'Work').click()
   changed()
   await settle()
   assert.equal(reads, 4, 'on Status every change is read')
@@ -190,6 +191,8 @@ test('off the Status tab, board changes read Status at most once a minute, and t
 
 const all = (root: Node_, pred: (n: Node_) => boolean) => { const out: Node_[] = []; const walk = (n: Node_) => { if (pred(n)) out.push(n); n.children.forEach(walk) }; walk(root); return out }
 const switchOf = (root: Node_, label: string) => root.find((n) => n.tag === 'button' && n.className.includes('view') && (n.textContent === label || n.textContent.startsWith(`${label} `)))!
+/** The Archive is opened from the Done heading on the Board. */
+const archiveOf = (root: Node_) => root.find((n) => n.tag === 'button' && n.className.includes('done-archive'))!
 
 test('the real worker answer renders four lanes, the Done list and usage, with no unknowns', async () => {
   const worker = await mountWorker({ default: createActivate({ defaults: settingsStub, run: offline, read: () => readBoard(cli) }) }, { host: mockHost({}) })
@@ -235,7 +238,7 @@ test('the Board tab counts the Needs you items the board shows, and has no badge
   assert.equal(tab.textContent, 'Board 2')
   assert.equal(tab.attrs['aria-label'], 'Board, 2 items need you')
   // It follows the board while another view is open.
-  switchOf(root, 'Archive').click()
+  archiveOf(root).click()
   items = [need(3, 'Beta', 'planned')]
   changed()
   await settle()
@@ -248,8 +251,8 @@ test('Archive lists finished items older than the cutoff, newest first, with out
   const root = new Node_('div')
   mount(root as any, strict(() => worker.request('board.read')))
   await settle()
-  assert.deepEqual(all(root, (n) => n.tag === 'button' && n.className.includes('view')).map((b) => b.textContent), ['Board 1', 'Status', 'Usage 1', 'Bots', 'Archive'])
-  switchOf(root, 'Archive').click()
+  assert.deepEqual(all(root, (n) => n.tag === 'button' && n.className.includes('view')).map((b) => b.textContent), ['Board 1', 'Work', 'Usage 1', 'Bots'])
+  archiveOf(root).click()
   const rows = root.find((n) => n.className === 'archive')!
   const list: Node_[] = []
   const collect = (n: Node_) => { if (n.className === 'archive-item') list.push(n); n.children.forEach(collect) }
@@ -594,7 +597,7 @@ test('the Archive marks a done item without proof and leaves a cancelled one alo
   const root = new Node_('div')
   mount(root as any, strict(() => worker.request('board.read')))
   await settle()
-  switchOf(root, 'Archive').click()
+  archiveOf(root).click()
   const rows = all(root, (n) => n.className === 'archive-item')
   assert.ok(rows.length >= 2 && rows.every((r) => r.textContent.includes('No proof')), 'done items with no links')
   assert.ok(!calls.some((c) => c.startsWith('bot item show')), 'the marks come from the list already read')
@@ -608,6 +611,36 @@ test('with no bots at all the board shows one next step, and it opens the Bots t
   assert.ok(root.textContent.includes('No bots yet') && !root.textContent.includes('Nothing planned.'))
   buttonWith(root, 'Get Shipwright').click()
   assert.equal(switchOf(root, 'Bots').attrs['aria-pressed'], 'true')
+})
+
+test('with no bots at all Done keeps Archive in reach, and the Board tab brings the welcome back', async () => {
+  for (const [width, finishedKnown] of [[1000, true], [320, true], [320, false]] as const) {
+    const root = new Node_('div')
+    ;(root as any).clientWidth = width
+    mount(root as any, strict(doneBoard([], { bots: 0, botNames: [], finishedKnown })))
+    await settle()
+    const shownNow = (name: string) => root.find((n) => n.className === name && !n.hidden)
+    assert.ok(shownNow('board') && shownNow('done-wrap') && root.textContent.includes('No bots yet'))
+    assert.equal(Boolean(root.find((n) => n.id === 'done-toggle')), finishedKnown)
+    if (finishedKnown) {
+      assert.ok(root.textContent.includes('Nothing finished yet.'))
+      const toggle = root.find((n) => n.id === 'done-toggle')!
+      toggle.click()
+      assert.equal(toggle.attrs['aria-expanded'], 'false')
+    }
+    const board = switchOf(root, 'Board')
+    let focused = 0
+    ;(board as any).focus = () => (focused += 1)
+    const button = archiveOf(root)
+    assert.equal(button.type, 'button')
+    button.click()
+    assert.equal(focused, 1)
+    assert.ok(shownNow('archive-wrap') && !shownNow('board') && !shownNow('done-wrap'))
+    board.click()
+    assert.ok(shownNow('board') && shownNow('done-wrap') && !shownNow('archive-wrap'))
+    assert.ok(root.textContent.includes('No bots yet') && archiveOf(root))
+    assert.equal(all(root, (n) => n.className.includes('done-archive')).length, 1)
+  }
 })
 
 test('relative times are short: minutes, hours, then days, and "now" once passed', () => {
@@ -674,8 +707,8 @@ test('Usage holds four provider cards, the warnings count and Weekly limits, and
   const tab = switchOf(root, 'Usage')
   assert.equal(tab.textContent, 'Usage 2') // Codex used up, and Grok's week to decide
   assert.equal(tab.attrs['aria-label'], 'Usage, 2 need attention')
-  assert.equal(switchOf(root, 'Status').textContent, 'Status')
-  switchOf(root, 'Status').click()
+  assert.equal(switchOf(root, 'Work').textContent, 'Work')
+  switchOf(root, 'Work').click()
   await settle()
   assert.ok(!root.textContent.includes('Weekly limits') && !root.textContent.includes('% used'))
   const before = workerReads
@@ -839,7 +872,7 @@ test('private and paused bots stay off the board and archive, and the Bots tab s
   const chip = (label: string) => root.find((n) => n.tag === 'button' && n.className.startsWith('filter-chip') && n.textContent.includes(label))
   assert.ok(chip('Alpha') && chip('Quill') && chip('Quiet'))
   assert.equal(chip('Reed'), null)
-  switchOf(root, 'Archive').click()
+  archiveOf(root).click()
   assert.ok(!root.textContent.includes('Quill') && !root.textContent.includes('Quiet') && !root.textContent.includes('Reed'))
   switchOf(root, 'Bots').click()
   assert.ok(root.textContent.includes('Quill') && root.textContent.includes('Reed') && root.textContent.includes('4 open · 3 bots'), root.textContent)
@@ -870,7 +903,7 @@ test('a Board filter survives Archive, which still lists empty public choices an
   chip('Site')!.click()
   assert.equal(chip('Alpha')!.attrs['aria-pressed'], 'true')
   assert.equal(chip('Site')!.attrs['aria-pressed'], 'true')
-  switchOf(root, 'Archive').click()
+  archiveOf(root).click()
   assert.equal(chip('Alpha')!.attrs['aria-pressed'], 'true')
   assert.equal(chip('Site')!.attrs['aria-pressed'], 'true')
   assert.equal(chip('Quill'), null)
@@ -913,7 +946,8 @@ test('an empty Done list says so', async () => {
   mount(root as any, strict(doneBoard([], { items: [{ id: 'o', number: 1, bot: 'Alpha', title: 't', status: 'planned', statusLabel: 'Planned', workers: [] }] })))
   await settle()
   const list = root.find((n) => n.className === 'done')!.textContent
-  assert.ok(list.includes('Nothing finished yet.') && !list.includes('Archive'))
+  assert.ok(list.includes('Nothing finished yet.') && !list.includes('Older work is in Archive'))
+  assert.equal(archiveOf(root).textContent, 'Archive', 'the way to the Archive stays when Done is empty')
 })
 
 test('a tagged title is shown without the tag, with a project pill beside the bot, on cards, Archive and the item', async () => {
@@ -928,7 +962,7 @@ test('a tagged title is shown without the tag, with a project pill beside the bo
   const cards = all(root, (n) => n.tag === 'article')
   assert.deepEqual(cards.map(pills), [['Web'], []])
   assert.ok(cards[0].textContent.includes('Fix it') && !cards[0].textContent.includes('[Web]'))
-  switchOf(root, 'Archive').click()
+  archiveOf(root).click()
   const archive = root.find((n) => n.className === 'archive')!
   assert.deepEqual(pills(archive), ['Web'])
   assert.ok(!archive.textContent.includes('[Web]'))
@@ -1051,14 +1085,14 @@ test('Done holds the 24 hours up to the boundary by completion time, the Archive
   const tick = () => ticks.find(([, ms]) => ms === 60000)![0]()
   const listed = (cls: string) => all(root, (n) => n.className === cls).map((r) => r.dataset.uid).sort()
   const archived = () => {
-    switchOf(root, 'Archive').click()
+    archiveOf(root).click()
     const ids = listed('archive-row')
     switchOf(root, 'Board').click()
     return ids
   }
   assert.deepEqual(listed('done-row'), ['f1', 'f2', 'f4'])
   assert.deepEqual(archived(), ['f3', 'f5'])
-  switchOf(root, 'Archive').click()
+  archiveOf(root).click()
   assert.ok(root.find((n) => n.className === 'archive')!.textContent.includes('No completion time'))
   switchOf(root, 'Board').click()
   // A millisecond later the row at the boundary leaves, with no event and no new read.
@@ -1096,4 +1130,54 @@ test('a held question is one icon tag that keeps its words and still opens the i
   tags(asking)[0].click()
   await settle()
   assert.deepEqual(opened, ['u1'])
+})
+
+test('a version tag after the project is its own tag, and leaves the shown title on the Board, Done and Archive', async () => {
+  const lookup = [['[Web] [0.38.0] Ship it', 'Ship it', '0.38.0'], ['[Web] [v1.2] Plain', 'Plain', '1.2'], ['[Web] [draft] Keep', '[draft] Keep', undefined], ['[0.38.0] Alone', 'Alone', undefined], ['Web [0.38.0] Loose', 'Web [0.38.0] Loose', undefined], ['[Web] [2.0.0]', 'Web', '2.0.0']] as const
+  for (const [title, name, version] of lookup) {
+    const read: any = readTitle(title, new Map())
+    assert.deepEqual([read.name, read.version], [name, version], title)
+    assert.equal(read.title, title, 'the whole title is kept')
+  }
+  const versioned = { project: 'Web', pills: ['Web'], projects: ['web'], name: 'Ship it', version: '0.38.0', title: '[Web] [0.38.0] Ship it' }
+  const open = { ...versioned, id: 'o', number: 1, bot: 'Alpha', status: 'planned', statusLabel: 'Planned', workers: [] }
+  const rows = [Date.now() - 1, Date.now() - 2 * DAY].map((closedAt, i) => ({ ...versioned, id: `d${i}`, number: i + 2, bot: 'Alpha', outcome: 'Done', closedAt }))
+  const root = new Node_('div')
+  mount(root as any, strict(doneBoard(rows, { items: [open], projects: [{ id: 'web', name: 'Web' }] })))
+  await settle()
+  const tagged = (n: Node_) => all(n, (x) => x.className.split(' ').includes('version-pill')).map((x) => x.textContent)
+  const shows = (n: Node_) => {
+    assert.deepEqual(tagged(n), ['0.38.0'])
+    assert.ok(n.textContent.includes('Ship it') && !n.textContent.includes('[0.38.0]') && !n.textContent.includes('[Web]'))
+  }
+  shows(root.find((n) => n.tag === 'article')!)
+  shows(root.find((n) => n.className === 'done-item')!)
+  archiveOf(root).click()
+  shows(root.find((n) => n.className === 'archive')!)
+})
+
+test('the Done heading keeps Archive when Done is closed or unread, and the Board tab comes back with focus', async () => {
+  for (const finishedKnown of [true, false]) {
+    const root = new Node_('div')
+    mount(root as any, strict(doneBoard(finishedRows(1), { finishedKnown, items: [{ id: 'o', number: 1, bot: 'Alpha', title: 't', status: 'planned', statusLabel: 'Planned', workers: [] }] })))
+    await settle()
+    const board = switchOf(root, 'Board')
+    let focused = 0
+    ;(board as any).focus = () => (focused += 1)
+    const toggle = root.find((n) => n.id === 'done-toggle')
+    if (finishedKnown) {
+      toggle!.click()
+      assert.equal(toggle!.attrs['aria-expanded'], 'false')
+    }
+    const button = archiveOf(root)
+    assert.equal(button.type, 'button')
+    button.click()
+    assert.equal(focused, 1)
+    assert.equal(board.attrs['aria-pressed'], 'true')
+    assert.ok(root.find((n) => n.className === 'archive-wrap' && !n.hidden))
+    assert.ok(root.find((n) => n.className === 'board' && n.hidden))
+    board.click()
+    assert.ok(root.find((n) => n.className === 'board' && !n.hidden))
+    assert.ok(root.find((n) => n.className === 'archive-wrap' && n.hidden))
+  }
 })

@@ -362,3 +362,9 @@ test('a link with no dispatch id gives no project to a terminal that has none', 
   assert.deepEqual(await t.projects(), { shell: null })
   await t.end()
 })
+
+test('a running chat names its version tag apart from its title, and other titles gain nothing', () => {
+  const names = projectNamer()
+  assert.deepEqual([names.plainTitle('[Web] [0.38.0] Ship it'), names.versionOf('[Web] [0.38.0] Ship it')], ['Ship it', { version: '0.38.0' }])
+  assert.deepEqual(names.versionOf('[Web] Fix it'), {})
+})

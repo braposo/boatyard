@@ -475,6 +475,7 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
         Object.assign(shown, {
           bot: at.bot,
           name: names.plainTitle(title) || title,
+          ...names.versionOf(title),
           project: (dispatchId ? itemProjects.get(dispatchId) : null) ?? names.fromTitle(title) ?? names.fromWorktree(at.worktreeId),
           terminal: !dispatchId
         })

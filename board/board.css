@@ -134,6 +134,8 @@ body {
 .bot-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-pill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tags > .bot + .project-pill::before, .tags > .project-pill + .project-pill::before { content: ","; margin-right: 4px; }
+.version-pill:not(.st-pill) { flex: none; padding: 0 6px; border: 1px solid var(--by-line); border-radius: 7px; white-space: nowrap; }
+.tags:not(.st-pills) > .version-pill { margin-left: 6px; }
 .badge { font-size: 12px; font-weight: 500; }
 .badge-quiet { color: var(--by-dim); }
 .outcome-quiet { display: none; }
@@ -143,7 +145,10 @@ body {
 /* Done: its own panel under the columns, folded by its heading. Done and Archive group rows by day. */
 /* Set further off than the panels are from each other (the page's own gap is 12px). */
 .done-wrap { margin-top: 2px; }
-.done-head { justify-content: space-between; padding-block: 0; }
+.done-head { justify-content: space-between; flex-wrap: wrap; padding-block: 0; }
+.done-side { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; }
+.done-archive { display: inline-flex; align-items: center; gap: 6px; margin-block: 3px; font-size: 12px; font-weight: 400; }
+@media (max-width: 380px) { .done-order { display: none; } }
 .done-head .section-head { margin: 0; font-size: 12px; }
 .done-toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .done-chev { color: var(--by-dim); }

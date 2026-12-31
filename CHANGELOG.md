@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.38.0
+
+No new permissions.
+
+### Added
+
+- A title that starts with a project and a version, such as `[Acme] [1.2.0]`, shows the version as its own tag and leaves it out of the shown title. The stored title is unchanged.
+- A house rule, **Remind Coordinator**: a bot with a new question on Needs you is told to send an eligible Coordinator a message whose words are only “Check Needs you”. Orca can still show with it who sent it, whom they were working for and where the request came from, so the bot skips it when that is private or uncertain. Coordinator checks its own authorized Needs you list and the plan you approved, and answers only what that plan settles. It is a reminder with no promise it is sent or read, and it is skipped for private bots and items and in group chats. It reaches bots you already have; your `settings.json` and your own rules are not changed. Turn it off under **Bots**, **Defaults**.
+
+### Changed
+
+- The **Status** tab is now called **Work**. The page is the same.
+- **Archive** is no longer a tab. Its button is in the **Done** heading on the Board, which shows even before you have a bot, and the **Board** tab takes you back.
+
 ## 0.37.0
 
 No new permissions.

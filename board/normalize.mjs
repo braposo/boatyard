@@ -333,14 +333,19 @@ export function nameLookup(configured = {}, orcaNames = []) {
   return out
 }
 
+const VERSION_RE = /^\[v?(\d{1,4}(?:\.\d{1,4}){1,2}(?:-[0-9A-Za-z.]{1,20})?)\]\s*/
+
 /** The project a title names: a leading [tag], or a leading "Name:" for a known name, which is how
- *  items were titled before tags. `title` carries the one spelling; `name` is the title without it. */
+ *  items were titled before tags. `title` carries the one spelling; `name` is the title without it.
+ *  A version tag right after the project's, such as [1.2.0], is `version` and leaves `name` too. */
 export function readTitle(title, lookup) {
   const tag = TAG_RE.exec(title)
   if (tag && tag[1].trim()) {
     const project = lookup.get(nameKey(tag[1])) ?? tag[1].trim()
     const name = title.slice(tag[0].length)
-    return { project, name: name || project, title: `[${project}] ${name}`.trimEnd() }
+    const release = VERSION_RE.exec(name)
+    const shown = release ? name.slice(release[0].length) : name
+    return { project, ...(release ? { version: release[1] } : {}), name: shown || project, title: `[${project}] ${name}`.trimEnd() }
   }
   const prefix = PREFIX_RE.exec(title)
   const project = prefix && lookup.get(nameKey(prefix[1]))

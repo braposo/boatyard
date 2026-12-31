@@ -10,7 +10,7 @@ Workspace, Stop, Close, Keep open and Open chat.
 
 ## How to get to it (user POV)
 
-Status page rows, and Open chat on a bot card.
+Work page rows, and Open chat on a bot card.
 
 ## Driving it with panel.py and plugin shot
 

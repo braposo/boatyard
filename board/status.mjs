@@ -145,6 +145,11 @@ export function projectNamer(configured = {}, orcaProjects = null) {
     fromTitle: (title) => (title ? readTitle(title, lookup).project : null),
     // The title without its [Project] tag, which the card shows on its own line.
     plainTitle: (title) => (title ? readTitle(title, lookup).name : title),
+    // The version tag `plainTitle` leaves off, as a row's own field.
+    versionOf: (title) => {
+      const version = title ? readTitle(title, lookup).version : null
+      return version ? { version } : {}
+    },
     fromRepoName: (name) => (name ? lookup.get(name.trim().toLowerCase()) ?? name : null),
     fromWorktree: (id) => {
       const at = typeof id === 'string' ? id.indexOf('::') : -1
@@ -252,6 +257,7 @@ export function buildChats({ agents, chatsByBot, tree, ownerOf, strict, skippedB
       id: a.id,
       worktreeId: a.worktreeId,
       title: names.plainTitle(title),
+      ...names.versionOf(title),
       bot,
       // `bot chats open` only knows the chats a bot lists.
       ...(unlisted ? { unlisted } : {}),

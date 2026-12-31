@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, test } from 'orca/testing'
@@ -120,4 +120,37 @@ test('every bot and Coordinator get the Needs you rule for important questions a
     assert.ok(coord.includes(words), words)
   }
   rmSync(home, { recursive: true, force: true })
+})
+
+test('the Coordinator reminder is one fixed message with its skips, shipped once over stock and changed settings', async () => {
+  const rule = DEFAULTS.rules.find((r: any) => r.id === 'coordinatorReminder')
+  assert.ok(rule.text.length <= 400 && !rule.coding && !rule.skill)
+  // One command, the same every time: nothing in it is filled in by the bot.
+  assert.deepEqual(rule.text.match(/`[^`]*`/g), ['`orca orchestration send --to bot:Coordinator --type question --chat new --subject "Check Needs you" --body "Check Needs you."`'])
+  assert.ok(!/\bmay run\b/.test(rule.text), 'an instruction, not an option')
+  // The exact prose around the one command: who gets it, what Orca adds, every skip and what Coordinator checks.
+  assert.equal(rule.text.replace(/`[^`]*`/, 'COMMAND'), 'New Needs you ask? Run COMMAND as is to an eligible Coordinator. Orca adds who, for whom, from where. Skip groups, self, or private/unsure those, work or access. Refused: stop. Coordinator: check your authorized Needs you list and owner-approved plan; answer only what it settles.')
+  assert.ok(!/--item|--file|--payload|--type status/.test(rule.text))
+  const custom = JSON.stringify({ rules: { needsYou: 'My invented asking rule.' }, ownRules: ['My invented own rule.'] })
+  const off = JSON.stringify({ rules: { coordinatorReminder: '' } })
+  // What an owner has before the update: the same files, shipped without this rule.
+  const old = temp()
+  cpSync(BUNDLED, old, { recursive: true })
+  writeFileSync(join(old, 'defaults.json'), JSON.stringify({ ...DEFAULTS, rules: DEFAULTS.rules.filter((r: any) => r !== rule) }))
+  for (const settings of [null, custom, off]) {
+    const home = temp()
+    let d = createDefaults({ home, bundled: old, execPath: process.execPath, probe: async () => true })
+    await d.publish()
+    assert.ok(!read(join(d.paths.live, 'rules.md')).includes('Check Needs you'))
+    if (settings !== null) writeFileSync(d.paths.settingsFile, settings)
+    // The update publishes over what is there, then starts again.
+    d = await start(home)
+    await d.publish()
+    assert.equal(read(join(d.paths.live, 'rules.md')).split(`- ${rule.text}\n`).length, settings === off ? 1 : 2)
+    if (settings === null) assert.ok(!existsSync(d.paths.settingsFile))
+    else assert.equal(read(d.paths.settingsFile), settings)
+    if (settings === custom) assert.ok(read(join(d.paths.live, 'rules.md')).includes('My invented asking rule.') && read(join(d.paths.live, 'rules.md')).includes('- My invented own rule.'))
+    rmSync(home, { recursive: true, force: true })
+  }
+  rmSync(old, { recursive: true, force: true })
 })
