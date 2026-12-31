@@ -127,7 +127,9 @@ test('the Coordinator reminder is one fixed message with its skips, shipped once
   assert.ok(rule.text.length <= 400 && !rule.coding && !rule.skill)
   // One command, the same every time: nothing in it is filled in by the bot.
   assert.deepEqual(rule.text.match(/`[^`]*`/g), ['`orca orchestration send --to bot:Coordinator --type question --chat new --subject "Check Needs you" --body "Check Needs you."`'])
-  for (const words of ['` as is.', 'Orca adds who, for whom, from where: skip if private or unsure (those, work, access), in groups, as Coordinator or with none.', 'Refused: stop.', 'it proves nothing', 'answer only what an approved plan settles']) assert.ok(rule.text.includes(words), words)
+  assert.ok(!/\bmay run\b/.test(rule.text), 'an instruction, not an option')
+  // The exact prose around the one command: who gets it, what Orca adds, every skip and what Coordinator checks.
+  assert.equal(rule.text.replace(/`[^`]*`/, 'COMMAND'), 'New Needs you ask? Run COMMAND as is to an eligible Coordinator. Orca adds who, for whom, from where. Skip groups, self, or private/unsure those, work or access. Refused: stop. Coordinator: check your authorized Needs you list and owner-approved plan; answer only what it settles.')
   assert.ok(!/--item|--file|--payload|--type status/.test(rule.text))
   const custom = JSON.stringify({ rules: { needsYou: 'My invented asking rule.' }, ownRules: ['My invented own rule.'] })
   const off = JSON.stringify({ rules: { coordinatorReminder: '' } })

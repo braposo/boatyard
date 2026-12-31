@@ -1515,6 +1515,13 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       return
     }
 
+    // Done keeps its heading with no bots too: it holds the only way into the Archive.
+    const drawDone = () => {
+      const narrow = root.clientWidth > 0 && root.clientWidth < NARROW_PX
+      done.replaceChildren(...leftNote(data, (bot) => !data.hiddenBots?.includes(bot)), data.detailsPending || data.detailsFailed || data.finishedKnown === false ? doneUnread(data, openArchive) : doneView({ items: shown(recent), total: recent.length, older: older.length > 0, shown: doneShown, fold: doneFold, page: narrow ? DONE_ROWS_NARROW : DONE_ROWS, now: data.fetchedAt, onOpen: openItem, onArchive: openArchive }))
+      done.hidden = false
+    }
+
     if (data.bots === 0 && !data.skippedBots && !data.items.length && !data.finished.length) {
       board.replaceChildren(
         welcome(() => {
@@ -1525,6 +1532,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       )
       board.hidden = false
       search.hidden = true
+      drawDone()
       return
     }
 
@@ -1568,9 +1576,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       for (const it of items) sec.append(card(it, openItem))
       board.append(sec)
     }
-    const narrow = root.clientWidth > 0 && root.clientWidth < NARROW_PX
-    done.replaceChildren(...leftNote(data, (bot) => !data.hiddenBots?.includes(bot)), data.detailsPending || data.detailsFailed || data.finishedKnown === false ? doneUnread(data, openArchive) : doneView({ items: shown(recent), total: recent.length, older: older.length > 0, shown: doneShown, fold: doneFold, page: narrow ? DONE_ROWS_NARROW : DONE_ROWS, now: data.fetchedAt, onOpen: openItem, onArchive: openArchive }))
-    done.hidden = false
+    drawDone()
   }
 
   /** Draws again after a filter toggle and puts focus back on the control that was used. */

@@ -613,6 +613,36 @@ test('with no bots at all the board shows one next step, and it opens the Bots t
   assert.equal(switchOf(root, 'Bots').attrs['aria-pressed'], 'true')
 })
 
+test('with no bots at all Done keeps Archive in reach, and the Board tab brings the welcome back', async () => {
+  for (const [width, finishedKnown] of [[1000, true], [320, true], [320, false]] as const) {
+    const root = new Node_('div')
+    ;(root as any).clientWidth = width
+    mount(root as any, strict(doneBoard([], { bots: 0, botNames: [], finishedKnown })))
+    await settle()
+    const shownNow = (name: string) => root.find((n) => n.className === name && !n.hidden)
+    assert.ok(shownNow('board') && shownNow('done-wrap') && root.textContent.includes('No bots yet'))
+    assert.equal(Boolean(root.find((n) => n.id === 'done-toggle')), finishedKnown)
+    if (finishedKnown) {
+      assert.ok(root.textContent.includes('Nothing finished yet.'))
+      const toggle = root.find((n) => n.id === 'done-toggle')!
+      toggle.click()
+      assert.equal(toggle.attrs['aria-expanded'], 'false')
+    }
+    const board = switchOf(root, 'Board')
+    let focused = 0
+    ;(board as any).focus = () => (focused += 1)
+    const button = archiveOf(root)
+    assert.equal(button.type, 'button')
+    button.click()
+    assert.equal(focused, 1)
+    assert.ok(shownNow('archive-wrap') && !shownNow('board') && !shownNow('done-wrap'))
+    board.click()
+    assert.ok(shownNow('board') && shownNow('done-wrap') && !shownNow('archive-wrap'))
+    assert.ok(root.textContent.includes('No bots yet') && archiveOf(root))
+    assert.equal(all(root, (n) => n.className.includes('done-archive')).length, 1)
+  }
+})
+
 test('relative times are short: minutes, hours, then days, and "now" once passed', () => {
   const M = 60000
   assert.deepEqual([0, -M, 30000, 45 * M, 190 * M, 180 * M, 30 * 60 * M, 48 * 60 * M, 101 * 60 * M].map((ms) => until(ms, 0)), ['now', 'now', 'in 1m', 'in 45m', 'in 3h 10m', 'in 3h', 'in 1d 6h', 'in 2d', 'in 4d'])
