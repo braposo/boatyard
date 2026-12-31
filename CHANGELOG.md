@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.37.0
+
+No new permissions.
+
+### Changed
+
+- The house rules tell bots to follow up on Planned and Waiting items they own or coordinate, check stalled work, and put decisions and approvals on a Needs you item.
+
 ## 0.36.0
 
 No new permissions.

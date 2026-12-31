@@ -14,6 +14,8 @@ import { buildCreate, PROOF_LINE, RULES_LINE } from './offer.mjs'
 const temp = () => mkdtempSync(join(tmpdir(), 'bd-'))
 const readText = (p: string) => readFileSync(p, 'utf8')
 const tree = (dir: string): string => readdirSync(dir).map((n) => (statSync(join(dir, n)).isDirectory() ? tree(join(dir, n)) : readText(join(dir, n)))).join('\n')
+const upkeep = 'Own follow-up for Planned and Waiting items assigned to you or under your coordination. Name the next action, who can take it and what unblocks it. Update or close items when dependencies clear. Tell bots waiting on work you finish, merge or release. Close your finished or duplicate items without asking and say where work carries on. The bot doing it keeps the one item. The sender keeps a wake-up.'
+const itemFollowUp = 'Start authorized work or set a follow-up tied to a dependency or date. For an explicit owner hold, record what restarts it. If work goes quiet, check the run and provider usage. Resume or reroute to an available approved model with the required access. Verify pickup and follow through. Keep independent work moving. Put any exact owner decision, approval or access needed on a Needs you item.'
 
 test('publishing writes the live files; nothing is stored until you change something', async () => {
   const home = temp()
@@ -34,6 +36,7 @@ test('publishing writes the live files; nothing is stored until you change somet
   const removalsRule = 'Report removals first. Start a result by saying anything removed or changed beyond what was asked.'
   assert.ok(everyBot.includes(`\n- ${needsYouRule}\n`), 'needsYou rule in Every bot')
   assert.ok(everyBot.includes(`\n- ${nextStepRule}\n`), 'nextStep rule in Every bot')
+  assert.ok(everyBot.includes(`\n- ${upkeep}\n- ${itemFollowUp}\n`), 'item follow-up rules in Every bot')
   assert.ok(everyBot.includes(`\n- ${pushPreviewRule}\n`), 'pushPreview rule in Every bot')
   assert.ok(everyBot.includes(`\n- ${chatsRule}\n`), 'chats rule in Every bot')
   assert.ok(everyBot.includes(`\n- ${contextRule}\n`), 'context rule in Every bot')
@@ -54,6 +57,48 @@ test('publishing writes the live files; nothing is stored until you change somet
   assert.equal(view.rules.find((r: any) => r.id === 'confirmedWording')?.text, confirmedWordingRule)
   assert.equal(view.rules.find((r: any) => r.id === 'removals')?.text, removalsRule)
   rmSync(home, { recursive: true, force: true })
+})
+
+test('an upgrade publishes the follow-up rules and offers the new upkeep wording if customised', async (t) => {
+  const root = temp()
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const shipped = join(root, 'previous')
+  cpSync(BUNDLED, shipped, { recursive: true })
+  const defaultsPath = join(shipped, 'defaults.json')
+  const old = JSON.parse(readText(defaultsPath))
+  const previousUpkeep = 'Keep your items current without being asked. When what an item waits for is finished, update or close it then. When you finish, merge or release something, tell the bot whose item waits on it. Close your own finished or duplicate items without asking, and say where any remaining work carries on. Handed-off work has one item, on the bot doing it: the sender keeps a wake-up, not a second item.'
+  old.rules.find((rule: any) => rule.id === 'upkeep').text = previousUpkeep
+  old.rules = old.rules.filter((rule: any) => rule.id !== 'itemFollowUp')
+  writeFileSync(defaultsPath, JSON.stringify(old))
+
+  for (const customised of [false, true]) {
+    await t.test(customised ? 'customised upkeep' : 'shipped upkeep', async () => {
+      const home = join(root, customised ? 'customised' : 'shipped')
+      const before = createDefaults({ home, bundled: shipped })
+      await before.publish()
+      const rulesFile = join(before.paths.live, 'rules.md')
+      assert.ok(readText(rulesFile).includes(`\n- ${previousUpkeep}\n`))
+      assert.ok(!readText(rulesFile).includes(itemFollowUp))
+
+      const mine = 'My own item upkeep rule.'
+      if (customised) await (await before.plan({ key: 'rule', id: 'upkeep', value: mine })).exec()
+      const settings = customised ? readText(before.paths.settingsFile) : null
+      assert.deepEqual(await before.newWording(), [])
+
+      const after = createDefaults({ home })
+      await after.publish()
+      const everyBot = readText(rulesFile).split('## Every bot')[1].split('\n## ')[0]
+      assert.ok(everyBot.includes(`\n- ${customised ? mine : upkeep}\n- ${itemFollowUp}\n`))
+      assert.ok(!everyBot.includes(previousUpkeep))
+      assert.deepEqual(await after.newWording(), customised ? [{ id: 'upkeep', shipped: upkeep, moved: true }] : [])
+      if (customised) {
+        assert.ok(!everyBot.includes(upkeep))
+        assert.equal(readText(after.paths.settingsFile), settings)
+      } else {
+        assert.ok(!existsSync(after.paths.settingsFile))
+      }
+    })
+  }
 })
 
 test('a changed default survives a plugin update, and an unchanged one takes the new value', async () => {
