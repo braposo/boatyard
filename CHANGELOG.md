@@ -12,6 +12,9 @@ No new permissions.
 ### Changed
 
 - Boatyard stores one more value in its own plugin storage: your place in the panel, which includes the words in the search box. It stores no item text and nothing you typed in a form. While the panel is hidden it reads nothing for the screen.
+- An item’s activity now starts with the oldest entry, as in Orca’s own item view. The button above it still shows the newest first.
+- **Proof** on an item is now a panel that starts closed. Its header gives the latest worker report’s result, or **No proof**. Reports are formatted like comments, so web and email links in them are now live, not only GitHub links.
+
 
 ### Fixed
 

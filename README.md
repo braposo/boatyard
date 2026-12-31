@@ -66,7 +66,7 @@ The **Board** shows open items in four lanes, from Planned to Needs you, with fi
 
 <img src="images/done.png" alt="The Done list, newest first and grouped by day. Each row has the item, its bot and project, the time and its number. Two rows are marked No proof and one Cancelled.">
 
-**Done**, under the lanes, lists what was finished or cancelled in the last 24 hours, and the **Archive** keeps older work. An item's page keeps what each worker reported when it finished, with links to pull requests. Boatyard shows these reports and does not check them. A done item with no worker report is marked **No proof**.
+**Done**, under the lanes, lists what was finished or cancelled in the last 24 hours, and the **Archive** keeps older work. An item's page keeps what each worker reported when it finished, in a **Proof** panel you open, with links to pull requests. Boatyard shows these reports and does not check them. A done item with no worker report is marked **No proof**.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/proof-phone-dark.png">

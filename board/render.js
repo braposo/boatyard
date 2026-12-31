@@ -523,22 +523,26 @@ function prose(str, ctx, { lines = CLAMP_LINES, cls = '' } = {}) {
   const p = el('p', `prose ${cls}`.trim())
   p.append(...linkify(str, ctx))
   box.append(p)
-  if (str.length > CLAMP_CHARS || str.split('\n').length > lines) {
-    let open = false
-    const base = p.className
-    p.className = `${base} clamp`
-    const b = el('button', 'link-btn', 'Show more')
-    b.type = 'button'
-    b.setAttribute('aria-expanded', 'false')
-    b.addEventListener('click', () => {
-      open = !open
-      p.className = open ? base : `${base} clamp`
-      b.textContent = open ? 'Show less' : 'Show more'
-      b.setAttribute('aria-expanded', String(open))
-    })
-    box.append(b)
-  }
+  holdLong(box, p, str, lines)
   return box
+}
+
+/** Holds `node` to a few lines, with Show more after it in `box`, when its text is long. */
+function holdLong(box, node, str, lines = CLAMP_LINES) {
+  if (str.length <= CLAMP_CHARS && str.split('\n').length <= lines) return
+  let open = false
+  const base = node.className
+  node.className = `${base} clamp`
+  const b = el('button', 'link-btn', 'Show more')
+  b.type = 'button'
+  b.setAttribute('aria-expanded', 'false')
+  b.addEventListener('click', () => {
+    open = !open
+    node.className = open ? base : `${base} clamp`
+    b.textContent = open ? 'Show less' : 'Show more'
+    b.setAttribute('aria-expanded', String(open))
+  })
+  box.append(b)
 }
 
 const list = (parts) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`)
@@ -705,14 +709,49 @@ const PROOF_KINDS = {
 }
 const silentLabel = (state) => (state === 'completed' ? 'Finished without a report · not proof' : 'Stopped without reporting · not proof')
 
-/** What each finished worker said, and what is attached. Plain text with the page's link rules.
- *  Boatyard does not check any of it, so nothing here is called verified. */
-function proofView(d, ctx) {
+/** The line on the closed Proof panel: the result, and what else is inside. Only a worker's own
+ *  report of finishing gets the green tick. */
+function proofResult(reports, attached, done) {
+  const latest = (list) => list.reduce((a, b) => ((b.at ?? 0) >= (a.at ?? 0) ? b : a))
+  const good = reports.filter((r) => r.kind === 'report')
+  const bad = reports.filter((r) => r.kind !== 'report')
+  const files = attached.length ? `${attached.length} ${attached.length === 1 ? 'file' : 'files'}` : null
+  const notProof = bad.length ? `${bad.length} not proof` : null
+  const labelOf = (r) => (r.kind === 'silent' ? silentLabel(r.state) : PROOF_KINDS[r.kind])
+  if (good.length) {
+    const more = good.length > 1 ? `${good.length - 1} more` : null
+    return { state: 'done', text: latest(good).subject || PROOF_KINDS.report, notes: ['Not checked by Boatyard', more, notProof, files] }
+  }
+  const last = bad.length ? latest(bad) : null
+  const state = last ? (last.kind === 'failed' ? 'failed' : 'stopped') : done ? 'stopped' : null
+  if (done) return { state, text: 'No proof', notes: [notProof, files] }
+  if (last) return { state, text: labelOf(last), notes: [bad.length > 1 ? `${bad.length - 1} more` : null, files] }
+  return { state, text: `${files} attached`, notes: [] }
+}
+
+/** What each finished worker said, and what is attached, in a panel that starts closed. A report is
+ *  formatted like a comment, with a comment's link rules. Boatyard does not check any of it, so
+ *  nothing here is called verified. */
+function proofView(d, ctx, folds) {
   const reports = d.reports ?? []
   const attached = d.attached ?? []
   const done = d.statusLabel === 'Done'
   if (!done && !reports.length && !attached.length) return null
-  const box = el('div', 'proof')
+  const panel = el('details', 'proof')
+  const key = `proof:${d.number}`
+  panel.open = folds.has(key)
+  panel.addEventListener('toggle', () => (panel.open ? folds.add(key) : folds.delete(key)))
+  const result = proofResult(reports, attached, done)
+  const summary = el('summary', 'proof-summary')
+  const said = el('span', 'proof-result')
+  said.append(el('span', 'proof-result-text', result.text))
+  const notes = result.notes.filter(Boolean).join(' · ')
+  if (notes) said.append(el('span', 'proof-result-notes', notes))
+  summary.append(icon('chevron', 12, 'fold-chev'), el('h3', 'section-head', 'Proof'))
+  if (result.state) summary.append(statusIcon(result.state, 15))
+  summary.append(said)
+  const box = el('div', 'proof-inner')
+  panel.append(summary, box)
   if (done && !reports.some((r) => r.kind === 'report')) box.append(el('p', 'proof-none', 'No proof: no worker reported completing this.'))
   const list = el('ul', 'detail-list')
   for (const r of reports) {
@@ -728,7 +767,13 @@ function proofView(d, ctx) {
     small.append(el('span', 'proof-kind', r.subject ? `${label}, not checked by Boatyard` : 'Not checked by Boatyard'), el('span', 'origin', who))
     if (r.at) small.append(el('time', 'origin', finishedAt(r.at)))
     li.append(head, small)
-    if (r.body) li.append(prose(r.body, ctx, { cls: 'prose-tight' }))
+    if (r.body) {
+      const held = el('div', 'prose-box')
+      const text = markdown(r.body, (t) => linkify(t, ctx, true), folds, `${key}/${r.ref}`)
+      held.append(text)
+      holdLong(held, text, r.body)
+      li.append(held)
+    }
     list.append(li)
   }
   if (reports.length) box.append(list)
@@ -737,7 +782,7 @@ function proofView(d, ctx) {
     for (const n of attached) names.append(el('li', 'proof-file', n))
     box.append(el('p', 'proof-note', 'Attached to this item. Open a file from its comment, or on the item in Orca.'), names)
   }
-  return box
+  return panel
 }
 
 /** One question Orca holds: its line and its choices, listed to read, not to press. */
@@ -870,8 +915,12 @@ function detailView(d, { item = {}, openExternal, onNote, onShow, onFile, onChat
     if (d.waitNote.at) box.append(el('span', 'standing-at', ago(d.waitNote.at, now)))
     main.append(box)
   }
-  const proof = proofView(d, ctx)
-  if (proof) block(main, 'Proof', proof)
+  const proof = proofView(d, ctx, opened)
+  if (proof) {
+    const s = el('section', 'detail-block')
+    s.append(proof)
+    main.append(s)
+  }
 
   // The open question, listed to read. `inline` says the comment above already carries its words.
   const ask = d.question
@@ -1015,8 +1064,8 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   const doneFold = { shut: false }
   const archiveShown = { rows: 0 }
   let doneUntil = Infinity // when the oldest row of the drawn Done list leaves it
-  const order = { newest: true } // the item page's activity, newest first unless flipped
-  const openFolds = new Set() // folded runs of events that are open
+  const order = { newest: false } // the item page's activity, oldest first as in Orca unless flipped
+  const openFolds = new Set() // folded runs of events, sections and Proof panels that are open
 
   const head = el('header', 'head')
   const info = el('div', 'head-info')

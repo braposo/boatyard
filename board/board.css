@@ -227,14 +227,28 @@ body {
 .welcome-title { margin: 0; font-size: 16px; }
 .welcome-note { font-size: 12px; color: var(--by-dim); }
 
-.proof { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px 15px; border: 1px solid var(--by-line); border-radius: var(--by-radius); background: var(--by-raise); }
+.proof { min-width: 0; border: 1px solid var(--by-line); border-radius: var(--by-radius); background: var(--by-raise); }
+.proof-summary { display: flex; align-items: flex-start; gap: 8px; padding: 10px 15px; list-style: none; cursor: pointer; border-radius: var(--by-radius); }
+.proof-summary::-webkit-details-marker { display: none; }
+.proof-summary:focus-visible { outline: 2px solid var(--by-focus); outline-offset: 2px; }
+.proof-summary > .ic { margin-top: 2px; }
+.proof-summary > .fold-chev { margin-top: 4px; color: var(--by-dim); }
+.proof[open] > .proof-summary > .fold-chev { transform: rotate(90deg); }
+.proof-summary > .section-head { flex: none; margin: 0; line-height: 19px; }
+.proof-result { display: flex; flex: 1; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; font-size: 13px; line-height: 19px; }
+.proof-result-text { font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+.proof-result-notes { font-size: 12px; color: var(--by-dim); }
+.proof-inner { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px 15px 12px; border-top: 1px solid var(--by-line); }
+.proof .md { font-size: 13px; line-height: 1.5; }
+.proof .md.clamp { max-height: 6em; overflow: hidden; }
+.proof .prose-box > .md { align-self: stretch; min-width: 0; }
 .proof-none { font-size: 13px; font-weight: 600; }
 .proof-note { font-size: 12px; color: var(--by-dim); }
 .proof-entry { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding-top: 8px; border-top: 1px solid var(--by-line); }
 .proof-entry:first-child { padding-top: 0; border-top: 0; }
 .proof-head { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
 .proof-head .ic { margin-top: 2px; }
-.proof-bad .prose { color: var(--by-dim); }
+.proof-bad .md { color: var(--by-dim); }
 .proof-kind { font-weight: 500; }
 .proof-subject { font-weight: 600; overflow-wrap: anywhere; }
 .proof-files { margin: 0; padding-left: 18px; overflow-wrap: anywhere; }
