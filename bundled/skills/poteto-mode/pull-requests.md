@@ -31,5 +31,5 @@ Replying sends text outside, so post only when the operator asked for replies or
 
 - Merge, or arm auto-merge, only after the operator approves it. Being ready to merge is not approval.
 - Before that, someone who did not write the code runs the change as a user would. Green CI is not that check.
-- Merge one PR at a time, bottom of a stack first, with `gh pr merge <pr> --squash`. Then read it back with `gh pr view <pr> --json state,mergedAt,baseRefName`: a queued or auto-merge request is not a merge.
+- Merge one PR at a time, bottom of a stack first, with `gh pr merge <pr> --squash --author-email "$(git config user.email)" --match-head-commit <sha>`, where `<sha>` is the head that was reviewed and checked. Without `--author-email`, GitHub picks the author address itself. Then read it back with `gh pr view <pr> --json state,mergedAt,baseRefName,mergeCommit`: a queued or auto-merge request is not a merge.
 - After a merge in a stack, move the next PR to trunk and check that its patch did not change (`git patch-id`). If it did, verify it again.

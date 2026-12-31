@@ -1,0 +1,43 @@
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      ORCA_VERSION: 1.4.323
+      # sha512 from that release's latest-linux.yml
+      ORCA_SHA512: r5n4fLBaw+I8pdzwi82DaJ0S/tzA80TQ+xJND6++BHCIPCW9O2WFv2gPhvc5hAI2HrLb16eWma3h58BNtl2B2w==
+    steps:
+      # The pull request's own head commit, not GitHub's trial merge: the release script
+      # lands exactly the commit these checks ran on.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+      - name: Install Orca's command line
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o orca.AppImage "https://github.com/stablyai/orca/releases/download/v$ORCA_VERSION/orca-linux.AppImage"
+          test "$(sha512sum orca.AppImage | cut -d' ' -f1 | xxd -r -p | base64 -w0)" = "$ORCA_SHA512"
+          chmod +x orca.AppImage
+          ./orca.AppImage --appimage-extract > /dev/null
+          echo "$RUNNER_TEMP/squashfs-root/resources/bin" >> "$GITHUB_PATH"
+      # Tests, manifest and panels: the same command as on the owner's computer.
+      - name: Checks
+        run: node scripts/check.mjs
+        env:
+          ORCA_CLI: orca-ide

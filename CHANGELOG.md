@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+No new permissions.
+
+### Fixed
+
+- The `poteto-mode` skill now merges a pull request with your own commit address and only at the commit that was checked. Bots you already have keep the skill copy they have.
+
 ## 0.34.0
 
 No new permissions.
