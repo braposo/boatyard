@@ -1,4 +1,5 @@
 import { mount } from './render.js'
+import { watchShown } from './shown.js'
 // A custom editor must subscribe to its document before Orca counts it as started. The file
 // content is ignored and never edited; the board always shows the live read.
 if (typeof orca !== 'undefined' && orca.document) orca.document.onDidChange(() => {})
@@ -12,6 +13,9 @@ if (!mono || mono.startsWith('"SF Mono"')) document.documentElement.style.setPro
 mount(document.getElementById('root'), (name, input) => orca.plugin.request(name, input), {
   // Only the sidebar panel has no document: the editor is already the full view.
   fullView: !orca.document,
+  // The sidebar opens where you left it. The wide board starts on the Board, as before.
+  remember: !orca.document,
+  watchShown: orca.document ? undefined : watchShown,
   openExternal: (url) => orca.shell.openExternal(url),
   subscribe: (event, handler) => orca.plugin.on(event, handler),
   // Orca's save dialog, for a Setups zip. It needs the click that asked for it.

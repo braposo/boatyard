@@ -81,6 +81,7 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
   let extras = { problems: [] } // the providers' problems
   let group = 'bot'
   let finishedOpen = false
+  let outputs = new Set() // row keys whose output to read again after a restore
   const more = new Set() // row keys whose More panel is open
   const open = new Map() // row key -> { phase: loading | ok | error, lines?, message?, at? }
   let notes = new Map() // row key -> a short status line after an action
@@ -149,6 +150,9 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     state = next
     if (state.phase === 'ok') {
       const rows = rowsOf(state.data)
+      const again = rows.filter((w) => outputs.has(w.key))
+      outputs = new Set()
+      queueMicrotask(() => again.forEach((w) => void showOutput(w)))
       const keys = new Set(rows.map((w) => w.key))
       for (const k of [...open.keys()]) if (!keys.has(k)) open.delete(k)
       for (const k of [...notes.keys()]) if (!keys.has(k)) notes.delete(k)
@@ -780,6 +784,14 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     node: root,
     limitsNode: limits,
     load,
+    /** The grouping and what is open, to come back to. Output itself is read again, never stored. */
+    place: () => ({ group, finished: finishedOpen, more: [...more], output: [...open.keys(), ...outputs] }),
+    setPlace(p) {
+      group = p.group
+      finishedOpen = p.finished
+      for (const k of p.more) more.add(k)
+      outputs = new Set(p.output)
+    },
     draw,
     headline,
     /** How many things need a person, or null before the first read. */

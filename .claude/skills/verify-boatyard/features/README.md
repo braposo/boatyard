@@ -19,3 +19,4 @@ Do Launch and Doctor from [the skill](../SKILL.md) first. Each file says how to 
 | Switch model by usage | [follow-picker.md](follow-picker.md) | Yes after Confirm, then by itself. Throwaway bots only. |
 | Usage history | [usage-history.md](usage-history.md) | No beyond the Board read |
 | Live refresh | [live-refresh.md](live-refresh.md) | No |
+| Where you left it | [place.md](place.md) | No. Stores your place in the plugin's own storage. |

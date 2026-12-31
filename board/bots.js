@@ -182,7 +182,7 @@ export function botsView({ data, now, request, openExternal, onBot, saveAs, draf
     for (const [k, b] of Object.entries(buttons)) b.setAttribute('aria-pressed', String(k === id))
     for (const [k, p] of Object.entries(panels)) p.hidden = k !== id
     // Read only when you open it.
-    if (id === 'defaults') panels.defaults.replaceChildren(defaultsPanel({ request }))
+    if (id === 'defaults') panels.defaults.replaceChildren(defaultsPanel({ request, open: (draft.work ??= new Set()) }))
     // Kept between redraws, so a preview or an opened zip is not lost. Its lists are read again each time.
     if (id === 'setups') {
       if (draft.setupsNode) draft.setupsNode.refresh()

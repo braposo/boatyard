@@ -1,8 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.36.0
 
 No new permissions.
+
+### Added
+
+- The sidebar panel opens where you left it. Move to another panel and back, and it is as it was: Orca now keeps the page loaded while it is hidden. When Orca has closed the page anyway (after 30 minutes hidden, on a Settings, Tasks or Plugins page, or at a restart), Boatyard opens your tab, open item, bot page, filters, search, order, opened sections and scroll position again. Unsent text, half-filled forms and confirm boxes come back only while the page is kept.
+- Coming back to an open item reads it again, so an answer you gave in Orca shows.
+
+### Changed
+
+- Boatyard stores one more value in its own plugin storage: your place in the panel, which includes the words in the search box. It stores no item text and nothing you typed in a form. While the panel is hidden it reads nothing for the screen.
 
 ### Fixed
 
