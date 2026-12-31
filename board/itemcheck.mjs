@@ -195,6 +195,8 @@ export function findings(items, book, facts, now, askable = () => true) {
     let ask = pair.filter(may)
     // Where one is being worked on and the other is not, the other is the likely second item.
     if (ask.length === 2 && ask.filter((i) => i.status === 'working').length === 1) ask = ask.filter((i) => i.status !== 'working')
+    // Two bots asked at once could each close its own and leave none, so only the newer item's bot is asked.
+    if (ask.length === 2 && ask[0].botId !== ask[1].botId) ask = [ask[0].number > ask[1].number ? ask[0] : ask[1]]
     for (const item of ask) {
       const other = pair.find((i) => i !== item)
       add(item, { key: `same:${other.number}`, text: `it looks like the same work as ${other.botName} #${other.number}, and the two are linked. Handed-off work has one item, on the bot doing it: close yours only if the other one carries the work, and say where it carries on` })

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { assert, test } from 'orca/testing'
 import { BUNDLED, RULE_MAX, createDefaults } from './defaults.mjs'
-import { liveWake, noteRefs, releasedAs, repoBook, samePairs, seenFor } from './itemcheck.mjs'
+import { findings, liveWake, noteRefs, releasedAs, repoBook, samePairs, seenFor } from './itemcheck.mjs'
 import { itemCheck } from './itemcheckread.mjs'
 
 // Made-up items only. "Quill" is the made-up private bot. LEAK marks text that must never be sent.
@@ -138,6 +138,19 @@ function computer({ on = true } = {}) {
   }
   return { home, sent, calls, states, run, set, fail: (v: boolean) => (failing = v) }
 }
+
+test('a duplicate held by two bots is asked of one of them, so both cannot close theirs', () => {
+  const asked = (status: string, first: string, second: string) => {
+    const title = '[Ferry] Rebuild the ramp hinge'
+    const pair = [
+      item(2, { botId: second, status, title }),
+      item(1, { botId: first, status, title, note: 'carried by item #2' }),
+    ]
+    return findings(pair, book, facts(), Date.now()).map((f) => f.item.number).sort()
+  }
+  for (const status of ['waiting', 'planned', 'working']) assert.deepEqual(asked(status, 'mason', 'wren'), [2], status)
+  assert.deepEqual(asked('planned', 'mason', 'mason'), [1, 2])
+})
 
 test('off until the owner turns it on: nothing is read and nothing is sent', async () => {
   const c = computer({ on: false })
