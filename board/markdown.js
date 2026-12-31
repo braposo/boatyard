@@ -2,6 +2,7 @@
 // and fenced code. Item text is untrusted, so it only ever becomes text inside elements built here,
 // never markup. Links are left to
 // the caller's `inline`, which applies the page's own link rules.
+
 const el = (tag, cls, text) => {
   const n = document.createElement(tag)
   if (cls) n.className = cls
@@ -111,7 +112,7 @@ export function markdown(source, inline, folds = new Set(), id = '', depth = 0) 
     const fold = depth < MAX_DEPTH ? FOLD.exec(line) : null
     const end = fold ? closing(i) : -1
     if (end > 0) {
-      const key = `${id}/${i}:${fold[1]}`
+      const key = `${id}/${i}` // ids and positions only: this key is saved
       const details = el('details')
       const summary = el('summary')
       summary.append(...spans(fold[1], inline))

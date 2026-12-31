@@ -1,9 +1,10 @@
 // Where you were in the sidebar panel, as saved in the plugin's storage, so it opens there again.
-// Names, ids and view choices, plus the search words. No item text, and nothing typed into a form.
+// Names, ids, positions and view choices, plus the search words. No item text, and nothing typed
+// into a form.
 // Pure: whatever was stored or sent becomes a clean place, or null.
 
 export const PLACE_KEY = 'place'
-const VERSION = 1
+const VERSION = 2 // 1 could hold item text and output keys; such a place is dropped
 const VIEWS = ['board', 'status', 'usage', 'bots', 'archive']
 const SUBS = ['overview', 'create', 'templates', 'defaults', 'setups', 'outside']
 const GROUPS = ['bot', 'project', 'provider']
@@ -20,7 +21,7 @@ const at = (v) => ({
   y: num(obj(v).y),
   anchors: (Array.isArray(obj(v).anchors) ? obj(v).anchors : [])
     .slice(0, 3)
-    .flatMap((a) => (str(a?.text) && Number.isFinite(a.top) ? [{ text: a.text, top: Math.round(a.top) }] : []))
+    .flatMap((a) => (str(a?.id) && Number.isFinite(a.top) ? [{ id: a.id, top: Math.round(a.top) }] : []))
 })
 
 export function cleanPlace(raw) {
@@ -44,7 +45,7 @@ export function cleanPlace(raw) {
     folds: strs(p.folds),
     more: strs(p.more),
     bots: { sub: oneOf(SUBS, bots.sub), mode: bots.mode === 'custom' ? 'custom' : 'template', shipwright: bots.shipwright === true, work: strs(bots.work) },
-    status: { group: oneOf(GROUPS, status.group), finished: status.finished === true, more: strs(status.more), output: strs(status.output) },
+    status: { group: oneOf(GROUPS, status.group), finished: status.finished === true, more: strs(status.more) },
     scroll: at(p.scroll)
   }
 }

@@ -518,23 +518,24 @@ function linkify(str, ctx, anyLink = false) {
 }
 
 /** Reading text with links, held to a few lines with Show more when it is long. */
-function prose(str, ctx, { lines = CLAMP_LINES, cls = '' } = {}) {
+function prose(str, ctx, { lines = CLAMP_LINES, cls = '', key } = {}) {
   const box = el('div', 'prose-box')
   const p = el('p', `prose ${cls}`.trim())
   p.append(...linkify(str, ctx))
   box.append(p)
-  holdLong(box, p, str, lines)
+  holdLong(box, p, str, lines, key)
   return box
 }
 
 /** Holds `node` to a few lines, with Show more after it in `box`, when its text is long. */
-function holdLong(box, node, str, lines = CLAMP_LINES) {
+function holdLong(box, node, str, lines = CLAMP_LINES, key) {
   if (str.length <= CLAMP_CHARS && str.split('\n').length <= lines) return
   let open = false
   const base = node.className
   node.className = `${base} clamp`
   const b = el('button', 'link-btn', 'Show more')
   b.type = 'button'
+  if (key) b.dataset.more = key
   b.setAttribute('aria-expanded', 'false')
   b.addEventListener('click', () => {
     open = !open
@@ -559,6 +560,7 @@ function youFace(size = '') {
 function commentEntry(e, ctx, bot, body = e.text, folds) {
   const owner = e.actor === 'owner'
   const li = el('li', `event event-comment${owner ? ' event-owner' : ''}`)
+  li.dataset.event = e.id
   const head = el('div', 'entry-head')
   const name = e.actorName || (e.actor === 'bot' ? 'Another bot' : 'Someone')
   const who = owner ? youFace() : face(e.actorName || bot)
@@ -595,6 +597,7 @@ function fileList(files, ctx) {
 /** A status change or other event as one compact line (and its note, if any). */
 function lineEntry(e, ctx) {
   const li = el('li', 'event event-line')
+  li.dataset.event = e.id
   const line = el('p', 'line')
   const state = (label) => {
     const s = el('span', 'state-word')
@@ -612,7 +615,7 @@ function lineEntry(e, ctx) {
   if (e.actorName) line.append(el('span', 'line-quiet', `by ${e.actorName}`))
   line.append(el('time', 'entry-at', clock(e.at)))
   li.append(line)
-  if (e.text) li.append(prose(e.text, ctx, { cls: 'prose-quiet' }))
+  if (e.text) li.append(prose(e.text, ctx, { cls: 'prose-quiet', key: `event:${e.id}` }))
   return li
 }
 
@@ -638,6 +641,7 @@ function foldEntry(run, ctx, open) {
   const box = el('details', 'fold')
   // Named by its oldest event, so it stays open whichever way round the list is.
   const key = run.reduce((a, b) => (b.at < a.at ? b : a)).id
+  li.dataset.event = key
   box.open = open.has(key)
   box.addEventListener('toggle', () => (box.open ? open.add(key) : open.delete(key)))
   const summary = el('summary', 'fold-line')
@@ -771,7 +775,7 @@ function proofView(d, ctx, folds) {
       const held = el('div', 'prose-box')
       const text = markdown(r.body, (t) => linkify(t, ctx, true), folds, `${key}/${r.ref}`)
       held.append(text)
-      holdLong(held, text, r.body)
+      holdLong(held, text, r.body, CLAMP_LINES, `${key}/${r.ref}`)
       li.append(held)
     }
     list.append(li)
@@ -904,8 +908,8 @@ function detailView(d, { item = {}, openExternal, onNote, onShow, onFile, onChat
     for (const u of d.urls) chips.append(chip('link', u.label ? `${u.label} · ${u.host}` : u.host, `Open link ${u.host}`, () => open(u.url)))
     block(facts, 'Links', chips)
   }
-  if (d.doneMeans) block(facts, 'Done means', prose(d.doneMeans, ctx, { cls: 'prose-tight' }))
-  if (d.description) block(facts, 'Description', prose(d.description, ctx))
+  if (d.doneMeans) block(facts, 'Done means', prose(d.doneMeans, ctx, { cls: 'prose-tight', key: 'done-means' }))
+  if (d.description) block(facts, 'Description', prose(d.description, ctx, { key: 'description' }))
 
   if (d.waitNote) {
     const box = el('div', 'standing standing-wait')
@@ -1005,10 +1009,10 @@ function restoreFocus(root, mark) {
   if (n && typeof n.focus === 'function') n.focus()
 }
 
-// A "Show more" button is known by the text it opens.
-const showMoreKey = (b) => (b.previousElementSibling?.textContent ?? '').slice(0, 120)
+// A "Show more" button is known by the entry it opens. The saved place holds ids, never item text.
+const showMoreKey = (b) => b.dataset.more
 const showMores = (node) => [...(node.querySelectorAll?.('.link-btn[aria-expanded]') ?? [])]
-const expandedIn = (node) => showMores(node).filter((b) => b.getAttribute('aria-expanded') === 'true').map(showMoreKey)
+const expandedIn = (node) => showMores(node).filter((b) => b.getAttribute('aria-expanded') === 'true').map(showMoreKey).filter(Boolean)
 function expandIn(node, keys) {
   for (const b of showMores(node)) if (b.getAttribute('aria-expanded') === 'false' && keys.includes(showMoreKey(b))) b.click()
 }
@@ -1022,23 +1026,29 @@ function scrollMark(entries, below) {
   if (y > 0 && entries) {
     for (const n of entries.querySelectorAll?.('.event') ?? []) {
       const top = n.getBoundingClientRect().top
-      if (top < below) continue
-      anchors.push({ text: n.textContent.slice(0, 120), top })
+      if (top < below || !n.dataset.event) continue
+      anchors.push({ id: n.dataset.event, top })
       if (anchors.length === 3) break
     }
   }
   return { y, anchors }
 }
+/** Scrolls to a mark. False while the page is still too short to get there. */
 function scrollToMark(mark, entries) {
   const page = typeof document !== 'undefined' ? document.scrollingElement : null
-  if (!page) return
+  if (!page) return true
   page.scrollTop = mark.y
-  if (!mark.anchors.length || !entries) return
+  const reached = page.scrollTop >= mark.y - 1
+  if (!mark.anchors.length || !entries) return reached
   const nodes = [...(entries.querySelectorAll?.('.event') ?? [])]
   for (const a of mark.anchors) {
-    const n = nodes.find((x) => x.textContent.slice(0, 120) === a.text)
-    if (n) return void (page.scrollTop += n.getBoundingClientRect().top - a.top)
+    const n = nodes.find((x) => x.dataset.event === a.id)
+    if (n) {
+      page.scrollTop += n.getBoundingClientRect().top - a.top
+      return true
+    }
   }
+  return reached
 }
 
 const withTimeout = (p, ms) =>
@@ -1161,7 +1171,10 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   back.hidden = true
   const detailBox = el('div', 'detail-wrap')
   detailBox.hidden = true
-  const statusView = createStatusView({ request, openExternal, timeoutMs, now, onChange: () => showStatus() })
+  const statusView = createStatusView({ request, openExternal, timeoutMs, now, onChange: () => {
+    showStatus()
+    applyAim()
+  } })
   statusView.node.hidden = true
   // The cards are drawn from the board read; Weekly limits under them keeps its own node, and focus.
   const usageWrap = el('div', 'usage-wrap')
@@ -1192,7 +1205,6 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     if (limits) viewButtons.usage.setAttribute('aria-label', `Usage, ${limits} need attention`)
     else viewButtons.usage.removeAttribute?.('aria-label')
     if (view === 'status' && !detail && state.phase === 'ok' && statusView.headline()) fresh.textContent = statusView.headline()
-    applyAim()
   }
 
   function showMessage(text, tone, retry) {
@@ -1562,9 +1574,10 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     if (!aim || !visible) return
     if (detail && detail.phase !== 'ok') return
     if (detail) expandIn(detailBox, openAgain)
-    scrollToMark(aim, detail ? detailBox : null)
+    const reached = scrollToMark(aim, detail ? detailBox : null)
     const settled = state.phase === 'ok' && !state.data.detailsPending && !wanted.length && !(readsStatus(view) && !detail && statusView.headline() === null)
-    if (!settled) return
+    // A section that fills later leaves the page short for now; the aim lasts until it times out.
+    if (!settled || !reached) return
     openAgain = []
     aim = null
   }
@@ -1579,7 +1592,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     const items = []
     for (let d = detail; d; d = d.prev) items.push({ id: d.item.id, from: d.from ?? 0 })
     return {
-      v: 1,
+      v: 2,
       view,
       items,
       bot: botPage ? { name: botPage.bot, tab: botPage.tab, filter: botPage.filter, more: botPage.more ?? 0 } : null,
