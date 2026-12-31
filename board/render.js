@@ -1800,6 +1800,6 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     win?.addEventListener?.('blur', write)
     if (typeof ResizeObserver === 'function') new ResizeObserver(() => applyAim()).observe(root)
   }
-  watchShown?.(root, onShown)
+  watchShown?.(onShown)
   load().finally(readStatusPage)
 }

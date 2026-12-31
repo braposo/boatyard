@@ -50,7 +50,7 @@ function panel(place: unknown, data: any = board) {
   }), {
     remember: true,
     subscribe: (_: string, f: () => void) => { host.changed = f },
-    watchShown: (_node: unknown, f: (shown: boolean) => void) => { host.shown = f }
+    watchShown: (f: (shown: boolean) => void) => { host.shown = f }
   })
   return { host, root }
 }
@@ -132,16 +132,26 @@ test('shown again, the open item is read again, so your answer shows; hidden, no
   assert.ok(root.textContent.includes('In progress'))
 })
 
-test('the panel is hidden when nothing of it is laid out, and shown when it is again', () => {
+test('the panel is hidden when Orca says so or stops giving it frames, and shown when they return', () => {
   const heard: boolean[] = []
-  let see = (_: { isIntersecting: boolean }[]) => {}
-  let resize = () => {}
-  const win = { innerWidth: 300, innerHeight: 600, IntersectionObserver: class { constructor(f: typeof see) { see = f } observe() {} }, addEventListener: (_: string, f: () => void) => { resize = f } }
-  watchShown({}, (s: boolean) => heard.push(s), win as any)
-  see([{ isIntersecting: true }])
-  see([{ isIntersecting: false }])
-  see([{ isIntersecting: true }])
-  win.innerWidth = 0
-  resize()
-  assert.deepEqual(heard, [false, true, false])
+  let tick = () => {}
+  let visibility = () => {}
+  let frame: (() => void) | null = null
+  let at = 0
+  const doc = { visibilityState: 'visible', addEventListener: (_: string, f: () => void) => { visibility = f } }
+  const win = { document: doc, setInterval: (f: () => void) => { tick = f }, requestAnimationFrame: (f: () => void) => { frame = f } }
+  watchShown((s: boolean) => heard.push(s), win as any, () => at)
+  const pass = () => { at += 1000; tick() }
+  const draw = () => { const f = frame; frame = null; f?.() }
+  pass(); draw()
+  assert.deepEqual(heard, [])
+  pass(); pass(); pass()
+  assert.deepEqual(heard, [false])
+  draw()
+  assert.deepEqual(heard, [false, true])
+  doc.visibilityState = 'hidden'
+  visibility()
+  doc.visibilityState = 'visible'
+  visibility()
+  assert.deepEqual(heard, [false, true, false, true])
 })
