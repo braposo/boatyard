@@ -21,6 +21,16 @@ export function friendlyModel(agent, model) {
 /** The pills shown beside the bot's, one per project of the item. None for an item with no project. */
 export const projectPills = (item) => (item.pills ?? []).map(projectPill)
 
+/** The release a title names after its project, shown as its own tag. */
+export const versionPills = (item) => {
+  if (!item.version) return []
+  const pill = document.createElement('span')
+  pill.className = 'version-pill'
+  pill.textContent = item.version
+  pill.title = `Version: ${item.version}`
+  return [pill]
+}
+
 /** One pill per AI provider of the item. */
 export const providerPills = (item) =>
   (item.providers ?? []).map((agent) => {

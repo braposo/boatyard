@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.38.0
+
+No new permissions.
+
+### Added
+
+- A title that starts with a project and a version, such as `[Acme] [1.2.0]`, shows the version as its own tag and leaves it out of the shown title. The stored title is unchanged.
+- A house rule, **Tell Coordinator**: a bot that puts a new question on Needs you sends Coordinator one message with references to the item and question only. Coordinator answers only what a plan you approved already settles. Private bots, their items and your own rules are respected, and a send that was cut off is not repeated. It reaches bots you already have; your `settings.json` is not changed.
+
+### Changed
+
+- The **Status** tab is now called **Work**. The page is the same.
+- **Archive** is no longer a tab. Its button is in the **Done** heading on the Board, and the **Board** tab takes you back.
+- Boatyard keeps one small record per question it told Coordinator about, in `~/.orca/boatyard/asks/`, holding ids only.
+
 ## 0.37.0
 
 No new permissions.

@@ -148,7 +148,7 @@ test('the Bots tab shows the three-part switch, keeps Usage on its own page, and
   mount(root as any, strict(async (n: string) => (n === 'skills.read' ? skillsAnswer : answer)), { openExternal: async () => ({}) })
   await settle()
   const switches = root.all((n) => n.tag === 'button' && n.className.includes('view'))
-  assert.deepEqual(switches.map((b) => b.textContent), ['Board', 'Status', 'Usage', 'Bots', 'Archive'])
+  assert.deepEqual(switches.map((b) => b.textContent), ['Board', 'Work', 'Usage', 'Bots'])
   assert.equal(root.all((n) => n.className === 'usage').length, 0, 'no Usage on the Board')
   switches[1].fire('click')
   await settle()

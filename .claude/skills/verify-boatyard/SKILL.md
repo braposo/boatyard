@@ -53,7 +53,7 @@ Click the sidebar panel with element clicks through `orca computer`, using [pane
 ```
 python -I .claude/skills/verify-boatyard/panel.py front
 python -I .claude/skills/verify-boatyard/panel.py find "button Stop"
-python -I .claude/skills/verify-boatyard/panel.py click "Status"
+python -I .claude/skills/verify-boatyard/panel.py click "Work"
 python -I .claude/skills/verify-boatyard/panel.py click "Stop <name>" "<model>" "<folder>" "<name>"   # only inside that row
 ```
 

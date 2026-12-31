@@ -12,7 +12,7 @@ Every bot's open items in four lanes, then a list of items finished in the last 
 
 ## How to get to it (user POV)
 
-Open Boatyard. Board is the first tab. Archive is the last.
+Open Boatyard. Board is the first tab. The Archive button in the Done heading opens the Archive, and the Board tab goes back.
 
 ## Driving it with panel.py and plugin shot
 

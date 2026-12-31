@@ -430,6 +430,7 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     const out = [row.kind === 'chat' ? 'Chat' : row.terminal ? 'Terminal' : 'Worker']
     if (group !== 'bot') out.push(row.bot ?? NO_BOT)
     if (group !== 'project') out.push(row.project ?? NO_PROJECT)
+    if (row.version) out.push(row.version)
     if (row.model) {
       const name = friendlyModel(row.agent, row.model)
       // The column already names the provider.
@@ -506,7 +507,7 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     c.dataset.act = rowAct(w)
     const text = el('div', 'st-text')
     const name = el('p', 'st-name')
-    name.append(dot(w.outcome === 'failed' ? 'bad' : w.outcome === 'stopped' ? 'off' : 'ok'), el('span', 'st-title', w.name))
+    name.append(dot(w.outcome === 'failed' ? 'bad' : w.outcome === 'stopped' ? 'off' : 'ok'), el('span', 'st-title', w.name), ...(w.version ? [el('span', 'st-pill', w.version)] : []))
     text.append(name, el('p', 'st-facts', bits.filter(Boolean).join(', ')))
     const side = el('div', 'st-side')
     const extras = extraButtons(w)

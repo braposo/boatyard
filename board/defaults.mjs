@@ -3,6 +3,7 @@
 //   projects/      notes bots share, one folder per project; only a missing index.md is ever written here
 //   live/          the shipped defaults, the picker, the house rules and Shipwright's text, rewritten
 //                  whenever the plugin starts or a setting changes, so bots that read them stay current
+//   asks/          one reference-only record per question a bot told Coordinator about (asknotify.mjs)
 // Nothing else is written, and no account data is ever stored.
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -21,7 +22,7 @@ export const BUNDLED = fileURLToPath(new URL('../bundled', import.meta.url))
 export const EXAMPLES = fileURLToPath(new URL('../templates/examples', import.meta.url))
 const BOARD = fileURLToPath(new URL('.', import.meta.url))
 /** The Janitor's scripts and what they import, published in this layout so the imports still resolve. */
-const JANITOR_BOARD = ['collectread.mjs', 'collect.mjs', 'digest.mjs', 'janitorledger.mjs', 'janitormemory.mjs', 'janitorstore.mjs', 'itemcheck.mjs', 'itemcheckread.mjs', 'patterns.mjs', 'savecheck.mjs', 'skillloads.mjs', 'summaries.mjs', 'attachments.mjs', 'botstats.mjs', 'checkup.mjs', 'cleanapply.mjs', 'cleanchats.mjs', 'cleanfind.mjs', 'cleanread.mjs', 'cleansave.mjs', 'cleanstate.mjs', 'cleanup.mjs', 'controls.mjs', 'ledger.mjs', 'normalize.mjs', 'orcapath.mjs', 'read.mjs', 'status.mjs', 'write.mjs']
+const JANITOR_BOARD = ['collectread.mjs', 'collect.mjs', 'digest.mjs', 'janitorledger.mjs', 'janitormemory.mjs', 'janitorstore.mjs', 'itemcheck.mjs', 'itemcheckread.mjs', 'patterns.mjs', 'savecheck.mjs', 'skillloads.mjs', 'summaries.mjs', 'attachments.mjs', 'botstats.mjs', 'checkup.mjs', 'cleanapply.mjs', 'cleanchats.mjs', 'cleanfind.mjs', 'cleanread.mjs', 'cleansave.mjs', 'cleanstate.mjs', 'cleanup.mjs', 'controls.mjs', 'ledger.mjs', 'normalize.mjs', 'orcapath.mjs', 'read.mjs', 'status.mjs', 'write.mjs', 'asknotify.mjs', 'follow.mjs', 'followstate.mjs']
 const JANITOR_COMMANDS = [['janitor-collect', 'collectread.mjs', '--since <start> --self "<your bot name>"', 'Collector'], ['janitor-digest', 'digest.mjs', '--since <start> --self "<your bot name>"', 'Digest (read the file, then run it again with --delete "<file>")'], ['janitor-items', 'itemcheckread.mjs', '--self "<your bot name>"', 'Item check (asks bots about out-of-date items; does nothing unless your owner turned it on)'], ['janitor-clean-find', 'cleanfind.mjs', '--self "<your bot name>"', 'Cleanup finder (removes nothing)'], ['janitor-clean-apply', 'cleanapply.mjs', '--self "<your bot name>" --item <number>', 'Cleanup apply (only for a cleanup item your owner has answered)'], ['janitor-ledger', 'janitorledger.mjs', '<command> --self "<your bot name>"', 'Pattern ledger (see Patterns and action items)'], ['janitor-memory', 'janitormemory.mjs', '<command> --self "<your bot name>"', 'Summaries and the report check (see Summaries)']]
 const CHART_MAX = 2000
 export const RULE_MAX = 400
@@ -235,6 +236,17 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
     await put(join(live, 'janitor.md'), `${text}\n## Commands\n\nOrca must be open. Use the line for your shell.\n\n${blocks.join('\n\n')}\n`)
   }
 
+  /** live/asks.md with this computer's commands for telling Coordinator about a question. */
+  async function writeAsks(program) {
+    const script = 'janitor/board/asknotify.mjs'
+    if (program) await put(join(live, 'tell-coordinator'), shLauncher(program, script), 0o755)
+    else await rm(join(live, 'tell-coordinator'), { force: true })
+    const missing = '# This cannot run here: send nothing. The question stays on Needs you.'
+    const block = (label, args) => `${label}:\n\n\`\`\`sh\n${commands(program, 'tell-coordinator', args, missing, script)}\n\`\`\``
+    const text = await readFile(join(bundled, 'asks.md'), 'utf8')
+    await put(join(live, 'asks.md'), `${text}\n## Commands\n\nOrca must be open. Use the line for your shell.\n\n${block('send', 'send --item <number> --self "<your bot name>"')}\n\n${block('check', 'check --item <number> --ask <ask id> --question <question id> --self "<your bot name>"')}\n`)
+  }
+
   /** Writes live/. Safe to run again and again; only changed files are touched. */
   const publish = () => inTurn(root, write)
   // Owners who had Boatyard before it asked for a set-up mark are not asked to set Shipwright up
@@ -282,6 +294,7 @@ export function createDefaults({ home = homedir(), bundled = BUNDLED, examples =
     }
     await rm(join(live, 'pick.cmd'), { force: true })
     await writeJanitor(program)
+    await writeAsks(program)
     const mine = settings()
     // With a broken settings file the rules last written stay: they still name your private bots.
     const rules = join(live, 'rules.md')

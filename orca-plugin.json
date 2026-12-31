@@ -3,7 +3,7 @@
   "execution": "trusted-worker",
   "id": "boatyard",
   "name": "Boatyard",
-  "version": "0.37.0",
+  "version": "0.38.0",
   "license": "MIT",
   "icon": "icon.png",
   "cover": {
@@ -33,7 +33,7 @@
     },
     {
       "path": "images/workers.png",
-      "alt": "Status page with running chats and workers grouped by bot",
+      "alt": "Work page with running chats and workers grouped by bot",
       "caption": "Everything running now"
     },
     {

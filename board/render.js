@@ -3,7 +3,7 @@ import { botPageView, leftNote } from './botpage.js'
 import { createStatusView, usageProblems } from './statusview.js'
 import { applicable, clearSelection, createSelection, forArchive, forBoard, matches } from './filter.mjs'
 import { filterBar, showMenu } from './filterbar.js'
-import { friendlyModel, projectPills, providerName, providerPills } from './names.js'
+import { friendlyModel, projectPills, providerName, providerPills, versionPills } from './names.js'
 import { icon, questionTag, statusIcon } from './icons.js'
 import { face, setFaces } from './face.js'
 import { markdown } from './markdown.js'
@@ -100,7 +100,7 @@ function workerLine(w, tag = 'div') {
 function itemTags(item) {
   const tags = el('span', 'tags')
   tags.append(botTag(item.bot))
-  tags.append(...projectPills(item))
+  tags.append(...projectPills(item), ...versionPills(item))
   return tags
 }
 
@@ -117,7 +117,9 @@ function itemPills(item, { picture = false } = {}) {
   const projects = projectPills(item)
   for (const p of projects) p.className = 'st-pill project-pill'
   const tags = el('span', 'tags st-pills')
-  tags.append(...bots, ...projects, ...providerPills(item))
+  const versions = versionPills(item)
+  for (const v of versions) v.className = 'st-pill version-pill'
+  tags.append(...bots, ...projects, ...versions, ...providerPills(item))
   return tags
 }
 
@@ -318,9 +320,29 @@ function doneRow(it, onOpen) {
   return li
 }
 
+/** The way to the Archive. It sits in the Done heading, so an empty or closed list keeps it. */
+function archiveButton(onArchive) {
+  const b = el('button', 'btn done-archive')
+  b.type = 'button'
+  b.id = 'done-archive'
+  b.append(icon('archive', 14), el('span', null, 'Archive'))
+  b.addEventListener('click', onArchive)
+  return b
+}
+
+/** The Done section before its list has been read, with the Archive still in reach. */
+function doneUnread(data, onArchive) {
+  const sec = el('section', 'done')
+  sec.setAttribute('aria-label', 'Done')
+  const head = el('div', 'done-head')
+  head.append(el('h2', 'section-head', 'Done'), archiveButton(onArchive))
+  sec.append(head, unread(data, 'Finished items'))
+  return sec
+}
+
 /** Recently finished items under the lanes, grouped by day, newest first. `total` counts them before
  *  the filter; `shown` keeps how many rows are open across redraws. */
-function doneView({ items, total, older, shown, fold, page, now, onOpen }) {
+function doneView({ items, total, older, shown, fold, page, now, onOpen, onArchive }) {
   const sec = el('section', 'done')
   sec.setAttribute('aria-labelledby', 'done-head')
   const head = el('div', 'done-head')
@@ -331,7 +353,9 @@ function doneView({ items, total, older, shown, fold, page, now, onOpen }) {
   toggle.id = 'done-toggle'
   toggle.append(icon('chevron', 12, 'done-chev'), statusIcon('done', 15), el('span', null, 'Done'), el('span', 'count', String(items.length)))
   h.append(toggle)
-  head.append(h, el('span', 'done-order', 'Newest first'))
+  const side = el('span', 'done-side')
+  side.append(el('span', 'done-order', 'Newest first'), archiveButton(onArchive))
+  head.append(h, side)
   sec.append(head)
   const box = el('div', 'done-box')
   const show = () => {
@@ -875,6 +899,7 @@ function detailView(d, { item = {}, openExternal, onNote, onShow, onFile, onChat
   if (assignee) block(facts, 'Assignee', value(...(assignee === 'You' ? [icon('you'), el('span', '', 'You')] : [botTag(assignee)])))
   if (d.bot && d.bot !== assignee) block(facts, 'Bot', value(botTag(d.bot)))
   if (item.pills?.length) block(facts, 'Project', value(...projectPills(item)))
+  if (item.version) block(facts, 'Version', value(...versionPills(item)))
   const where = [d.origin, d.chatTitle && d.chatTitle !== d.origin ? d.chatTitle : null].filter(Boolean).join(' · ')
   if (where) block(facts, 'Chat', value(icon('chat'), el('span', 'origin', where)))
   const models = [...new Set(d.workers.filter((w) => w.model).map((w) => friendlyModel(w.agent, w.model)))]
@@ -1099,7 +1124,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   needsCount.hidden = true
   const limitCount = el('span', 'count count-warn')
   limitCount.hidden = true
-  for (const [id, label] of [['board', 'Board'], ['status', 'Status'], ['usage', 'Usage'], ['bots', 'Bots'], ['archive', 'Archive']]) {
+  for (const [id, label] of [['board', 'Board'], ['status', 'Work'], ['usage', 'Usage'], ['bots', 'Bots']]) {
     const b = el('button', 'view')
     b.type = 'button'
     b.addEventListener('click', () => {
@@ -1183,6 +1208,20 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   usageWrap.append(usageCards, statusView.limitsNode)
   root.append(head, fullNote, back, message, search, filterBox, board, done, archive, botsBox, statusView.node, usageWrap, detailBox)
 
+  /** The Archive is opened from the Board, so the Board tab stays marked while it shows. */
+  function pressViews() {
+    for (const id of Object.keys(viewButtons)) viewButtons[id].setAttribute('aria-pressed', String((view === 'archive' ? 'board' : view) === id))
+  }
+
+  /** From the Done list. Focus goes to the Board tab, which is the way back. */
+  function openArchive() {
+    view = 'archive'
+    filterState.menu = null
+    if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, 0)
+    draw()
+    viewButtons.board.focus?.()
+  }
+
   /** The Board tab's count: the Needs you items the board shows, whatever the filter. */
   function showNeeds() {
     const n = state.phase === 'ok' ? forBoard(state.data).items.filter((i) => i.status === 'needs_you').length : 0
@@ -1198,7 +1237,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     attention.hidden = !n
     attention.textContent = n ? String(n) : ''
     if (n === null) viewButtons.status.removeAttribute?.('aria-label')
-    else viewButtons.status.setAttribute('aria-label', n ? `Status, ${n} need attention` : 'Status')
+    else viewButtons.status.setAttribute('aria-label', n ? `Work, ${n} need attention` : 'Work')
     const limits = statusView.usageAttention()
     limitCount.hidden = !limits
     limitCount.textContent = limits ? String(limits) : ''
@@ -1306,11 +1345,11 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   function drawDetail() {
     board.hidden = done.hidden = archive.hidden = botsBox.hidden = search.hidden = filterBox.hidden = statusView.node.hidden = usageWrap.hidden = true
     views.hidden = false
-    for (const id of Object.keys(viewButtons)) viewButtons[id].setAttribute('aria-pressed', String(view === id))
+    pressViews()
     notice.hidden = true
     message.hidden = true
     back.hidden = false
-    back.textContent = detail.prev ? `← Back to #${detail.prev.item.number}` : `← Back to ${botPage ? botPage.bot : view === 'archive' ? 'Archive' : view === 'bots' ? 'Bots' : view === 'status' ? 'Status' : view === 'usage' ? 'Usage' : 'Board'}`
+    back.textContent = detail.prev ? `← Back to #${detail.prev.item.number}` : `← Back to ${botPage ? botPage.bot : view === 'archive' ? 'Archive' : view === 'bots' ? 'Bots' : view === 'status' ? 'Work' : view === 'usage' ? 'Usage' : 'Board'}`
     detailBox.hidden = false
     const { item, phase } = detail
     if (phase === 'loading') return void detailBox.replaceChildren(el('p', 'info', `Reading item #${item.number}…`))
@@ -1366,7 +1405,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     // Hiding the search box, even for a moment, takes its focus, so a Board redraw leaves it shown.
     if (state.phase !== 'ok' || view !== 'board' || botPage) search.hidden = true
     views.hidden = state.phase !== 'ok'
-    for (const id of Object.keys(viewButtons)) viewButtons[id].setAttribute('aria-pressed', String(view === id))
+    pressViews()
     notice.hidden = true
     message.hidden = true
     if (state.phase === 'loading') {
@@ -1530,7 +1569,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       board.append(sec)
     }
     const narrow = root.clientWidth > 0 && root.clientWidth < NARROW_PX
-    done.replaceChildren(...leftNote(data, (bot) => !data.hiddenBots?.includes(bot)), data.detailsPending || data.detailsFailed || data.finishedKnown === false ? unread(data, 'Finished items') : doneView({ items: shown(recent), total: recent.length, older: older.length > 0, shown: doneShown, fold: doneFold, page: narrow ? DONE_ROWS_NARROW : DONE_ROWS, now: data.fetchedAt, onOpen: openItem }))
+    done.replaceChildren(...leftNote(data, (bot) => !data.hiddenBots?.includes(bot)), data.detailsPending || data.detailsFailed || data.finishedKnown === false ? doneUnread(data, openArchive) : doneView({ items: shown(recent), total: recent.length, older: older.length > 0, shown: doneShown, fold: doneFold, page: narrow ? DONE_ROWS_NARROW : DONE_ROWS, now: data.fetchedAt, onOpen: openItem, onArchive: openArchive }))
     done.hidden = false
   }
 

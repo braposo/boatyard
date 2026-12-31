@@ -1,4 +1,4 @@
-# Status page
+# Work page
 
 The chats and workers running now, and finished workers.
 
@@ -12,11 +12,11 @@ The chats and workers running now, and finished workers.
 
 ## How to get to it (user POV)
 
-Click Status.
+Click Work.
 
 ## Driving it with panel.py and plugin shot
 
-- `panel.py click "Status"`, then a shot.
+- `panel.py click "Work"`, then a shot.
 - Correct: each running chat in `orca agent list --json` and each live worker in `orca orchestration worker-list --json` appears once.
 - A private or paused bot appears nowhere, including through its workers. Usage still counts it.
 - Check the card of a throwaway worker: bot, project and model.
