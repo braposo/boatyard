@@ -1545,10 +1545,12 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     // Read the position for this redraw only: the user may scroll or leave while the read is pending.
     const page = state.phase === 'ok' && view === 'board' && !detail && !board.hidden ? document.scrollingElement : null
     const top = page?.scrollTop
-    draw()
+    paint()
     if (focus) restoreFocus(root, focus)
     if (page && !board.hidden) page.scrollTop = top
+    // Last, so a saved place reached by this draw is not overwritten by the position from before it.
     applyAim()
+    keep()
   }
 
   // ---- Your place: saved as you go, and opened again when Orca has closed the page ----

@@ -257,3 +257,31 @@ test('the saved scroll is used once the list is there, not on the empty page', a
     delete (globalThis as any).document.scrollingElement
   }
 })
+
+test('the saved scroll into Done survives the redraw that brings the finished rows', async () => {
+  const closed = { id: 'u2', number: 2, bot: 'Alpha', title: 'Synthetic done', status: 'done', outcome: 'Done', closedAt: Date.now(), links: [], workers: [], projects: [] }
+  const cold = { ...board, finishedKnown: false, detailsPending: true, fetchedAt: Date.now() }
+  const warm = { ...board, finished: [closed], fetchedAt: Date.now() }
+  let data: any = cold
+  let changed = () => {}
+  const root = new Node_('div')
+  let top = 0
+  // The lanes alone make a short page; the finished rows make it long enough for the saved place.
+  const height = () => (root.find((n) => n.className === 'done-row') ? 2000 : 300)
+  ;(globalThis as any).document.scrollingElement = { get scrollTop() { return Math.min(top, height()) }, set scrollTop(v: number) { top = Math.min(v, height()) } }
+  try {
+    mount(root as any, strict(async (name: string) => {
+      if (name === 'place.read') return { ok: true, place: cleanPlace({ v: 2, view: 'board', scroll: { y: 900, anchors: [] } }) }
+      if (name === 'board.read') return data
+      return { ok: false }
+    }), { remember: true, subscribe: (_: string, f: () => void) => { changed = f } })
+    await settle(300)
+    assert.equal(top, 300)
+    data = warm
+    changed()
+    await settle(300)
+    assert.equal(top, 900)
+  } finally {
+    delete (globalThis as any).document.scrollingElement
+  }
+})
