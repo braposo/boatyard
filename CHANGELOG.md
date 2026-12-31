@@ -7,6 +7,7 @@ No new permissions.
 ### Added
 
 - A title that starts with a project and a version, such as `[Acme] [1.2.0]`, shows the version as its own tag and leaves it out of the shown title. The stored title is unchanged.
+- A house rule, **Remind Coordinator**: a bot with a new question on Needs you may send Coordinator a message that says only “Check Needs you”. Coordinator answers only what a plan you approved already settles. It is a reminder with no promise it is sent or read, and it is skipped for private bots and items and in group chats. It reaches bots you already have; your `settings.json` and your own rules are not changed. Turn it off under **Bots**, **Defaults**.
 
 ### Changed
 
