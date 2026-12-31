@@ -780,12 +780,12 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     node: root,
     limitsNode: limits,
     load,
-    /** The grouping and what is open, to come back to. Not the output: a terminal is read on a click only. */
-    place: () => ({ group, finished: finishedOpen, more: [...more] }),
+    /** The grouping and Finished, to come back to. Nothing kept by row key: after a restart a key could be
+     *  another worker's. */
+    place: () => ({ group, finished: finishedOpen }),
     setPlace(p) {
       group = p.group
       finishedOpen = p.finished
-      for (const k of p.more) more.add(k)
     },
     draw,
     headline,

@@ -45,7 +45,7 @@ export function cleanPlace(raw) {
     folds: strs(p.folds),
     more: strs(p.more),
     bots: { sub: oneOf(SUBS, bots.sub), mode: bots.mode === 'custom' ? 'custom' : 'template', shipwright: bots.shipwright === true, work: strs(bots.work) },
-    status: { group: oneOf(GROUPS, status.group), finished: status.finished === true, more: strs(status.more) },
+    status: { group: oneOf(GROUPS, status.group), finished: status.finished === true },
     scroll: at(p.scroll)
   }
 }

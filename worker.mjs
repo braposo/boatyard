@@ -364,6 +364,7 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
     let pausedRows = new Map() // opaque row key -> the open chat on it, likewise
     const keyOf = new Map() // row identity -> its key, so a key stays the same while the row is listed
     let keySeq = 0
+    const keyRun = randomUUID().slice(0, 8) // so a key from before a restart matches no row
     let workersLast = null
     let workersInflight = null
     let workersEpoch = 0 // bumped by an action, so a read that started before it is not reused
@@ -459,7 +460,7 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
         let key = keyOf.get(ident)
         if (!key) {
           keySeq += 1
-          key = `w${keySeq.toString(36)}`
+          key = `w${keyRun}.${keySeq.toString(36)}`
           keyOf.set(ident, key)
         }
         ids.add(ident)

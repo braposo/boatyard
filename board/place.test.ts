@@ -59,14 +59,14 @@ test('a stored or sent place is made clean, and anything else is no place', () =
   assert.equal(cleanPlace(null), null)
   assert.equal(cleanPlace('x'), null)
   assert.equal(cleanPlace({ v: 1, view: 'board', status: { output: ['w1'] } }), null)
-  const p = cleanPlace({ v: 2, view: 'elsewhere', typed: 'a draft', filter: { bots: ['A', 7, 'x'.repeat(201)], query: 9 }, items: [{ id: 'u1', from: -4 }, {}], scroll: { y: 'top', anchors: [{ id: 'a', top: 1.4 }, { top: 2 }] }, status: { group: 'x', more: Array(500).fill('k') } })!
+  const p = cleanPlace({ v: 2, view: 'elsewhere', typed: 'a draft', filter: { bots: ['A', 7, 'x'.repeat(201)], query: 9 }, items: [{ id: 'u1', from: -4 }, {}], scroll: { y: 'top', anchors: [{ id: 'a', top: 1.4 }, { top: 2 }] }, status: { group: 'x', more: ['w1'] } })!
   assert.equal(p.view, 'board')
   assert.equal('typed' in p, false)
   assert.deepEqual(p.filter, { bots: ['A'], projects: [], query: '' })
   assert.deepEqual(p.items, [{ id: 'u1', from: 0 }])
   assert.deepEqual(p.scroll, { y: 0, anchors: [{ id: 'a', top: 1 }] })
   assert.equal(p.status.group, 'bot')
-  assert.equal(p.status.more.length, 100)
+  assert.equal('more' in p.status, false, 'nothing kept by row key')
   assert.equal(p.newest, null)
   assert.deepEqual(cleanPlace(p), p)
 })
@@ -158,7 +158,7 @@ test('the panel is hidden when Orca says so or stops giving it frames, and shown
 
 test('a remounted Status page reads no terminal until you click Output, whoever has the row key now', async () => {
   const worker = (key: string, name: string) => ({ key, name, state: 'working', agent: 'claude', project: 'demo', workspace: 'ws', canRead: true, canFocus: true })
-  const host = { place: cleanPlace({ v: 2, view: 'status', status: { more: ['w1', 'w2'] } }) as any, rows: [worker('w1', 'Worker A'), worker('w2', 'Worker B')], reads: 0 }
+  const host = { place: cleanPlace({ v: 2, view: 'status', }) as any, rows: [worker('w1', 'Worker A'), worker('w2', 'Worker B')], reads: 0 }
   const open = async () => {
     const root = new Node_('div')
     mount(root as any, strict(async (name: string, input?: any) => {
@@ -173,7 +173,9 @@ test('a remounted Status page reads no terminal until you click Output, whoever 
     return root
   }
   const output = (root: Node_) => root.find((n) => n.tag === 'button' && n.attrs['aria-label']?.startsWith('Show output'))!
+  const more = (root: Node_) => root.find((n) => n.tag === 'button' && n.textContent.startsWith('More'))!
   const first = await open()
+  more(first).click()
   output(first).click()
   for (const f of first.handlers.click ?? []) f()
   await settle(500)
@@ -182,7 +184,9 @@ test('a remounted Status page reads no terminal until you click Output, whoever 
   await open()
   host.rows = [worker('w1', 'Worker B'), worker('w2', 'Worker A')]
   const last = await open()
+  assert.equal(output(last), null, 'no More panel opens by itself')
   assert.equal(host.reads, 1)
+  more(last).click()
   output(last).click()
   await settle()
   assert.equal(host.reads, 2)
