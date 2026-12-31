@@ -8,6 +8,21 @@ No new permissions.
 
 - The `poteto-mode` skill now merges a pull request with your own commit address and only at the commit that was checked. Bots you already have keep the skill copy they have.
 
+## 0.35.0
+
+No new permissions.
+
+### Added
+
+- A house rule, **Keep items current**: a bot closes or updates its item when what it waits for is finished, tells the bot whose item waits on its work, closes its own duplicates without asking, and handed-off work has one item, on the bot doing it. It reaches bots you already have, and your own changes to other rules stay.
+- **Bots**, **Defaults**, **Item check** (off until you turn it on): the Janitor's daily run finds open items waiting for a merged or closed pull request, a closed item, a published release or a wake-up that is gone, and linked items that are the same work, and asks each bot once to check its own. It asks you nothing and closes nothing itself. It uses GitHub read-only, and no model when it finds nothing.
+
+### Changed
+
+- If you changed a house rule and Boatyard’s wording differs from yours, you are now told: one desktop notification, and both texts under **Bots**, **Defaults** with **Keep mine** or **Put back the default**. Your text stays until you choose. For a rule changed before this version, Boatyard cannot tell whether its wording is new, so it says only that the two differ.
+- The Coordinator guide, the handoff commands and the Home Chat cleanup skill say that handed-off work has no second item. Bots keep the skill copies they already have, and Boatyard never overwrites them.
+- A new Janitor card's standing yes also covers the item check. An existing Janitor reads it from its guide.
+
 ## 0.34.0
 
 No new permissions.

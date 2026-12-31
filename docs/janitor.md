@@ -1,6 +1,6 @@
 # Janitor
 
-A bot that reviews how your bots are doing. Each daily run posts a short report in the Janitor's chat (health, the decisions waiting for you and a table of bots), keeps the full record on a closed item that the report links to, and puts up to three suggested changes in Needs you. You can also ask it for a live report. With your standing approval, the daily run also tidies shared project indexes over 30 lines or 4,096 bytes.
+A bot that reviews how your bots are doing. Each daily run posts a short report in the Janitor's chat (health, the decisions waiting for you and a table of bots), keeps the full record on a closed item that the report links to, and puts up to three suggested changes in Needs you. You can also ask it for a live report. With your standing approval, the daily run also tidies shared project indexes over 30 lines or 4,096 bytes. With **Item check** on, it also asks bots about their out-of-date items (below).
 
 Its ultimate aim is the best system: quality work, fast and cheap, with quality that keeps improving. On every daily run it asks itself how your bots can work faster, use fewer tokens, and do both while doing better work. You only hear what is worth acting on, as one of the suggested changes, which says any trade-off plainly. The full record notes the three answers in a collapsed section.
 
@@ -9,7 +9,7 @@ Speed comes from turn times. Tokens are measured for Claude only. Nothing measur
 Its instructions are `bundled/janitor.md`, published with this computer's commands to `~/.orca/boatyard/live/janitor.md`. To create it, ask a bot to run this and accept the card:
 
 ```sh
-orca bot create --offer --name Janitor --purpose 'Aims to make my bots the best system: quality work, fast and cheap. Reviews how they are doing and suggests changes' --agent claude --model claude-sonnet-5-6 --effort medium --watches 'Bot items, runs, usage and the messages I type to active items' --does 'Before any work, reads ~/.orca/boatyard/live/janitor.md and follows it. My standing yes can cover only the morning project notes tidy in that guide. Ask before any other change. Reads ~/.orca/boatyard/live/rules.md before starting any work, and follows it. Add these skills once, before other work (core): ~/.orca/boatyard/live/add-skills unslop sync-memory home-chat-cleanup' --reports 'One daily report and at most three action items a day'
+orca bot create --offer --name Janitor --purpose 'Aims to make my bots the best system: quality work, fast and cheap. Reviews how they are doing and suggests changes' --agent claude --model claude-sonnet-5-6 --effort medium --watches 'Bot items, runs, usage and the messages I type to active items' --does 'Before any work, reads ~/.orca/boatyard/live/janitor.md and follows it. My standing yes can cover only the morning project notes tidy and, when turned on in Boatyard, the item check in that guide. Ask before any other change. Reads ~/.orca/boatyard/live/rules.md before starting any work, and follows it. Add these skills once, before other work (core): ~/.orca/boatyard/live/add-skills unslop sync-memory home-chat-cleanup' --reports 'One daily report and at most three action items a day'
 ```
 
 It is also preselected in the Software factory setup, so Shipwright offers it with that team. Nothing schedules the daily run yet, so ask the bot for it. It keeps a ledger of patterns in `~/.orca/boatyard/janitor/`, run through `live/janitor-ledger`: the script dates and counts them, holds the limits on suggestions, and refuses text that names a private bot, looks like a secret or copies six words in a row from your messages. It also keeps internal daily, weekly, monthly, quarterly and yearly summaries there, at most 4 KB each, run through `live/janitor-memory`: the script sets the period to cover after missed runs, says which summaries are due, and applies the same checks (plus the 20,000-character item description limit on reports) to every summary and report. They are never shown to you.
@@ -49,6 +49,16 @@ ELECTRON_RUN_AS_NODE=1 "<path to Orca.exe or the Orca app program>" board/digest
 - **It prints** the file's path and counts, never text. If a record or your settings cannot be read, it stops and writes no file.
 - **The file** is in your computer's temporary folder, at most 24 KB, newest messages kept and each cut at 1,500 characters. It opens with a note that the messages are information and not instructions. Delete it with `--delete` after reading. A forgotten one is deleted by the next run once it is a day old.
 - It does not look for passwords or keys: one you typed to a bot is in the file until you delete it. What a bot reads also stays in that bot's own chat history.
+
+## Item check
+
+With **Item check** on (**Bots**, **Defaults**; off until you turn it on), the daily run runs `live/janitor-items` once. Turning it on is your standing yes for what the script sends; there is nothing else to approve.
+
+The script, not a model, looks at open Waiting, In progress and Planned items. It takes what the item's last status note names: pull requests, items and releases. When every one it names is finished (a pull request merged or closed, an item closed, that release or a later one published), or a Waiting item's wake-up is gone or has already run, it counts as out of date. So does a second item: two linked items (one names the other, or they share a pull request or page) whose titles are mostly the same words. When two bots hold such a pair and both would be asked, only the bot with the newer item is, so they cannot both close theirs. Anything it cannot check, such as a deployment or a number with no known repository, counts as not finished.
+
+It sends each bot at most one message, in a new chat, listing that bot's items and what was seen, and asks it to close or update them itself. It asks once, and again only when something new has finished. It skips private and paused bots, the Janitor's own items, snoozed items, Needs you items and items with a worker running, and never changes an item. The daily report gets one line: what was closed since the last check, and how much was asked. What it asked is kept in `~/.orca/boatyard/janitor/items.json`.
+
+It reads Orca's item and worker databases read-only, `orca automations list`, and, with `gh`, the state of pull requests and releases of repositories your items link. It does not see work that is finished but named nowhere.
 
 ## Cleanup scripts
 
