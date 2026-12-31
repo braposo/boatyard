@@ -43,7 +43,7 @@ test('publishing over an older version leaves a new bot with only what ships now
   const home = temp()
   const old = oldBundled()
   // This test uses the current publisher to simulate the old skill set.
-  for (const f of ['verifier.md', 'security.md', 'marketing-lead.md', 'writer.md', 'growth.md', 'asks.md']) cpSync(join(BUNDLED, f), join(old, f))
+  for (const f of ['verifier.md', 'security.md', 'marketing-lead.md', 'writer.md', 'growth.md']) cpSync(join(BUNDLED, f), join(old, f))
   await publish(home, old)
   const live = join(home, '.orca', 'boatyard', 'live')
   const skills = join(live, 'skills')
