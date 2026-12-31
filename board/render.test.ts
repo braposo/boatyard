@@ -303,9 +303,10 @@ test('clicking a card reads that item on demand and shows its real fields, then 
   assert.deepEqual(asked, ['u1'])
   const text = root.textContent
   for (const t of ['#1', 'Synthetic title 1', 'Alpha', 'In progress', 'Synthetic done means', 'Synthetic description', 'Home chat', 'Claude model-a', 'Working', 'Synthetic worker task', 'ws-one', 'Synthetic comment', 'Planned', 'In progress', 'Synthetic note', 'Back to Board', 'You', 'owner']) assert.ok(text.includes(t), t)
-  assert.ok(text.indexOf('Synthetic note') < text.indexOf('Synthetic comment')) // newest first
+  assert.ok(text.indexOf('Synthetic comment') < text.indexOf('Synthetic note')) // oldest first, as in Orca
+  assert.ok(root.find((n) => n.id === 'activity-order')!.textContent.includes('Oldest first'))
   root.find((n) => n.id === 'activity-order')!.click()
-  assert.ok(root.textContent.indexOf('Synthetic comment') < root.textContent.indexOf('Synthetic note')) // and the button flips it
+  assert.ok(root.textContent.indexOf('Synthetic note') < root.textContent.indexOf('Synthetic comment')) // and the button flips it
   root.find((n) => n.id === 'activity-order')!.click()
   // Only the github.com pull request link is offered; it opens through the host on a click.
   assert.ok(!text.includes('evil.example'))
@@ -418,10 +419,10 @@ test('the detail names who wrote what, sets owner entries apart, groups by day a
   const text = root.textContent
   for (const t of ['Waiting', 'Synthetic wait note', 'Alpha', 'bot', 'You', 'owner', 'Synthetic doc', 'docs.example.com']) assert.ok(text.includes(t), t)
   assert.ok(!text.includes('javascript:') && !text.includes('Someone'))
-  // Comments are shown whole. Two day groups, newest first; the status change is one compact line by an unnamed other bot.
+  // Comments are shown whole. Two day groups, oldest first; the status change is one compact line by an unnamed other bot.
   assert.ok(!text.includes('Show more') && text.includes('long '.repeat(80).trim()))
   assert.equal(all(root, (n) => n.className === 'day').length, 2)
-  assert.ok(text.indexOf('See') < text.indexOf('Owner words'))
+  assert.ok(text.indexOf('Owner words') < text.indexOf('See'))
   assert.ok(all(root, (n) => n.className === 'event event-line').length === 1)
   assert.ok(all(root, (n) => n.className.includes('event-owner')).length === 1)
   // Item references open that item here (only items the board lists); GitHub references open in the browser.
@@ -503,7 +504,7 @@ const openFinished = async (links: any[], uid = 'u5') => {
   return { root, marks, detail: root.find((n) => n.tag === 'article' && n.className === 'detail')!, worker }
 }
 
-test('a finished item shows what the worker reported, as text, with Show more and the same link rules', async () => {
+test('a finished item shows what the worker reported, as text, with Show more and a comment’s link rules', async () => {
   const body = 'Checked the invented flow. <img src=x onerror=alert(1)> [bad](http://evil.example/x) https://github.com/org/repo\n'.repeat(6)
   const { marks, detail, root } = await openFinished([reportLink('ctx_1', 'completed', { subject: 'Synthetic subject', body })])
   assert.deepEqual(marks, { done: false, cancelled: false })
@@ -512,7 +513,8 @@ test('a finished item shows what the worker reported, as text, with Show more an
   for (const t of ['Worker report', 'Synthetic task ctx_1', 'Claude', 'Synthetic subject', 'Checked the invented flow.', 'Worker report, not checked by Boatyard', 'Show more', '<img src=x onerror=alert(1)>']) assert.ok(text.includes(t), t)
   assert.ok(!/verified/i.test(text) && !text.includes('No proof'))
   assert.equal(proof.find((n) => n.tag === 'img' || n.tag === 'a'), null)
-  assert.ok(all(proof, (n) => n.className === 'inline-link').every((b) => b.textContent.startsWith('github.com/')), 'only GitHub links are live')
+  // A comment's link rules: a web address is offered by its full name and opens only on a click.
+  assert.ok(all(proof, (n) => n.className === 'inline-link').every((b) => /^Open (github\.com\/|http:\/\/evil\.example\/x$)/.test(b.attrs['aria-label'])))
   assert.ok(root)
 })
 
@@ -527,6 +529,62 @@ test('with no report it says there is no proof, and a failure or a silent stop n
   assert.ok(!proof.textContent.includes('Worker report'))
   assert.equal(all(proof, (n) => n.className === 'proof-entry').length, 0, 'no entry is styled as proof')
   assert.equal(all(proof, (n) => n.className === 'proof-entry proof-bad').length, 2)
+})
+
+test('Proof starts closed, says its result on the header, and stays open over a redraw', async () => {
+  const { detail, root, worker } = await openFinished([reportLink('ctx_1', 'completed', { subject: 'Synthetic subject', body: 'Fine.' }), reportLink('ctx_2', 'failed', { subject: 'It broke', body: 'Synthetic failure' })])
+  const panel = detail.find((n) => n.className === 'proof')! as any
+  assert.equal(panel.tag, 'details')
+  assert.ok(!panel.open)
+  const summary = panel.children[0]
+  assert.equal(summary.tag, 'summary')
+  for (const t of ['Proof', 'Synthetic subject', 'Not checked by Boatyard', '1 not proof']) assert.ok(summary.textContent.includes(t), t)
+  panel.open = true
+  for (const f of panel.handlers.toggle) f()
+  root.find((n) => n.id === 'activity-order')!.click()
+  assert.equal((root.find((n) => n.className === 'proof') as any).open, true)
+  await worker.deactivate()
+  const none = await openFinished([])
+  assert.ok((none.detail.find((n) => n.className === 'proof') as any).children[0].textContent.includes('No proof'))
+  await none.worker.deactivate()
+})
+
+test('report text is formatted as Markdown', async () => {
+  const body = ['A **bold** word and `a <b> span`.', '', '- first', '- second', '', '```', '**not bold** [x](https://example.com)', '```', 'See [the docs](https://example.com/docs).'].join('\n')
+  const { detail, worker } = await openFinished([reportLink('ctx_1', 'completed', { subject: 'S', body })])
+  const proof = detail.find((n) => n.className === 'proof')!
+  const tags = (t: string) => all(proof, (n) => n.tag === t).map((n) => n.textContent)
+  assert.deepEqual(tags('strong'), ['bold'])
+  assert.deepEqual(tags('li').slice(-2), ['first', 'second'])
+  assert.deepEqual(tags('code'), ['a <b> span', '**not bold** [x](https://example.com)'])
+  assert.equal(tags('pre').length, 1)
+  assert.ok(tags('p').length >= 2)
+  const links = all(proof, (n) => n.className === 'inline-link')
+  assert.deepEqual(links.map((b) => [b.textContent, b.attrs['aria-label']]), [['the docs', 'Open https://example.com/docs']])
+  await worker.deactivate()
+})
+
+test('hostile report text stays inert: no markup, images or unsafe links', async () => {
+  const body = [
+    '<script>alert(1)</script> <img src="http://evil.example/p.png" onerror=alert(1)> <iframe src=//evil.example></iframe>',
+    '![pixel](http://evil.example/pixel.png) ![d](data:image/png;base64,AAAA)',
+    '[js](javascript:alert(1)) [data](data:text/html,x) [vb](vbscript:x) [file](file:///C:/x) [orca](orca://open) [rel](//evil.example)',
+    '[creds](https://user:pass@evil.example/) <a href="javascript:alert(1)">tag</a>',
+    '<details><summary><img src=x onerror=alert(1)></summary>',
+    '<style>*{display:none}</style>',
+    '</details>',
+    '| <svg onload=alert(1)> | b |',
+    '| --- | --- |',
+    '> '.repeat(500) + 'deep'
+  ].join('\n')
+  const { detail, worker } = await openFinished([reportLink('ctx_1', 'completed', { subject: '<img src=x>', body })])
+  const proof = detail.find((n) => n.className === 'proof')!
+  assert.equal(proof.find((n) => ['img', 'script', 'iframe', 'a', 'style', 'link', 'video', 'object'].includes(n.tag)), null)
+  assert.equal(proof.find((n) => ['src', 'href', 'style', 'srcdoc'].some((k) => k in n.attrs)), null)
+  // Only the plain web addresses inside the hostile markup are offered, each as a button that opens on a click.
+  for (const b of all(proof, (n) => n.className === 'inline-link')) assert.match(b.attrs['aria-label'], /^Open http:\/\/evil\.example\//)
+  assert.ok(proof.textContent.includes('<script>alert(1)</script>'))
+  await worker.deactivate()
 })
 
 test('the Archive marks a done item without proof and leaves a cancelled one alone, with no extra reads', async () => {

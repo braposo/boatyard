@@ -37,14 +37,13 @@ export function modelName(entry) {
   return effort ? `${name}, ${effort} effort` : name
 }
 
-export function defaultsPanel({ request }) {
+export function defaultsPanel({ request, open = new Set() }) {
   const wrap = el('div', 'defaults')
   let data = null
   let editing = null // the one open editor's id
   let draft = null // its list, while a list is edited
   let saved = null // { id, text } said under the entry just saved
   let focusId = null // where the keyboard goes after a redraw
-  const open = new Set() // open types of work
   const refs = new Map()
 
   const button = (label, id, onClick, { cls = 'btn', aria, disabled } = {}) => {

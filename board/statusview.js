@@ -780,6 +780,13 @@ export function createStatusView({ request, openExternal, onChange, timeoutMs = 
     node: root,
     limitsNode: limits,
     load,
+    /** The grouping and Finished, to come back to. Nothing kept by row key: after a restart a key could be
+     *  another worker's. */
+    place: () => ({ group, finished: finishedOpen }),
+    setPlace(p) {
+      group = p.group
+      finishedOpen = p.finished
+    },
     draw,
     headline,
     /** How many things need a person, or null before the first read. */

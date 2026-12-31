@@ -4,7 +4,7 @@ What the workers reported, in the item detail, and a **No proof** mark on done i
 
 ## Sub-features
 
-- `section` the Proof block: who, when, subject, text, Show more.
+- `section` the Proof panel: closed at first, the result on its header; open it for who, when, subject, formatted text, Show more.
 - `not-proof` failed, unfinished and silent workers, shown apart.
 - `mark` No proof in the Done list and Archive. Cancelled items are never marked.
 - `attached` names of images and files on the item.
@@ -24,5 +24,5 @@ Click a row in the Done list, or a row in Archive.
 ## Gotchas
 
 - Report text is private. Keep it out of tests, samples and commits, and keep the shots outside Git.
-- Show more only changes the page. Links inside a report open a browser: do not click them.
+- Open the panel and Show more only change the page. Links inside a report open a browser: do not click them.
 - Attached files are names only: Orca has no way for a plugin to open them.

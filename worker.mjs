@@ -47,6 +47,7 @@ import { createRecovery } from './board/recoverstate.mjs'
 import { BUILTIN_TEMPLATES } from './board/templates.mjs'
 import { HISTORY_KEY, addSnapshot, analyzeUsage, sanitize, toStored } from './board/history.mjs'
 import { OUTPUT_LINES, buildWorkers, cleanOutput, createAgentAlerts, createThrottle, diffNeedsYou, needsYouNotice, readAgents, statusBarState, MAX_WORKERS } from './board/live.mjs'
+import { PLACE_KEY, cleanPlace } from './board/place.mjs'
 
 const MESSAGES = {
   cli_missing: 'The Orca command line was not found on this computer. Restart Orca, then try again.',
@@ -208,6 +209,25 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
       cache.under(JSON.stringify([privateNames, projectNames()]))
       return privateNames
     }
+    // Where the sidebar panel was, so it opens there again. A failure only means it starts fresh.
+    handle('place.read', async () => {
+      try {
+        return { ok: true, place: cleanPlace(await orca.storage.get(PLACE_KEY)) }
+      } catch {
+        return { ok: false }
+      }
+    })
+    handle('place.write', async (input) => {
+      const place = cleanPlace(input)
+      if (!place) return { ok: false }
+      try {
+        await orca.storage.set(PLACE_KEY, place)
+        return { ok: true }
+      } catch {
+        return { ok: false }
+      }
+    })
+
     handle('board.read', async (input) => {
       const privateNames = await boardSettings()
       return cache.read({ silent: input?.silent === true, privateNames })
@@ -344,6 +364,7 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
     let pausedRows = new Map() // opaque row key -> the open chat on it, likewise
     const keyOf = new Map() // row identity -> its key, so a key stays the same while the row is listed
     let keySeq = 0
+    const keyRun = randomUUID().slice(0, 8) // so a key from before a restart matches no row
     let workersLast = null
     let workersInflight = null
     let workersEpoch = 0 // bumped by an action, so a read that started before it is not reused
@@ -439,7 +460,7 @@ export function createActivate({ read = readBoard, lanes = read === readBoard ? 
         let key = keyOf.get(ident)
         if (!key) {
           keySeq += 1
-          key = `w${keySeq.toString(36)}`
+          key = `w${keyRun}.${keySeq.toString(36)}`
           keyOf.set(ident, key)
         }
         ids.add(ident)

@@ -103,6 +103,19 @@ test('rows offer only what their ids allow, and no id reaches the panel', async 
   await s.worker.deactivate()
 })
 
+test('a row key from before a worker restart matches no row afterwards', async () => {
+  const before = await setup()
+  const old = named(await before.read(), 'Held task').key
+  await before.worker.deactivate()
+  const s = await setup()
+  const r = await s.read()
+  assert.notEqual(named(r, 'Held task').key, old)
+  assert.ok(![...r.running, ...r.finished].some((w: any) => w.key === old))
+  assert.equal((await req(s, 'workers.openWorkspace', { key: old })).ok, false)
+  assert.deepEqual(s.calls, [])
+  await s.worker.deactivate()
+})
+
 test('open workspace shows the id behind the key and refuses raw or stale input', async () => {
   const s = await setup()
   const r = await s.read()

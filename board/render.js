@@ -379,7 +379,7 @@ function doneView({ items, total, older, shown, fold, page, now, onOpen }) {
 }
 
 /** Finished items older than the Done window as an aligned list, grouped by day, newest first, a page at a time. */
-function archiveView(items, onOpen, now, hidden = 0) {
+function archiveView(items, onOpen, now, hidden = 0, opened = { rows: 0 }) {
   const sec = el('section', 'archive')
   sec.setAttribute('aria-labelledby', 'archive-head')
   const h = el('h2', 'section-head')
@@ -400,7 +400,8 @@ function archiveView(items, onOpen, now, hidden = 0) {
   let lastKey = null
   let list = null
   const showMore = () => {
-    for (const it of items.slice(shown, shown + ARCHIVE_PAGE)) {
+    const end = Math.max(shown + ARCHIVE_PAGE, opened.rows)
+    for (const it of items.slice(shown, end)) {
       const key = it.closedAt ? dayKey(it.closedAt) : 'undated'
       if (key !== lastKey) {
         lastKey = key
@@ -429,11 +430,14 @@ function archiveView(items, onOpen, now, hidden = 0) {
       li.append(row)
       list.append(li)
     }
-    shown = Math.min(items.length, shown + ARCHIVE_PAGE)
+    shown = Math.min(items.length, end)
     more.hidden = shown >= items.length
     more.textContent = `Show more (${items.length - shown} left)`
   }
-  more.addEventListener('click', showMore)
+  more.addEventListener('click', () => {
+    opened.rows = shown + ARCHIVE_PAGE
+    showMore()
+  })
   showMore()
   sec.append(cols, groups, more)
   return sec
@@ -514,27 +518,32 @@ function linkify(str, ctx, anyLink = false) {
 }
 
 /** Reading text with links, held to a few lines with Show more when it is long. */
-function prose(str, ctx, { lines = CLAMP_LINES, cls = '' } = {}) {
+function prose(str, ctx, { lines = CLAMP_LINES, cls = '', key } = {}) {
   const box = el('div', 'prose-box')
   const p = el('p', `prose ${cls}`.trim())
   p.append(...linkify(str, ctx))
   box.append(p)
-  if (str.length > CLAMP_CHARS || str.split('\n').length > lines) {
-    let open = false
-    const base = p.className
-    p.className = `${base} clamp`
-    const b = el('button', 'link-btn', 'Show more')
-    b.type = 'button'
-    b.setAttribute('aria-expanded', 'false')
-    b.addEventListener('click', () => {
-      open = !open
-      p.className = open ? base : `${base} clamp`
-      b.textContent = open ? 'Show less' : 'Show more'
-      b.setAttribute('aria-expanded', String(open))
-    })
-    box.append(b)
-  }
+  holdLong(box, p, str, lines, key)
   return box
+}
+
+/** Holds `node` to a few lines, with Show more after it in `box`, when its text is long. */
+function holdLong(box, node, str, lines = CLAMP_LINES, key) {
+  if (str.length <= CLAMP_CHARS && str.split('\n').length <= lines) return
+  let open = false
+  const base = node.className
+  node.className = `${base} clamp`
+  const b = el('button', 'link-btn', 'Show more')
+  b.type = 'button'
+  if (key) b.dataset.more = key
+  b.setAttribute('aria-expanded', 'false')
+  b.addEventListener('click', () => {
+    open = !open
+    node.className = open ? base : `${base} clamp`
+    b.textContent = open ? 'Show less' : 'Show more'
+    b.setAttribute('aria-expanded', String(open))
+  })
+  box.append(b)
 }
 
 const list = (parts) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`)
@@ -551,6 +560,7 @@ function youFace(size = '') {
 function commentEntry(e, ctx, bot, body = e.text, folds) {
   const owner = e.actor === 'owner'
   const li = el('li', `event event-comment${owner ? ' event-owner' : ''}`)
+  li.dataset.event = e.id
   const head = el('div', 'entry-head')
   const name = e.actorName || (e.actor === 'bot' ? 'Another bot' : 'Someone')
   const who = owner ? youFace() : face(e.actorName || bot)
@@ -587,6 +597,7 @@ function fileList(files, ctx) {
 /** A status change or other event as one compact line (and its note, if any). */
 function lineEntry(e, ctx) {
   const li = el('li', 'event event-line')
+  li.dataset.event = e.id
   const line = el('p', 'line')
   const state = (label) => {
     const s = el('span', 'state-word')
@@ -604,7 +615,7 @@ function lineEntry(e, ctx) {
   if (e.actorName) line.append(el('span', 'line-quiet', `by ${e.actorName}`))
   line.append(el('time', 'entry-at', clock(e.at)))
   li.append(line)
-  if (e.text) li.append(prose(e.text, ctx, { cls: 'prose-quiet' }))
+  if (e.text) li.append(prose(e.text, ctx, { cls: 'prose-quiet', key: `event:${e.id}` }))
   return li
 }
 
@@ -630,6 +641,7 @@ function foldEntry(run, ctx, open) {
   const box = el('details', 'fold')
   // Named by its oldest event, so it stays open whichever way round the list is.
   const key = run.reduce((a, b) => (b.at < a.at ? b : a)).id
+  li.dataset.event = key
   box.open = open.has(key)
   box.addEventListener('toggle', () => (box.open ? open.add(key) : open.delete(key)))
   const summary = el('summary', 'fold-line')
@@ -701,14 +713,49 @@ const PROOF_KINDS = {
 }
 const silentLabel = (state) => (state === 'completed' ? 'Finished without a report · not proof' : 'Stopped without reporting · not proof')
 
-/** What each finished worker said, and what is attached. Plain text with the page's link rules.
- *  Boatyard does not check any of it, so nothing here is called verified. */
-function proofView(d, ctx) {
+/** The line on the closed Proof panel: the result, and what else is inside. Only a worker's own
+ *  report of finishing gets the green tick. */
+function proofResult(reports, attached, done) {
+  const latest = (list) => list.reduce((a, b) => ((b.at ?? 0) >= (a.at ?? 0) ? b : a))
+  const good = reports.filter((r) => r.kind === 'report')
+  const bad = reports.filter((r) => r.kind !== 'report')
+  const files = attached.length ? `${attached.length} ${attached.length === 1 ? 'file' : 'files'}` : null
+  const notProof = bad.length ? `${bad.length} not proof` : null
+  const labelOf = (r) => (r.kind === 'silent' ? silentLabel(r.state) : PROOF_KINDS[r.kind])
+  if (good.length) {
+    const more = good.length > 1 ? `${good.length - 1} more` : null
+    return { state: 'done', text: latest(good).subject || PROOF_KINDS.report, notes: ['Not checked by Boatyard', more, notProof, files] }
+  }
+  const last = bad.length ? latest(bad) : null
+  const state = last ? (last.kind === 'failed' ? 'failed' : 'stopped') : done ? 'stopped' : null
+  if (done) return { state, text: 'No proof', notes: [notProof, files] }
+  if (last) return { state, text: labelOf(last), notes: [bad.length > 1 ? `${bad.length - 1} more` : null, files] }
+  return { state, text: `${files} attached`, notes: [] }
+}
+
+/** What each finished worker said, and what is attached, in a panel that starts closed. A report is
+ *  formatted like a comment, with a comment's link rules. Boatyard does not check any of it, so
+ *  nothing here is called verified. */
+function proofView(d, ctx, folds) {
   const reports = d.reports ?? []
   const attached = d.attached ?? []
   const done = d.statusLabel === 'Done'
   if (!done && !reports.length && !attached.length) return null
-  const box = el('div', 'proof')
+  const panel = el('details', 'proof')
+  const key = `proof:${d.number}`
+  panel.open = folds.has(key)
+  panel.addEventListener('toggle', () => (panel.open ? folds.add(key) : folds.delete(key)))
+  const result = proofResult(reports, attached, done)
+  const summary = el('summary', 'proof-summary')
+  const said = el('span', 'proof-result')
+  said.append(el('span', 'proof-result-text', result.text))
+  const notes = result.notes.filter(Boolean).join(' · ')
+  if (notes) said.append(el('span', 'proof-result-notes', notes))
+  summary.append(icon('chevron', 12, 'fold-chev'), el('h3', 'section-head', 'Proof'))
+  if (result.state) summary.append(statusIcon(result.state, 15))
+  summary.append(said)
+  const box = el('div', 'proof-inner')
+  panel.append(summary, box)
   if (done && !reports.some((r) => r.kind === 'report')) box.append(el('p', 'proof-none', 'No proof: no worker reported completing this.'))
   const list = el('ul', 'detail-list')
   for (const r of reports) {
@@ -724,7 +771,13 @@ function proofView(d, ctx) {
     small.append(el('span', 'proof-kind', r.subject ? `${label}, not checked by Boatyard` : 'Not checked by Boatyard'), el('span', 'origin', who))
     if (r.at) small.append(el('time', 'origin', finishedAt(r.at)))
     li.append(head, small)
-    if (r.body) li.append(prose(r.body, ctx, { cls: 'prose-tight' }))
+    if (r.body) {
+      const held = el('div', 'prose-box')
+      const text = markdown(r.body, (t) => linkify(t, ctx, true), folds, `${key}/${r.ref}`)
+      held.append(text)
+      holdLong(held, text, r.body, CLAMP_LINES, `${key}/${r.ref}`)
+      li.append(held)
+    }
     list.append(li)
   }
   if (reports.length) box.append(list)
@@ -733,7 +786,7 @@ function proofView(d, ctx) {
     for (const n of attached) names.append(el('li', 'proof-file', n))
     box.append(el('p', 'proof-note', 'Attached to this item. Open a file from its comment, or on the item in Orca.'), names)
   }
-  return box
+  return panel
 }
 
 /** One question Orca holds: its line and its choices, listed to read, not to press. */
@@ -855,8 +908,8 @@ function detailView(d, { item = {}, openExternal, onNote, onShow, onFile, onChat
     for (const u of d.urls) chips.append(chip('link', u.label ? `${u.label} · ${u.host}` : u.host, `Open link ${u.host}`, () => open(u.url)))
     block(facts, 'Links', chips)
   }
-  if (d.doneMeans) block(facts, 'Done means', prose(d.doneMeans, ctx, { cls: 'prose-tight' }))
-  if (d.description) block(facts, 'Description', prose(d.description, ctx))
+  if (d.doneMeans) block(facts, 'Done means', prose(d.doneMeans, ctx, { cls: 'prose-tight', key: 'done-means' }))
+  if (d.description) block(facts, 'Description', prose(d.description, ctx, { key: 'description' }))
 
   if (d.waitNote) {
     const box = el('div', 'standing standing-wait')
@@ -866,8 +919,12 @@ function detailView(d, { item = {}, openExternal, onNote, onShow, onFile, onChat
     if (d.waitNote.at) box.append(el('span', 'standing-at', ago(d.waitNote.at, now)))
     main.append(box)
   }
-  const proof = proofView(d, ctx)
-  if (proof) block(main, 'Proof', proof)
+  const proof = proofView(d, ctx, opened)
+  if (proof) {
+    const s = el('section', 'detail-block')
+    s.append(proof)
+    main.append(s)
+  }
 
   // The open question, listed to read. `inline` says the comment above already carries its words.
   const ask = d.question
@@ -952,6 +1009,48 @@ function restoreFocus(root, mark) {
   if (n && typeof n.focus === 'function') n.focus()
 }
 
+// A "Show more" button is known by the entry it opens. The saved place holds ids, never item text.
+const showMoreKey = (b) => b.dataset.more
+const showMores = (node) => [...(node.querySelectorAll?.('.link-btn[aria-expanded]') ?? [])]
+const expandedIn = (node) => showMores(node).filter((b) => b.getAttribute('aria-expanded') === 'true').map(showMoreKey).filter(Boolean)
+function expandIn(node, keys) {
+  for (const b of showMores(node)) if (b.getAttribute('aria-expanded') === 'false' && keys.includes(showMoreKey(b))) b.click()
+}
+
+/** The page's position. On the item page also the entries on screen, so it lands on them again when
+ *  an answer or a new comment has moved them, in either activity order. */
+function scrollMark(entries, below) {
+  const page = typeof document !== 'undefined' ? document.scrollingElement : null
+  const y = page?.scrollTop ?? 0
+  const anchors = []
+  if (y > 0 && entries) {
+    for (const n of entries.querySelectorAll?.('.event') ?? []) {
+      const top = n.getBoundingClientRect().top
+      if (top < below || !n.dataset.event) continue
+      anchors.push({ id: n.dataset.event, top })
+      if (anchors.length === 3) break
+    }
+  }
+  return { y, anchors }
+}
+/** Scrolls to a mark. False while the page is still too short to get there. */
+function scrollToMark(mark, entries) {
+  const page = typeof document !== 'undefined' ? document.scrollingElement : null
+  if (!page) return true
+  page.scrollTop = mark.y
+  const reached = page.scrollTop >= mark.y - 1
+  if (!mark.anchors.length || !entries) return reached
+  const nodes = [...(entries.querySelectorAll?.('.event') ?? [])]
+  for (const a of mark.anchors) {
+    const n = nodes.find((x) => x.dataset.event === a.id)
+    if (n) {
+      page.scrollTop += n.getBoundingClientRect().top - a.top
+      return true
+    }
+  }
+  return reached
+}
+
 const withTimeout = (p, ms) =>
   new Promise((resolve, reject) => {
     const t = setTimeout(() => reject(Object.assign(new Error('timeout'), { timedOut: true })), ms)
@@ -959,7 +1058,7 @@ const withTimeout = (p, ms) =>
   })
 
 /** `request()` resolves with the worker's `board.read` answer; nothing else supplies data. */
-export function mount(root, request, { timeoutMs = 30000, openExternal, subscribe, saveAs, fullView = false, now = Date.now, every = setInterval } = {}) {
+export function mount(root, request, { timeoutMs = 30000, openExternal, subscribe, saveAs, fullView = false, remember = false, watchShown, now = Date.now, every = setInterval } = {}) {
   root.classList.add('by')
   let view = 'board' // board | status | usage | bots | archive
   let busy = false
@@ -973,9 +1072,10 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   const filterState = { menu: null } // which filter menu is open
   const doneShown = { extra: 0 } // rows opened with "Show 10 more"
   const doneFold = { shut: false }
+  const archiveShown = { rows: 0 }
   let doneUntil = Infinity // when the oldest row of the drawn Done list leaves it
-  const order = { newest: true } // the item page's activity, newest first unless flipped
-  const openFolds = new Set() // folded runs of events that are open
+  const order = { newest: false } // the item page's activity, oldest first as in Orca unless flipped
+  const openFolds = new Set() // folded runs of events, sections and Proof panels that are open
 
   const head = el('header', 'head')
   const info = el('div', 'head-info')
@@ -1071,7 +1171,10 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   back.hidden = true
   const detailBox = el('div', 'detail-wrap')
   detailBox.hidden = true
-  const statusView = createStatusView({ request, openExternal, timeoutMs, now, onChange: () => showStatus() })
+  const statusView = createStatusView({ request, openExternal, timeoutMs, now, onChange: () => {
+    showStatus()
+    applyAim()
+  } })
   statusView.node.hidden = true
   // The cards are drawn from the board read; Weekly limits under them keeps its own node, and focus.
   const usageWrap = el('div', 'usage-wrap')
@@ -1123,9 +1226,11 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
 
   let detailSeq = 0
   function openItem(it, trigger, prev = null) {
+    // Where Back returns to on the screen underneath.
+    const from = document.scrollingElement?.scrollTop ?? 0
     openFolds.clear()
     filterState.menu = null
-    detail = { item: it, phase: 'loading', trigger, prev }
+    detail = { item: it, phase: 'loading', trigger, prev, from }
     const seq = (detailSeq += 1)
     if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, 0)
     draw()
@@ -1133,8 +1238,13 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       (a) => {
         if (!detail || seq !== detailSeq) return
         detail = a && a.ok === true && a.item && a.item.id === it.id ? { ...detail, phase: 'ok', data: a.item } : { ...detail, phase: 'error', message: (a && typeof a.message === 'string' && a.message) || 'The item could not be read.' }
+        // An item that was being restored and is gone leaves you on its tab, with no error.
+        if (detail.restored && detail.phase === 'error') {
+          detail = null
+          aim = null
+        }
         draw()
-        if (typeof back.focus === 'function') back.focus()
+        if (typeof back.focus === 'function') back.focus({ preventScroll: true })
       },
       (e) => {
         if (!detail || seq !== detailSeq) return
@@ -1145,7 +1255,13 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   }
   function closeItem() {
     if (!detail) return
-    if (detail.prev) return void openItem(detail.prev.item, detail.prev.trigger, detail.prev.prev)
+    const { from, prev } = detail
+    if (prev) {
+      openItem(prev.item, prev.trigger, prev.prev)
+      detail.from = prev.from
+      if (from) aimAt({ y: from, anchors: [] })
+      return
+    }
     const trigger = detail.trigger
     detail = null
     detailSeq += 1
@@ -1153,6 +1269,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     // A bot page is drawn again underneath, so the card is found by its id.
     if (botPage && trigger?.dataset?.uid && typeof root.querySelectorAll === 'function') restoreFocus(root, { uid: trigger.dataset.uid })
     else if (trigger && typeof trigger.focus === 'function') trigger.focus()
+    if (from && document.scrollingElement) document.scrollingElement.scrollTop = from
   }
   function openBot(bot) {
     botPage = { bot, tab: 'work', filter: 'open', cache: {} }
@@ -1217,12 +1334,19 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     }
     detailBox.replaceChildren(note, detailView(detail.data, { item: detail.item, openExternal, onShow: (ref) => Promise.resolve().then(() => request('workspace.open', { uid: detail.item.id, ref })).then((a) => setNote(a && a.ok === true ? '' : (a && a.message) || 'The workspace could not be shown.'), () => setNote('The workspace could not be shown.')), onChat: () => Promise.resolve().then(() => request('item.chat', { uid: detail.item.id })).then((a) => setNote(a && a.ok === true ? '' : (a && a.message) || 'Orca could not open that chat.'), () => setNote('Orca could not open that chat.')), onOpenInOrca: () => Promise.resolve().then(() => request('item.open', { uid: detail.item.id })).then((a) => setNote(a && a.ok === true ? `Asked Orca to open #${detail.item.number}.` : (a && a.message) || 'Orca could not open that item.'), () => setNote('Orca could not open that item.')), onNote: setNote, findItem: (n) => [...state.data.items, ...state.data.finished].find((i) => i.number === n) || null, openItem: (it) => openItem(it, detail.trigger, detail), order, open: openFolds, onFile: (key) => Promise.resolve().then(() => request('item.attachment', { uid: detail.item.id, key })).then((a) => setNote(a && a.ok === true ? '' : (a && a.message) || 'That file could not be opened.'), () => setNote('That file could not be opened.')), onOrder: () => {
       order.newest = !order.newest
+      order.flipped = true
       drawDetail()
       if (typeof root.querySelector === 'function') restoreFocus(root, { id: 'activity-order' })
     } }))
   }
 
   function draw() {
+    paint()
+    applyAim()
+    keep()
+  }
+
+  function paint() {
     refresh.disabled = busy
     back.hidden = true
     detailBox.hidden = true
@@ -1346,7 +1470,7 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     if (view === 'archive') {
       showFilter(older, 'archived items', archiveData)
       const kept = shown(older)
-      const list = data.detailsPending || data.detailsFailed || data.finishedKnown === false ? unread(data, 'Finished items') : archiveView(kept, openItem, data.fetchedAt, older.length - kept.length)
+      const list = data.detailsPending || data.detailsFailed || data.finishedKnown === false ? unread(data, 'Finished items') : archiveView(kept, openItem, data.fetchedAt, older.length - kept.length, archiveShown)
       archive.replaceChildren(...leftNote(data, (bot) => !data.hiddenBots?.includes(bot)), list)
       archive.hidden = false
       return
@@ -1421,9 +1545,160 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     // Read the position for this redraw only: the user may scroll or leave while the read is pending.
     const page = state.phase === 'ok' && view === 'board' && !detail && !board.hidden ? document.scrollingElement : null
     const top = page?.scrollTop
-    draw()
+    paint()
     if (focus) restoreFocus(root, focus)
     if (page && !board.hidden) page.scrollTop = top
+    // Last, so a saved place reached by this draw is not overwritten by the position from before it.
+    applyAim()
+    keep()
+  }
+
+  // ---- Your place: saved as you go, and opened again when Orca has closed the page ----
+  let saved = remember ? withTimeout(Promise.resolve().then(() => request('place.read')), 2000).then((a) => a?.place ?? null, () => null) : null
+  let ready = !remember // nothing is saved over your place before it has been read back
+  let written = ''
+  let saving = null
+  let aim = null // where to scroll to once what was there has been drawn
+  let aimTimer = null
+  let wanted = [] // the items to open again, once the board lists them
+  let wantedFolds = []
+  let openAgain = [] // "Show more" texts to open again on the item page
+  let visible = true
+  let missed = false // something changed while the panel was hidden
+
+  function aimAt(mark) {
+    aim = mark
+    clearTimeout(aimTimer)
+    aimTimer = setTimeout(() => (aim = null), 10000)
+    aimTimer?.unref?.()
+  }
+  function applyAim() {
+    if (!aim || !visible) return
+    if (detail && detail.phase !== 'ok') return
+    if (detail) expandIn(detailBox, openAgain)
+    const reached = scrollToMark(aim, detail ? detailBox : null)
+    const settled = state.phase === 'ok' && !state.data.detailsPending && !wanted.length && !(readsStatus(view) && !detail && statusView.headline() === null)
+    // A section that fills later leaves the page short for now; the aim lasts until it times out.
+    if (!settled || !reached) return
+    openAgain = []
+    aim = null
+  }
+  /** You took over: stop moving the page. */
+  function dropAim() {
+    aim = null
+    openAgain = []
+    wanted = []
+  }
+
+  function place() {
+    const items = []
+    for (let d = detail; d; d = d.prev) items.push({ id: d.item.id, from: d.from ?? 0 })
+    return {
+      v: 2,
+      view,
+      items,
+      bot: botPage ? { name: botPage.bot, tab: botPage.tab, filter: botPage.filter, more: botPage.more ?? 0 } : null,
+      filter: { bots: [...selection.bots], projects: [...selection.projects], query: selection.query },
+      done: { extra: doneShown.extra, shut: doneFold.shut },
+      archive: archiveShown.rows,
+      newest: order.flipped ? order.newest : null,
+      folds: [...openFolds],
+      more: detail ? (aim ? openAgain : expandedIn(detailBox)) : [],
+      bots: { sub: draft.sub ?? 'overview', mode: draft.mode ?? 'template', shipwright: draft.shipwrightOpen === true, work: [...(draft.work ?? [])] },
+      status: statusView.place(),
+      scroll: aim ?? scrollMark(detail ? detailBox : null, head.offsetHeight ?? 0)
+    }
+  }
+  function write() {
+    clearTimeout(saving)
+    saving = null
+    // Hidden, the page has no layout and would record the top.
+    if (!ready || !visible || state.phase !== 'ok') return
+    const next = place()
+    const text = JSON.stringify(next)
+    if (text === written) return
+    written = text
+    Promise.resolve()
+      .then(() => request('place.write', next))
+      .then((a) => a?.ok === true || (written = ''), () => (written = ''))
+  }
+  /** Orca closes a page without a word, so every change is saved shortly after it. */
+  function keep() {
+    if (!remember || saving) return
+    saving = setTimeout(write, 300)
+    saving?.unref?.()
+  }
+
+  function restore(p) {
+    if (!p) return
+    view = p.view
+    for (const b of p.filter.bots) selection.bots.add(b)
+    for (const id of p.filter.projects) selection.projects.add(id)
+    selection.query = search.value = p.filter.query
+    doneShown.extra = p.done.extra
+    doneFold.shut = p.done.shut
+    archiveShown.rows = p.archive
+    if (p.newest !== null) Object.assign(order, { newest: p.newest, flipped: true })
+    draft.sub = p.bots.sub
+    draft.mode = p.bots.mode
+    draft.shipwrightOpen = p.bots.shipwright
+    draft.work = new Set(p.bots.work)
+    if (p.bot) botPage = { bot: p.bot.name, tab: p.bot.tab, filter: p.bot.filter, more: p.bot.more, cache: {} }
+    statusView.setPlace(p.status)
+    wanted = p.items
+    aimAt(p.scroll)
+    if (!wanted.length) return
+    openAgain = p.more
+    wantedFolds = p.folds
+  }
+  /** Opens the saved item once the board lists it. Finished items arrive after the open ones. */
+  function reopen() {
+    if (!wanted.length || state.phase !== 'ok') return
+    const listed = [...state.data.items, ...(state.data.finished ?? [])]
+    const find = (id) => listed.find((i) => i.id === id)
+    const it = find(wanted[0].id)
+    if (!it) {
+      // Gone, not late: you stay on its tab.
+      if (!state.data.detailsPending) dropAim()
+      return
+    }
+    const prev = wanted.slice(1).reverse().reduce((under, w) => (find(w.id) ? { item: find(w.id), phase: 'loading', trigger: null, prev: under, from: w.from } : under), null)
+    const from = wanted[0].from
+    const folds = wantedFolds
+    wanted = []
+    openItem(it, null, prev)
+    Object.assign(detail, { from, restored: true })
+    for (const f of folds) openFolds.add(f)
+  }
+
+  /** The open item as Orca has it now, in place: the answer you just gave shows where you were. */
+  function rereadItem() {
+    if (detail?.phase !== 'ok') return
+    const seq = detailSeq
+    const uid = detail.item.id
+    withTimeout(Promise.resolve().then(() => request('item.read', { uid })), timeoutMs).then(
+      (a) => {
+        if (!detail || seq !== detailSeq || !visible || typing(root)) return
+        if (!(a && a.ok === true && a.item && a.item.id === uid)) return
+        if (JSON.stringify(a.item) === JSON.stringify(detail.data)) return
+        const mark = scrollMark(detailBox, head.offsetHeight ?? 0)
+        const more = expandedIn(detailBox)
+        detail.data = a.item
+        drawDetail()
+        expandIn(detailBox, more)
+        scrollToMark(mark, detailBox)
+      },
+      () => {}
+    )
+  }
+  function onShown(next) {
+    visible = next
+    if (!next) return
+    applyAim()
+    load({ silent: true })
+    rereadItem()
+    if (readsStatus(view) || missed) readStatusPage()
+    missed = false
   }
 
   // `silent` is an event-driven refresh: no loading state, no flicker, and it never redraws over
@@ -1461,6 +1736,12 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       }
     }
     busy = false
+    if (saved && state.phase === 'ok') {
+      const read = saved
+      saved = null
+      restore(await read)
+      ready = true
+    }
     if (again) queueMicrotask(readAgain)
     // A bot page's Work tab follows the board like the lanes do; its other tabs stay as they are.
     if (silent && (state.phase !== 'ok' || detail || (view === 'bots' && botPage?.tab !== 'work') || typing(root))) {
@@ -1468,11 +1749,13 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
       if (state.phase === 'ok') {
         fresh.textContent = (view === 'status' && statusView.headline()) || headline(state.data, view)
         showNeeds()
+        reopen()
       }
       return
     }
     try {
       drawRefresh(silent ? focusMark(root) : null)
+      reopen()
     } catch {
       // A render failure must never leave the screen on Reading with Refresh disabled.
       state = { phase: 'error', at: Date.now(), message: 'The board could not be shown. Try again.' }
@@ -1496,7 +1779,10 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
   // Orca's events reach the worker, which re-reads (at most every 5 seconds) and tells us.
   if (typeof subscribe === 'function') {
     subscribe('board.changed', () => {
+      // A hidden panel reads nothing; it catches up when it is shown.
+      if (!visible) return void (missed = true)
       load({ silent: true })
+      rereadItem()
       // Before the lanes are up, Status waits for them.
       if (state.phase === 'loading') return
       if (!detail && (readsStatus(view) || now() - statusReadAt >= STATUS_EVERY_MS)) readStatusPage()
@@ -1504,10 +1790,10 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     })
   }
   // Relative reset times move on while the board is open, without a redraw that would take focus.
-  every(() => usageTick?.(), 15000)?.unref?.()
+  every(() => visible && usageTick?.(), 15000)?.unref?.()
   if (typeof document.addEventListener === 'function') document.addEventListener('visibilitychange', () => usageTick?.())
   every(() => {
-    if (detail || (typeof document !== 'undefined' && document.hidden)) return
+    if (!visible || detail || (typeof document !== 'undefined' && document.hidden)) return
     if (readsStatus(view)) {
       readStatusPage()
       load({ silent: true })
@@ -1520,5 +1806,15 @@ export function mount(root, request, { timeoutMs = 30000, openExternal, subscrib
     }
   }, STATUS_EVERY_MS)?.unref?.()
   // The count on the Status tab is read once the lanes are up, so it never holds them back.
+  if (remember) {
+    for (const type of ['click', 'input', 'change', 'toggle', 'keyup']) root.addEventListener(type, keep, true)
+    for (const type of ['wheel', 'pointerdown', 'keydown']) root.addEventListener(type, dropAim, true)
+    const win = typeof window !== 'undefined' ? window : null
+    win?.addEventListener?.('scroll', keep, { passive: true })
+    // Clicking elsewhere in Orca takes the focus first: the last moment before the page may go.
+    win?.addEventListener?.('blur', write)
+    if (typeof ResizeObserver === 'function') new ResizeObserver(() => applyAim()).observe(root)
+  }
+  watchShown?.(onShown)
   load().finally(readStatusPage)
 }

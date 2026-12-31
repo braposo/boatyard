@@ -79,13 +79,13 @@ function openCard(item, now, onOpen) {
   return li
 }
 
-function finishedList(items, onOpen) {
+function finishedList(items, onOpen, page) {
   const box = el('div', 'bp-finished')
   const ul = el('ul', 'bp-rows')
-  const more = button('', 'btn more', () => show())
+  const more = button('', 'btn more', () => ((page.more = shown + PAGE), show()))
   let shown = 0
   const show = () => {
-    for (const it of items.slice(shown, shown + PAGE)) {
+    for (const it of items.slice(shown, Math.max(shown + PAGE, page.more ?? 0))) {
       const li = el('li')
       const row = button(undefined, 'bp-row', () => onOpen(it, row))
       row.dataset.uid = it.id
@@ -99,7 +99,7 @@ function finishedList(items, onOpen) {
       li.append(row)
       ul.append(li)
     }
-    shown = Math.min(items.length, shown + PAGE)
+    shown = Math.min(items.length, Math.max(shown + PAGE, page.more ?? 0))
     more.hidden = shown >= items.length
     more.textContent = `Show more (${items.length - shown} left)`
   }
@@ -125,7 +125,7 @@ function workTab({ page, open, finished, data, onOpen }) {
     page.filter = id
     for (const [k, b] of Object.entries(buttons)) b.setAttribute('aria-pressed', String(k === id))
     if (id === 'finished') {
-      body.replaceChildren(!data.finishedKnown ? empty(data.detailsPending ? 'Reading finished items…' : 'Finished items could not be read.') : finished.length ? finishedList(finished, onOpen) : empty('Nothing finished yet.'))
+      body.replaceChildren(!data.finishedKnown ? empty(data.detailsPending ? 'Reading finished items…' : 'Finished items could not be read.') : finished.length ? finishedList(finished, onOpen, page) : empty('Nothing finished yet.'))
       return
     }
     const groups = STATUS_GROUPS.filter(([status]) => id === 'open' || id === status)
