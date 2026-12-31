@@ -15,7 +15,6 @@ No new permissions.
 - An item’s activity now starts with the oldest entry, as in Orca’s own item view. The button above it still shows the newest first.
 - **Proof** on an item is now a panel that starts closed. Its header gives the latest worker report’s result, or **No proof**. Reports are formatted like comments, so web and email links in them are now live, not only GitHub links.
 
-
 ### Fixed
 
 - The `poteto-mode` skill now merges a pull request with your own commit address and only at the commit that was checked. Bots you already have keep the skill copy they have.
