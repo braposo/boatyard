@@ -72,7 +72,7 @@ The **Board** shows open items in four lanes, from Planned to Needs you, with fi
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/proof-phone-dark.png">
   <source media="(max-width: 600px)" srcset="docs/images/proof-phone-light.png">
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/proof-dark.png">
-  <img src="docs/images/proof-light.png" alt="The Proof section of an item, with two worker reports. One says webhook retries work in the running app. The other repeated the check and found no blockers.">
+  <img src="docs/images/proof-light.png" alt="The Proof panel of an item, opened, with two worker reports. One says webhook retries work in the running app. The other repeated the check and found no blockers.">
 </picture>
 
 ## What needs me?
